@@ -24,6 +24,8 @@ import { lastError } from './ui';
 /** The folders under the pool's roots that hold videos, as scanned. */
 export const poolFolders = writable<ipc.PoolFolder[]>([]);
 export const poolScanning = writable(false);
+/** Set while videos without subtitle files are probed for embedded ones, after the scan. */
+export const poolProbing = writable(false);
 
 /** A video of the pool, with the scanned folder it's in. */
 export interface PoolVideo {
@@ -66,7 +68,14 @@ export interface PoolResult {
 }
 export const poolResults = writable<PoolResult[]>([]);
 /** The video a pool is mining, counted from 1, while it runs. */
-export const poolProgress = writable<{ video: number; videos: number; title: string } | null>(null);
+export const poolProgress = writable<{
+	video: number;
+	videos: number;
+	title: string;
+	/** The pool's cards in the videos before this one, and in all. */
+	cardsBefore: number;
+	cards: number;
+} | null>(null);
 let stopping = false;
 /** Terms pools mined this session, by `termKey`. */
 const minedThisSession = new Set<string>();
@@ -93,14 +102,33 @@ export async function scanPool(roots?: string[]): Promise<void> {
 		poolFolders.set([]);
 	}
 	poolScanning.set(true);
+	poolProbing.set(true);
 	try {
-		await ipc.scanPoolFolders(roots, (folder) =>
-			poolFolders.update((f) => (f.some((o) => o.path === folder.path) ? f : [...f, folder]))
-		);
+		await ipc.scanPoolFolders(roots, (event) => {
+			if (event.kind === 'folder') {
+				poolFolders.update((f) => (f.some((o) => o.path === event.path) ? f : [...f, event]));
+			} else if (event.kind === 'listed') {
+				poolScanning.set(false);
+			} else {
+				poolFolders.update((all) =>
+					all.map((f) =>
+						within(event.path, f.path)
+							? {
+									...f,
+									videos: f.videos.map((v) =>
+										v.path === event.path ? { ...v, subtitles_inside: event.inside } : v
+									)
+								}
+							: f
+					)
+				);
+			}
+		});
 	} catch (err) {
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 	} finally {
 		poolScanning.set(false);
+		poolProbing.set(false);
 	}
 }
 
@@ -279,6 +307,7 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 	const byFile = files
 		.map((file, f) => ({ file, picks: picks.filter((p) => p.file === f) }))
 		.filter((g) => g.picks.length > 0);
+	const cards = picks.length;
 	poolResults.set([]);
 	poolRunning.set(true);
 	stopping = false;
@@ -286,7 +315,13 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 	try {
 		for (const [n, { file, picks }] of byFile.entries()) {
 			if (stopping) break;
-			poolProgress.set({ video: n + 1, videos: byFile.length, title: file.title });
+			poolProgress.set({
+				video: n + 1,
+				videos: byFile.length,
+				title: file.title,
+				cardsBefore: byFile.slice(0, n).reduce((sum, g) => sum + g.picks.length, 0),
+				cards
+			});
 			const base = { title: file.title, picked: picks.length };
 			if (!(await openPoolVideo(file.path))) {
 				record({ ...base, batch: null, problem: 'It couldn’t be opened' });

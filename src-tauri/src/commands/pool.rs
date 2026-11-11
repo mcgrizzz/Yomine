@@ -1,7 +1,6 @@
 //! Pool mining: finding and analyzing many videos without opening any of them.
 
 use std::{
-    collections::HashMap,
     path::{
         Path,
         PathBuf,
@@ -55,6 +54,8 @@ use crate::{
 
 /// Bumped to stop the analysis running.
 static ANALYSIS: AtomicU64 = AtomicU64::new(0);
+/// Bumped by each scan, which stops the last one's probes.
+static SCAN: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize, Clone)]
 pub struct PoolFolderDto {
@@ -69,9 +70,6 @@ pub struct PoolVideoDto {
     /// A Japanese or untagged subtitle file sits beside it. Without one, reading it looks
     /// for an embedded track.
     pub subtitles_beside: bool,
-    /// Without a subtitle file beside it: whether it holds a Japanese or untagged text track,
-    /// as one video of its release showed. `None` when that couldn't be checked.
-    pub subtitles_inside: Option<bool>,
 }
 
 /// Tauri delivers a large channel message by a fetch of its own, so the command can return
@@ -80,65 +78,60 @@ pub struct PoolVideoDto {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ScanEvent {
     Folder(PoolFolderDto),
+    /// Every folder is sent; probes follow.
+    Listed,
+    /// Whether a video without a subtitle file beside it holds a Japanese or untagged text
+    /// track; `None` when it couldn't be checked.
+    Probed {
+        path: String,
+        inside: Option<bool>,
+    },
     Done,
 }
 
-/// The folders under each of `roots` that hold videos, each sent once read. Probing a video
-/// reads only its header, so one video of each release without subtitle files is probed for
-/// an embedded track.
+/// The folders under each of `roots` that hold videos, each sent once read, then each video
+/// without a subtitle file beside it probed for an embedded track. A probe reads only the
+/// video's header; a later scan stops the probes.
 #[tauri::command]
 pub async fn scan_pool_folders(
     state: State<'_, Mutex<AppState>>,
     roots: Vec<String>,
     folders: Channel<ScanEvent>,
 ) -> Result<(), String> {
+    let scan = SCAN.fetch_add(1, Ordering::SeqCst) + 1;
     let ffmpeg_path = state.lock().unwrap().settings.ffmpeg_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
-        let ffmpeg = ffmpeg::find(configured.map(Path::new));
+        let mut unprobed = Vec::new();
         for root in roots {
             subtitles::video_folders(&PathBuf::from(root), &mut |folder, videos| {
-                let mut releases: HashMap<String, Option<bool>> = HashMap::new();
-                let mut inside = |video: &Path| {
-                    let ffmpeg = ffmpeg.as_ref()?;
-                    *releases
-                        .entry(release(video))
-                        .or_insert_with(|| subtitles::has_minable_track(video, ffmpeg).ok())
-                };
-                let videos = videos
-                    .iter()
-                    .map(|(video, beside)| PoolVideoDto {
-                        video: queued_video(video),
-                        subtitles_beside: *beside,
-                        subtitles_inside: if *beside { None } else { inside(video) },
-                    })
-                    .collect();
+                unprobed
+                    .extend(videos.iter().filter(|(_, beside)| !beside).map(|(v, _)| v.clone()));
                 let _ = folders.send(ScanEvent::Folder(PoolFolderDto {
                     path: folder.display().to_string(),
-                    videos,
+                    videos: videos
+                        .iter()
+                        .map(|(video, beside)| PoolVideoDto {
+                            video: queued_video(video),
+                            subtitles_beside: *beside,
+                        })
+                        .collect(),
                 }));
             });
+        }
+        let _ = folders.send(ScanEvent::Listed);
+        let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
+        let ffmpeg = ffmpeg::find(configured.map(Path::new));
+        for video in unprobed {
+            if SCAN.load(Ordering::SeqCst) != scan {
+                break;
+            }
+            let inside = ffmpeg.as_ref().and_then(|f| subtitles::has_minable_track(&video, f).ok());
+            let _ = folders.send(ScanEvent::Probed { path: video.display().to_string(), inside });
         }
         let _ = folders.send(ScanEvent::Done);
     })
     .await
     .map_err(|e| e.to_string())
-}
-
-/// The release a video is from, as its group's name in the file name (`[LostYears] … .mkv`,
-/// `… -ToonsHub.mkv`), or the name without its numbers: what one of its episodes holds, the
-/// others do too.
-fn release(video: &Path) -> String {
-    let stem = video.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let group = match stem.strip_prefix('[').and_then(|s| s.split_once(']')) {
-        Some((group, _)) => Some(group),
-        None => stem.rsplit_once('-').map(|(_, group)| group).filter(|g| !g.contains(' ')),
-    };
-    let extension = video.extension().map(|e| e.to_string_lossy()).unwrap_or_default();
-    match group {
-        Some(group) => format!("{group}.{extension}"),
-        None => stem.chars().filter(|c| !c.is_ascii_digit()).collect(),
-    }
 }
 
 /// A video read for the pool: what opening it would show, without opening it.

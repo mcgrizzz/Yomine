@@ -21,6 +21,7 @@
 		poolReading,
 		poolResults,
 		poolRunning,
+		poolProbing,
 		poolScanning,
 		poolStopping,
 		poolVideos,
@@ -132,7 +133,7 @@
 			beside && `${beside} with subtitle files`,
 			inside && `${all(inside)}inside the videos`,
 			none && `${all(none)}without Japanese subtitles`,
-			unknown && `${all(unknown)}not checked`
+			unknown && `${all(unknown)}${$poolProbing ? 'being checked' : 'not checked'}`
 		].filter(Boolean);
 		return {
 			text: parts.join(', '),
@@ -142,7 +143,9 @@
 					'Subtitles inside a video are read from the whole file the first time, which is slow over a network.',
 				none &&
 					'Put a Japanese .srt or .ass beside each video, named like it, to mine those videos.',
-				unknown && 'Checking for subtitles inside the videos needs ffmpeg (Settings › Local media).'
+				unknown &&
+					!$poolProbing &&
+					'Checking for subtitles inside the videos needs ffmpeg (Settings › Local media).'
 			]
 				.filter(Boolean)
 				.join(' ')

@@ -74,7 +74,8 @@
 	<div class="body">
 		{#if $poolProgress}
 			<p class="muted">
-				Pool: video {$poolProgress.video} of {$poolProgress.videos}, {$poolProgress.title}
+				Pool: card {$poolProgress.cardsBefore + (creating ? progress.position : progress.count)} of
+				{$poolProgress.cards} · video {$poolProgress.video} of {$poolProgress.videos}, {$poolProgress.title}
 			</p>
 		{/if}
 		<p class="step">

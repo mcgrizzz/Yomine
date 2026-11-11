@@ -579,10 +579,15 @@ export interface PoolVideo extends QueuedVideo {
 	/** A Japanese or untagged subtitle file sits beside it. Without one, reading it looks for
 	 * an embedded track. */
 	subtitles_beside: boolean;
-	/** Without a subtitle file beside it: whether it holds a Japanese or untagged text track, as
-	 * one video of its release showed; null when that couldn't be checked. */
-	subtitles_inside: boolean | null;
+	/** Without a subtitle file beside it: whether it holds a Japanese or untagged text track,
+	 * once probed; null when that couldn't be checked. */
+	subtitles_inside?: boolean | null;
 }
+
+export type ScanEvent =
+	| ({ kind: 'folder' } & PoolFolder)
+	| { kind: 'listed' }
+	| { kind: 'probed'; path: string; inside: boolean | null };
 
 export interface PoolFolder {
 	path: string;
@@ -605,17 +610,13 @@ function streamed<T>(
 	});
 }
 
-/** The folders under each of `roots` that hold videos, each passed to `onFolder` once read. */
+/** The folders under each of `roots` that hold videos, each sent once read, then the probes of
+ * the videos without a subtitle file beside them; resolves once the last is probed. */
 export function scanPoolFolders(
 	roots: string[],
-	onFolder: (folder: PoolFolder) => void
+	onEvent: (event: ScanEvent) => void
 ): Promise<void> {
-	return streamed<{ kind: 'folder' } & PoolFolder>(
-		'scan_pool_folders',
-		{ roots },
-		'folders',
-		onFolder
-	);
+	return streamed('scan_pool_folders', { roots }, 'folders', onEvent);
 }
 
 /** A video read for the pool: what opening it would show, without opening it. */
