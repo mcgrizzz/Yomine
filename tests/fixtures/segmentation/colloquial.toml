@@ -19,6 +19,8 @@ frequencies = [
 	{ term = "キレる", reading = "きれる", rank = 9721, kana = true },
 	{ term = "ぼく", reading = "ぼく", rank = 3878, kana = true },
 	{ term = "ボケる", reading = "ぼける", rank = 12598, kana = true },
+	{ term = "弱い", reading = "よわい", rank = 898 },
+	{ term = "弱", reading = "じゃく", rank = 8010 },
 ]
 
 [[case]]
@@ -66,3 +68,8 @@ absent = ["い"]
 name = "a kana noun after a verb stem takes another path"
 text = "今日は どうしたんだい？"
 absent = ["たんだい"]
+
+[[case]]
+name = "a word before a split-off ぇ is the adjective whose い it says as え"
+text = "俺は ケンカは弱ぇんだ"
+terms = [{ surface = "弱", lemma = "弱い", reading = "よわい", pos = "Adjective" }]
