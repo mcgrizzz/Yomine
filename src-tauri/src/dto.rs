@@ -223,7 +223,7 @@ pub struct FileLoadResult {
     pub local_video: Option<String>,
     pub subtitle_tracks: Vec<yomine::media::subtitles::SubtitleChoice>,
     pub subtitle_track: Option<String>,
-    /// Notes found already mined from the file outside Yomine.
+    /// The file's cards in Anki, Yomine's and those found mined outside it.
     #[serde(default)]
     pub mined_before: Option<yomine::anki::mined::MinedBefore>,
 }

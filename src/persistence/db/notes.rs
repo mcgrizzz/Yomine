@@ -81,17 +81,16 @@ pub fn recorded(conn: &Connection, note_ids: &[u64]) -> rusqlite::Result<Vec<u64
     Ok(found)
 }
 
-/// How many of the collection's live notes were found already mined from `source`, which
-/// have no term or batch, and the newest one's id.
-pub fn found_mined(
+/// How many of the collection's notes from `source` Yomine hasn't seen deleted, its own and
+/// those found mined outside it, and the newest one's id.
+pub fn live_from_source(
     conn: &Connection,
     collection: &str,
     source: i64,
 ) -> rusqlite::Result<Option<(usize, u64)>> {
     conn.query_row(
         "SELECT count(*), max(note_id) FROM notes
-         WHERE source_id = ?2 AND term IS NULL AND batch_id IS NULL AND deleted_at IS NULL
-           AND collection = ?1",
+         WHERE source_id = ?2 AND deleted_at IS NULL AND (collection = ?1 OR collection IS NULL)",
         params![collection, source],
         |r| {
             let (count, last): (i64, Option<i64>) = (r.get(0)?, r.get(1)?);
@@ -147,7 +146,7 @@ mod tests {
     };
 
     #[test]
-    fn mined_terms_are_the_sources_live_notes_in_the_collection() {
+    fn a_sources_live_notes_are_those_in_the_collection_not_deleted() {
         let (_dir, conn) = scratch("live-terms");
         let file = sources::id(&conn, "file").unwrap();
         let other = sources::id(&conn, "other").unwrap();
@@ -170,6 +169,7 @@ mod tests {
         }
         mark_deleted(&conn, &[2], 10).unwrap();
         assert_eq!(live_terms(&conn, "A", "file").unwrap(), ["犬"]);
+        assert_eq!(live_from_source(&conn, "A", file).unwrap(), Some((1, 1)));
         assert_eq!(live_ids(&conn, "A").unwrap(), [1, 3]);
     }
 }

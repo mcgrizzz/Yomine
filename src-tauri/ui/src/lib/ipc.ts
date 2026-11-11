@@ -113,11 +113,11 @@ export interface FileLoadResult {
 	/** When opened as a video: the subtitles it could load, and the id of the loaded one. */
 	subtitle_tracks: SubtitleChoice[];
 	subtitle_track: string | null;
-	/** Notes found already mined from the file outside Yomine. */
+	/** The file's cards in Anki, Yomine's and those found mined outside it. */
 	mined_before: MinedBefore | null;
 }
 
-/** Anki notes holding the file's lines that Yomine had no record of (`anki::mined`). */
+/** The live notes from a file (`anki::mined`). */
 export interface MinedBefore {
 	notes: number;
 	/** The newest note's id, its creation time in ms. */
@@ -300,6 +300,8 @@ export interface AutoMine {
 	jlpt_points: Record<string, number>;
 	/** Which `auto_skip` reasons make auto mode pass over a term; `spelling_in_anki` always does. */
 	skip: Record<Exclude<keyof AutoSkip, 'spelling_in_anki'>, boolean>;
+	/** Cards a video must already have in Anki to be asked or told about; null never. */
+	warn_mined_cards: number | null;
 }
 
 export interface SettingsData {

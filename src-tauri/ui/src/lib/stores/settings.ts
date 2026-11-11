@@ -93,7 +93,11 @@ export const setAutoMine = (prefs: ipc.AutoMine) =>
 			max_cards: prefs.max_cards === null ? null : Math.max(1, Math.round(prefs.max_cards) || 1),
 			pos_points: { ...prefs.pos_points },
 			jlpt_points: { ...prefs.jlpt_points },
-			skip: { ...prefs.skip }
+			skip: { ...prefs.skip },
+			warn_mined_cards:
+				prefs.warn_mined_cards === null
+					? null
+					: Math.max(1, Math.round(prefs.warn_mined_cards) || 1)
 		}
 	});
 

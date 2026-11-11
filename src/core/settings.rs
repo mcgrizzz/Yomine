@@ -145,6 +145,9 @@ pub struct AutoMine {
     pub pos_points: BTreeMap<String, i32>,
     pub jlpt_points: BTreeMap<String, i32>,
     pub skip: SkipReasons,
+    /// How many cards a video must already have in Anki for auto mode to ask before mining it
+    /// and for opening it to say so; `None` never does.
+    pub warn_mined_cards: Option<u32>,
 }
 
 /// Which of a term's `AutoSkip` reasons make auto mode pass over it. A spelling already in
@@ -199,6 +202,7 @@ impl Default for AutoMine {
             ]),
             jlpt_points: points(&[("N5", 15), ("N4", 20), ("N3", 20), ("N2", 20), ("N1", 20)]),
             skip: SkipReasons::default(),
+            warn_mined_cards: Some(1),
         }
     }
 }

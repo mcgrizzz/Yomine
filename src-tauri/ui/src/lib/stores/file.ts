@@ -199,9 +199,9 @@ async function load(
 			? await ipc.openVideo(path, null, (msg) => overlay.set(msg.message))
 			: await ipc.processFile(path, (msg) => overlay.set(msg.message), epubChapters, epubLabel);
 		fileResult.set(result);
-		const minedBefore = result.mined_before;
 		// Dynamic for the same import cycle as switchMode.
 		void import('./auto').then((auto) => {
+			const minedBefore = auto.minedWarning(result);
 			// Auto mode asks about it instead.
 			if (minedBefore && get(auto.autoMode) === 'off')
 				showNotice(`Mined before: ${minedBeforeSummary(minedBefore)}`);

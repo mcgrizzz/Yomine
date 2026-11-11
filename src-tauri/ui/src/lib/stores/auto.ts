@@ -43,11 +43,10 @@ export const autoCountdown = writable<number | null>(null);
 /** Fingerprint of the loaded video auto mode skipped as already mined. */
 export const autoSkipped = writable<string | null>(null);
 
-/** Fingerprint of the loaded video auto mode held back as mined before outside Yomine. */
+/** Fingerprint of the loaded video auto mode held back as mined before. */
 export const autoMinedBefore = writable<string | null>(null);
 
-/** What auto mode does with videos mined before outside Yomine, for the rest of the
- * session. */
+/** What auto mode does with videos mined before, for the rest of the session. */
 const minedBeforeChoice = writable<'ask' | 'mine' | 'skip'>('ask');
 
 /** Picks waiting for review, selected in the table until mined or skipped. */
@@ -76,11 +75,18 @@ function cancelAutoCountdown(): void {
 	autoCountdown.set(null);
 }
 
-/** Holds back a video mined before outside Yomine, unless the session's answer is to mine
- * them. One the session skips moves the queue on, and the user is asked about the rest. */
+/** The file's cards already in Anki, when there are enough to ask or tell about. */
+export function minedWarning(file: ipc.FileLoadResult): ipc.MinedBefore | null {
+	const at = get(settings)?.auto_mine.warn_mined_cards;
+	const found = file.mined_before;
+	return found && at != null && found.notes >= at ? found : null;
+}
+
+/** Holds back a video mined before, unless the session's answer is to mine them. One the
+ * session skips moves the queue on, and the user is asked about the rest. */
 function heldMinedBefore(file: ipc.FileLoadResult): boolean {
 	const choice = get(minedBeforeChoice);
-	if (!file.mined_before || choice === 'mine') return false;
+	if (!minedWarning(file) || choice === 'mine') return false;
 	const { fingerprint } = file.batch_source;
 	if (choice === 'skip' && queueMovesOn(true)) {
 		showNotice(`Skipped ${file.source_file.title}: mined before`);

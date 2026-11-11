@@ -105,6 +105,7 @@ const MINED_BEFORE_LINES: usize = 3;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct MinedBefore {
+    /// Yomine's own and those found mined outside it.
     pub notes: usize,
     /// The newest note's id, which Anki makes its creation time in ms.
     pub last_note: u64,
@@ -156,8 +157,8 @@ impl Unrecorded {
     }
 }
 
-/// The notes found already mined from the source `fingerprint` outside Yomine, recording
-/// first the ones its `lines` show it was.
+/// The live notes from the source `fingerprint`, recording first those its `lines` show were
+/// mined from it outside Yomine.
 pub fn mined_before(fingerprint: &str, lines: &[&str]) -> Option<MinedBefore> {
     let found = db::with(|conn| {
         let collection = db::anki::active_collection(conn)?;
@@ -178,7 +179,7 @@ pub fn mined_before(fingerprint: &str, lines: &[&str]) -> Option<MinedBefore> {
                 },
             )?;
         }
-        let found = db::notes::found_mined(&tx, &collection, source)?;
+        let found = db::notes::live_from_source(&tx, &collection, source)?;
         tx.commit()?;
         Ok(found.map(|(notes, last_note)| MinedBefore { notes, last_note }))
     });
