@@ -377,7 +377,7 @@ pub fn unrecorded_lemmas(collection: &str, fingerprint: &str) -> Vec<String> {
 }
 
 /// The open Anki profile, or the last one harvested while Anki is unreachable.
-pub(crate) async fn open_profile() -> Result<String, String> {
+async fn open_profile() -> Result<String, String> {
     match anki::current().profile().await {
         Ok(profile) => Ok(profile),
         Err(_) => db::with(|conn| db::anki::active_collection(conn)),

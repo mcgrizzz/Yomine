@@ -6,7 +6,7 @@ import { applyControls, termKey } from '$lib/table';
 import { termHighlightText } from '$lib/components/SentenceView.svelte';
 import { lastBatch, mineQueue } from './batches';
 import { jlptEnabled, posEnabled } from './controls';
-import { fileResult, loadAndStore } from './file';
+import { fileResult, openPoolVideo } from './file';
 import { showPossibleKnownMatches } from './knowledgeView';
 import {
 	defaultEntry,
@@ -54,6 +54,8 @@ export const poolResults = writable<PoolResult[]>([]);
 /** The video a pool is mining, counted from 1, while it runs. */
 export const poolProgress = writable<{ video: number; videos: number; title: string } | null>(null);
 let stopping = false;
+/** Terms pools mined this session, by `termKey`. */
+const minedThisSession = new Set<string>();
 
 /** Whether `path` is `folder` or inside it. */
 export function within(path: string, folder: string): boolean {
@@ -73,7 +75,9 @@ export async function scanPool(): Promise<void> {
 	poolFolders.set([]);
 	poolScanning.set(true);
 	try {
-		await ipc.scanPoolFolders(roots, (folder) => poolFolders.update((f) => [...f, folder]));
+		await ipc.scanPoolFolders(roots, (folder) =>
+			poolFolders.update((f) => (f.some((o) => o.path === folder.path) ? f : [...f, folder]))
+		);
 	} catch (err) {
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 	} finally {
@@ -150,8 +154,9 @@ function pick(files: ipc.PoolFile[]) {
 		{
 			prefs,
 			horizon: get(knowledge)?.horizon ?? DEFAULT_HORIZON,
-			// Anki's cards are already filtered out, and the pool picks each term once.
-			isMined: () => false,
+			// Anki's cards are filtered out when a file is read, but that snapshot can predate
+			// what this session mined.
+			isMined: (t) => minedThisSession.has(termKey(t)),
 			isPartOnly: (t) => partOnly.has(termKey(t)),
 			minedSentences: new Set([...get(minedSentences), ...get(sessionMinedSentences)]),
 			normalize: normalizeSentence,
@@ -223,23 +228,32 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 			if (stopping) break;
 			poolProgress.set({ video: n + 1, videos: byFile.length, title: file.title });
 			const base = { title: file.title, picked: picks.length };
-			await loadAndStore(file.path);
-			const opened = get(fileResult);
-			if (opened?.batch_source.fingerprint !== file.batch_source.fingerprint) {
+			if (!(await openPoolVideo(file.path))) {
+				record({ ...base, batch: null, problem: 'It couldn’t be opened' });
+				continue;
+			}
+			const opened = get(fileResult)?.batch_source;
+			if (
+				opened?.fingerprint !== file.batch_source.fingerprint ||
+				opened.locator !== file.batch_source.locator
+			) {
 				record({ ...base, batch: null, problem: 'Its subtitles changed since it was read' });
 				continue;
 			}
 			const before = get(lastBatch);
-			await mineQueue(
+			const finished = await mineQueue(
 				picks.map((p) => queueItem(file, p)),
 				true,
 				true
 			);
 			const batch = get(lastBatch);
 			const ran = batch && batch !== before ? batch : null;
-			const created = ran?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
-			if (created > 0) await ipc.markMediaProcessed(file.batch_source.fingerprint);
+			const made = ran?.items.filter((i) => i.outcome.status === 'created') ?? [];
+			for (const item of made) minedThisSession.add(item.key);
+			if (made.length > 0) await ipc.markMediaProcessed(file.batch_source.fingerprint);
 			record({ ...base, batch: ran, problem: ran ? null : 'Mining didn’t start' });
+			// Stopped, or failed in a way the next video would too (Anki closed).
+			if (!finished) break;
 		}
 	} catch (err) {
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });

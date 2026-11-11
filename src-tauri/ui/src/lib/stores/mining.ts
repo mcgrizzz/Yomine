@@ -34,7 +34,7 @@ export function defaultEntry(
 	scanText: string | null,
 	lexeme: string | null = null
 ): Promise<ipc.DefaultEntry | null> {
-	const id = `${key}\n${scanText ?? ''}`;
+	const id = `${key}\n${scanText ?? ''}\n${lexeme ?? ''}`;
 	const cached = defaultEntries.get(id);
 	if (cached) return cached;
 	const entry = inTurn(() => ipc.getDefaultEntry(key, lemma, scanText, lexeme)).then(

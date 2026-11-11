@@ -580,14 +580,33 @@ export interface PoolFolder {
 	videos: QueuedVideo[];
 }
 
+/** Runs `command` with `channel` as `name`, resolving on its last message, `done`: a large
+ * message can arrive after the command returns. */
+function streamed<T>(
+	command: string,
+	args: Record<string, unknown>,
+	name: string,
+	onMessage: (message: T) => void
+): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const channel = new Channel<T | { kind: 'done' }>();
+		channel.onmessage = (m) =>
+			(m as { kind?: string }).kind === 'done' ? resolve() : onMessage(m as T);
+		invoke(command, { ...args, [name]: channel }).catch(reject);
+	});
+}
+
 /** The folders under each of `roots` that hold videos, each passed to `onFolder` once read. */
-export async function scanPoolFolders(
+export function scanPoolFolders(
 	roots: string[],
 	onFolder: (folder: PoolFolder) => void
 ): Promise<void> {
-	const channel = new Channel<PoolFolder>();
-	channel.onmessage = onFolder;
-	await invoke('scan_pool_folders', { roots, folders: channel });
+	return streamed<{ kind: 'folder' } & PoolFolder>(
+		'scan_pool_folders',
+		{ roots },
+		'folders',
+		onFolder
+	);
 }
 
 /** A video read for the pool: what opening it would show, without opening it. */
@@ -598,8 +617,6 @@ export interface PoolFile {
 	terms: Term[];
 	sentences: SentenceDto[];
 	mined_before: MinedBefore | null;
-	/** Auto mode mined it, and its cards weren't all deleted since. */
-	processed: boolean;
 }
 
 export type PoolEvent =
@@ -607,13 +624,8 @@ export type PoolEvent =
 
 /** Reads each video the way opening it would, without opening it; resolves once all are
  * read or `stopPoolAnalysis` is called. */
-export async function analyzePool(
-	paths: string[],
-	onFile: (event: PoolEvent) => void
-): Promise<void> {
-	const channel = new Channel<PoolEvent>();
-	channel.onmessage = onFile;
-	await invoke('analyze_pool', { paths, files: channel });
+export function analyzePool(paths: string[], onFile: (event: PoolEvent) => void): Promise<void> {
+	return streamed('analyze_pool', { paths }, 'files', onFile);
 }
 
 export function stopPoolAnalysis(): Promise<void> {

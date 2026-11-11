@@ -27,7 +27,6 @@ use yomine::{
         Term,
     },
     media::subtitles,
-    persistence::db,
 };
 
 use super::file::{
@@ -56,21 +55,31 @@ pub struct PoolFolderDto {
     pub videos: Vec<QueuedVideoDto>,
 }
 
+/// Tauri delivers a large channel message by a fetch of its own, so the command can return
+/// before it arrives; `Done`, sent last, is what says every message has.
+#[derive(Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ScanEvent {
+    Folder(PoolFolderDto),
+    Done,
+}
+
 /// The folders under each of `roots` that hold videos, each sent once read.
 #[tauri::command]
 pub async fn scan_pool_folders(
     roots: Vec<String>,
-    folders: Channel<PoolFolderDto>,
+    folders: Channel<ScanEvent>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         for root in roots {
             subtitles::video_folders(&PathBuf::from(root), &mut |folder, videos| {
-                let _ = folders.send(PoolFolderDto {
+                let _ = folders.send(ScanEvent::Folder(PoolFolderDto {
                     path: folder.display().to_string(),
                     videos: videos.iter().map(|v| queued_video(v)).collect(),
-                });
+                }));
             });
         }
+        let _ = folders.send(ScanEvent::Done);
     })
     .await
     .map_err(|e| e.to_string())
@@ -85,15 +94,15 @@ pub struct PoolFileDto {
     pub terms: Vec<Term>,
     pub sentences: Vec<SentenceDto>,
     pub mined_before: Option<MinedBefore>,
-    /// Auto mode mined it, and its cards weren't all deleted since.
-    pub processed: bool,
 }
 
+/// Sent like `ScanEvent`, with `Done` last.
 #[derive(Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PoolEvent {
     Read(Box<PoolFileDto>),
     Failed { path: String, message: String },
+    Done,
 }
 
 /// Reads each video's Japanese subtitles and finds their terms the way opening it would,
@@ -113,18 +122,18 @@ pub async fn analyze_pool(
             .ok_or_else(|| "Language tools are still loading".to_string())?;
         (tools, text_filter::compile_filters(&guard.settings), guard.settings.ffmpeg_path.clone())
     };
-    let profile = crate::batches::open_profile().await?;
     for path in paths {
         if ANALYSIS.load(Ordering::SeqCst) != run {
             break;
         }
         let anki_state = state.lock().unwrap().anki_state();
-        let event = match read(&path, &tools, &filters, anki_state, &ffmpeg_path, &profile).await {
+        let event = match read(&path, &tools, &filters, anki_state, &ffmpeg_path).await {
             Ok(file) => PoolEvent::Read(Box::new(file)),
             Err(message) => PoolEvent::Failed { path, message },
         };
         let _ = files.send(event);
     }
+    let _ = files.send(PoolEvent::Done);
     Ok(())
 }
 
@@ -139,7 +148,6 @@ async fn read(
     filters: &[text_filter::CompiledFilter],
     anki_state: Option<std::sync::Arc<yomine::anki::AnkiState>>,
     ffmpeg_path: &str,
-    profile: &str,
 ) -> Result<PoolFileDto, String> {
     let video = PathBuf::from(path);
     let found = video.clone();
@@ -157,8 +165,6 @@ async fn read(
     let batch_source = BatchSource::new(&source_file, &sentences);
     let lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
     let mined_before = mined::mined_before(&batch_source.fingerprint, &lines);
-    let processed =
-        db::with(|conn| db::sources::is_auto_processed(conn, &batch_source.fingerprint, profile))?;
     let known = filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
     let spans = term_spans_by_sentence(&base_terms, &known);
     Ok(PoolFileDto {
@@ -171,6 +177,5 @@ async fn read(
             .map(|s| SentenceDto::from_sentence(s, spans.get(&s.id).map_or(&[], Vec::as_slice)))
             .collect(),
         mined_before,
-        processed,
     })
 }

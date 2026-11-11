@@ -25,6 +25,7 @@
 		scanPool,
 		setPoolMine,
 		settings,
+		showNotice,
 		skippedFor,
 		stopReading,
 		within
@@ -49,7 +50,11 @@
 	async function addFolder() {
 		try {
 			const path = await ipc.openFolderDialog();
-			if (path && pool && !pool.roots.includes(path)) save({ roots: [...pool.roots, path] });
+			if (!path || !pool) return;
+			// A folder inside another would be scanned, read and mined twice.
+			const overlap = pool.roots.find((r) => within(path, r) || within(r, path));
+			if (overlap) showNotice(`Already in the pool through ${overlap}`);
+			else save({ roots: [...pool.roots, path] });
 		} catch (err) {
 			lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 		}
@@ -86,11 +91,20 @@
 		return name + path.slice(root.replace(/[\\/]$/, '').length);
 	}
 
+	/** Bumped when a read is stopped or left, so it doesn't go on to mine. */
+	let readRun = 0;
+
 	async function read() {
+		const run = ++readRun;
 		view = 'picks';
 		unticked = new Set();
 		await readPool();
-		if (mineAfterReading && !$poolChecking && chosen.length > 0) void mine();
+		if (run === readRun && view === 'picks' && mineAfterReading && chosen.length > 0) void mine();
+	}
+
+	function stopRead() {
+		readRun++;
+		stopReading();
 	}
 
 	const pickId = (p: PoolPick) => `${p.file}:${p.item.key}`;
@@ -163,7 +177,7 @@
 		batch?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
 
 	function close() {
-		if ($poolReading) stopReading();
+		stopRead();
 		poolModalOpen.set(false);
 		view = 'folders';
 	}
@@ -175,7 +189,12 @@
 	title="Pool Mining"
 	width="min(760px, 94%)"
 	dismissible={!$poolReading && !$poolRunning}
-	onback={view === 'picks' && !$poolReading ? () => (view = 'folders') : undefined}
+	onback={view === 'picks' && !$poolReading
+		? () => {
+				readRun++;
+				view = 'folders';
+			}
+		: undefined}
 	onclose={close}
 >
 	<div class="body">
@@ -383,7 +402,7 @@
 				>
 			{:else if view === 'picks'}
 				{#if $poolReading}
-					<button onclick={stopReading}>Stop reading</button>
+					<button onclick={stopRead}>Stop reading</button>
 				{/if}
 				<span class="spacer"></span>
 				<button

@@ -76,6 +76,10 @@ function cancelAutoCountdown(): void {
 	autoCountdown.set(null);
 }
 
+poolRunning.subscribe((running) => {
+	if (running) cancelAutoCountdown();
+});
+
 /** The file's cards already in Anki, when there are enough to ask or tell about. */
 export function minedWarning(file: ipc.FileLoadResult): ipc.MinedBefore | null {
 	const at = get(settings)?.auto_mine.warn_mined_cards;
@@ -341,7 +345,7 @@ export function skipReview(): void {
  * before outside Yomine (unless `force`d). */
 async function claimVideo(mode: AutoMode, force: boolean): Promise<ipc.FileLoadResult | null> {
 	const loaded = get(fileResult);
-	if (get(autoMode) !== mode || !loaded) return null;
+	if (get(autoMode) !== mode || !loaded || get(poolRunning)) return null;
 	if (get(playerBusy) || get(miningTerm) !== null) {
 		showNotice(`Auto mode skipped ${loaded.source_file.title}: a mine was already running`);
 		return null;

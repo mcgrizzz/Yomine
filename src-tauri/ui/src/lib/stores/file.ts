@@ -176,6 +176,12 @@ export async function loadAndStore(
 	await load(path, epubChapters, epubLabel);
 }
 
+/** Opens a video for the pool's run; whether it was loaded. */
+export function openPoolVideo(path: string): Promise<boolean> {
+	closeQueue();
+	return load(path);
+}
+
 export function minedBeforeSummary({ notes, last_note }: ipc.MinedBefore): string {
 	const date = new Date(last_note).toLocaleDateString(undefined, { dateStyle: 'medium' });
 	return `${notes} cards already in Anki, the latest from ${date}`;
