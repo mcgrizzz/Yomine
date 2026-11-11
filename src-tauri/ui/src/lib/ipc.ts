@@ -560,6 +560,51 @@ export function listVideos(paths: string[]): Promise<QueuedVideo[]> {
 	return invoke('list_videos', { paths });
 }
 
+export interface PoolFolder {
+	path: string;
+	videos: QueuedVideo[];
+}
+
+/** The folders under each of `roots` that hold videos, each passed to `onFolder` once read. */
+export async function scanPoolFolders(
+	roots: string[],
+	onFolder: (folder: PoolFolder) => void
+): Promise<void> {
+	const channel = new Channel<PoolFolder>();
+	channel.onmessage = onFolder;
+	await invoke('scan_pool_folders', { roots, folders: channel });
+}
+
+/** A video read for the pool: what opening it would show, without opening it. */
+export interface PoolFile {
+	path: string;
+	title: string;
+	batch_source: BatchSource;
+	terms: Term[];
+	sentences: SentenceDto[];
+	mined_before: MinedBefore | null;
+	/** Auto mode mined it, and its cards weren't all deleted since. */
+	processed: boolean;
+}
+
+export type PoolEvent =
+	({ kind: 'read' } & PoolFile) | { kind: 'failed'; path: string; message: string };
+
+/** Reads each video the way opening it would, without opening it; resolves once all are
+ * read or `stopPoolAnalysis` is called. */
+export async function analyzePool(
+	paths: string[],
+	onFile: (event: PoolEvent) => void
+): Promise<void> {
+	const channel = new Channel<PoolEvent>();
+	channel.onmessage = onFile;
+	await invoke('analyze_pool', { paths, files: channel });
+}
+
+export function stopPoolAnalysis(): Promise<void> {
+	return invoke('stop_pool_analysis');
+}
+
 /** One selectable chapter slice; `id` is what `processFile` takes back, `seen` = mined before. */
 export interface EpubPart {
 	id: number;

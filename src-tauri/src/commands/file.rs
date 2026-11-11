@@ -180,19 +180,19 @@ pub async fn open_folder_dialog(app: AppHandle) -> Result<Option<String>, String
 /// The videos among opened files and folders, in the order the queue plays them.
 #[tauri::command]
 pub async fn list_videos(paths: Vec<PathBuf>) -> Vec<QueuedVideoDto> {
-    subtitles::videos_in(&paths)
-        .iter()
-        .map(|path| {
-            let path = path.display().to_string();
-            let media = filename_parser::parse_filename(&path);
-            match (&media, media.episode_label()) {
-                (MediaType::TvShow { title, .. }, Some(episode)) => {
-                    QueuedVideoDto { path, show: Some(title.clone()), episode: Some(episode) }
-                }
-                _ => QueuedVideoDto { path, show: None, episode: None },
-            }
-        })
-        .collect()
+    subtitles::videos_in(&paths).iter().map(|path| queued_video(path)).collect()
+}
+
+/// A video with the show and episode its file name gives, if any.
+pub(crate) fn queued_video(path: &std::path::Path) -> QueuedVideoDto {
+    let path = path.display().to_string();
+    let media = filename_parser::parse_filename(&path);
+    match (&media, media.episode_label()) {
+        (MediaType::TvShow { title, .. }, Some(episode)) => {
+            QueuedVideoDto { path, show: Some(title.clone()), episode: Some(episode) }
+        }
+        _ => QueuedVideoDto { path, show: None, episode: None },
+    }
 }
 
 /// Book title + pickable chapters for the EPUB chapter picker.
@@ -287,67 +287,92 @@ pub async fn open_video(
     let ffmpeg_path = { state.lock().unwrap().settings.ffmpeg_path.clone() };
     let video = PathBuf::from(&path);
     let found = video.clone();
-    let wanted = track.clone();
-    // Extracting an embedded track reads the whole video, so files beside it come first,
-    // then the probe's language and cue counts decide, and only the chosen track is
-    // extracted.
-    let (all, tracks, chosen) = tauri::async_runtime::spawn_blocking(move || {
-        let beside = subtitles::sidecars(&found);
-        let (all, ffmpeg) = if beside.iter().any(subtitles::is_candidate) {
-            (beside, None)
-        } else {
-            let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
-            let ffmpeg = ffmpeg::find(configured.map(std::path::Path::new)).ok_or(
-                "Opening a video needs ffmpeg. Download it in Settings → Local media.".to_string(),
-            )?;
-            let info = ffmpeg.probe(&found).map_err(|e| e.to_string())?;
-            let mut all = beside;
-            all.extend(subtitles::embedded(&found, &info).map_err(|e| e.to_string())?);
-            (all, Some(ffmpeg))
-        };
-        let mut tracks: Vec<SubtitleChoice> =
-            all.iter().filter(|t| subtitles::is_candidate(t)).cloned().collect();
-        let loadable = || tracks.iter().filter(|t| t.path.is_some());
-        let uncounted = loadable().count() > 1 && loadable().any(|t| t.lines == 0);
-        if let (Some(ffmpeg), true, None) = (&ffmpeg, uncounted, &wanted) {
-            subtitles::extract(ffmpeg, &found, &mut tracks).map_err(|e| e.to_string())?;
-        }
-        let chosen = match &wanted {
-            Some(id) => tracks.iter().position(|t| &t.id == id && t.path.is_some()),
-            None => subtitles::default_choice(&tracks)
-                .and_then(|c| tracks.iter().position(|t| t.id == c.id)),
-        };
-        if let (Some(ffmpeg), Some(i)) = (&ffmpeg, chosen) {
-            subtitles::extract(ffmpeg, &found, &mut tracks[i..=i]).map_err(|e| e.to_string())?;
-        }
-        Ok::<_, String>((all, tracks, chosen))
+    let VideoSubtitles { all, tracks, chosen } = tauri::async_runtime::spawn_blocking(move || {
+        video_subtitles(&found, track.as_deref(), &ffmpeg_path)
     })
     .await
     .map_err(|e| e.to_string())??;
-
-    let chosen = chosen.map(|i| &tracks[i]);
-    let Some(chosen) = chosen else {
-        let name = video.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(path);
-        let others = subtitles::other_languages(&all);
-        let has = if others.is_empty() {
-            "no .srt or .ass file beside it with the same name, and no embedded text track".into()
-        } else {
-            format!("only {} subtitles", others.join(", "))
-        };
-        return Err(format!(
-            "{name} has no Japanese subtitles to mine ({has}). Put a Japanese .srt or .ass \
-             beside it with the same name."
-        ));
+    let Some(chosen) = chosen.map(|i| &tracks[i]) else {
+        return Err(no_japanese_subtitles(&video, &all));
     };
-    let subtitle_path =
-        chosen.path.clone().expect("chosen tracks have a file").display().to_string();
-    let mut source_file = source_file_from_path(&subtitle_path, None, None);
-    let named = source_file_from_path(&path, None, None);
-    source_file.title = named.title;
-    source_file.creator = named.creator;
+    let source_file = video_source_file(&path, chosen);
     let track = chosen.id.clone();
     load_file(app, state, source_file, Some(OpenedVideo { path: video, tracks, track }), progress)
         .await
+}
+
+/// A video's subtitles: every track found, the minable ones, and which of those to load.
+pub(crate) struct VideoSubtitles {
+    pub all: Vec<SubtitleChoice>,
+    pub tracks: Vec<SubtitleChoice>,
+    pub chosen: Option<usize>,
+}
+
+/// Finds a video's subtitles and extracts the one to load. `wanted` picks a track by id;
+/// `None` takes the Japanese one with the most lines. Extracting an embedded track reads
+/// the whole video, so files beside it come first, then the probe's language and cue counts
+/// decide, and only the chosen track is extracted.
+pub(crate) fn video_subtitles(
+    video: &std::path::Path,
+    wanted: Option<&str>,
+    ffmpeg_path: &str,
+) -> Result<VideoSubtitles, String> {
+    let beside = subtitles::sidecars(video);
+    let (all, ffmpeg) = if beside.iter().any(subtitles::is_candidate) {
+        (beside, None)
+    } else {
+        let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
+        let ffmpeg = ffmpeg::find(configured.map(std::path::Path::new)).ok_or(
+            "Opening a video needs ffmpeg. Download it in Settings → Local media.".to_string(),
+        )?;
+        let info = ffmpeg.probe(video).map_err(|e| e.to_string())?;
+        let mut all = beside;
+        all.extend(subtitles::embedded(video, &info).map_err(|e| e.to_string())?);
+        (all, Some(ffmpeg))
+    };
+    let mut tracks: Vec<SubtitleChoice> =
+        all.iter().filter(|t| subtitles::is_candidate(t)).cloned().collect();
+    let loadable = || tracks.iter().filter(|t| t.path.is_some());
+    let uncounted = loadable().count() > 1 && loadable().any(|t| t.lines == 0);
+    if let (Some(ffmpeg), true, None) = (&ffmpeg, uncounted, wanted) {
+        subtitles::extract(ffmpeg, video, &mut tracks).map_err(|e| e.to_string())?;
+    }
+    let chosen = match wanted {
+        Some(id) => tracks.iter().position(|t| t.id == id && t.path.is_some()),
+        None => subtitles::default_choice(&tracks)
+            .and_then(|c| tracks.iter().position(|t| t.id == c.id)),
+    };
+    if let (Some(ffmpeg), Some(i)) = (&ffmpeg, chosen) {
+        subtitles::extract(ffmpeg, video, &mut tracks[i..=i]).map_err(|e| e.to_string())?;
+    }
+    Ok(VideoSubtitles { all, tracks, chosen })
+}
+
+pub(crate) fn no_japanese_subtitles(video: &std::path::Path, all: &[SubtitleChoice]) -> String {
+    let name = video
+        .file_name()
+        .map_or_else(|| video.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let others = subtitles::other_languages(all);
+    let has = if others.is_empty() {
+        "no .srt or .ass file beside it with the same name, and no embedded text track".into()
+    } else {
+        format!("only {} subtitles", others.join(", "))
+    };
+    format!(
+        "{name} has no Japanese subtitles to mine ({has}). Put a Japanese .srt or .ass beside \
+         it with the same name."
+    )
+}
+
+/// The source of a video's subtitle track `chosen`, named after the video.
+pub(crate) fn video_source_file(video: &str, chosen: &SubtitleChoice) -> SourceFile {
+    let subtitle_path =
+        chosen.path.clone().expect("chosen tracks have a file").display().to_string();
+    let mut source_file = source_file_from_path(&subtitle_path, None, None);
+    let named = source_file_from_path(video, None, None);
+    source_file.title = named.title;
+    source_file.creator = named.creator;
+    source_file
 }
 
 async fn load_file(

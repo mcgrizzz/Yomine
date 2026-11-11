@@ -283,6 +283,31 @@ pub fn videos_in(paths: &[PathBuf]) -> Vec<PathBuf> {
     videos
 }
 
+/// Calls `found` with each folder under `root` (itself included) that holds videos, and
+/// them in the order `videos_in` gives, reading each folder once, parents before children.
+pub fn video_folders(root: &Path, found: &mut impl FnMut(&Path, Vec<PathBuf>)) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let (mut folders, mut videos) = (Vec::new(), Vec::new());
+    for entry in entries.flatten() {
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => folders.push(entry.path()),
+            Ok(kind) if kind.is_file() && is_video(&entry.path()) => videos.push(entry.path()),
+            _ => {}
+        }
+    }
+    if !videos.is_empty() {
+        videos.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
+        order_by_episode(&mut videos);
+        found(root, videos);
+    }
+    folders.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
+    for folder in folders {
+        video_folders(&folder, found);
+    }
+}
+
 /// Orders a folder's videos by episode when each is a different one, so a season stays in
 /// order when its files are named in different patterns. A folder of several shows repeats
 /// episode numbers, and keeps name order.

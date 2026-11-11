@@ -14,6 +14,7 @@ pub mod lifecycle;
 pub mod local_media;
 pub mod mining;
 pub mod player;
+pub mod pool;
 pub mod profiles;
 pub mod recommended;
 pub mod setup;

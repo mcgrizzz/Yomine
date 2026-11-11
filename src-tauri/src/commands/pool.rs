@@ -1,0 +1,176 @@
+//! Pool mining: finding and analyzing many videos without opening any of them.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{
+            AtomicU64,
+            Ordering,
+        },
+        Mutex,
+    },
+};
+
+use serde::Serialize;
+use tauri::{
+    ipc::Channel,
+    State,
+};
+use yomine::{
+    anki::mined::{
+        self,
+        MinedBefore,
+    },
+    core::{
+        pipeline::process_source_file,
+        text_filter,
+        Term,
+    },
+    media::subtitles,
+    persistence::db,
+};
+
+use super::file::{
+    no_japanese_subtitles,
+    queued_video,
+    video_source_file,
+    video_subtitles,
+    VideoSubtitles,
+};
+use crate::{
+    batches::BatchSource,
+    dto::{
+        term_spans_by_sentence,
+        QueuedVideoDto,
+        SentenceDto,
+    },
+    state::AppState,
+};
+
+/// Bumped to stop the analysis running.
+static ANALYSIS: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Serialize, Clone)]
+pub struct PoolFolderDto {
+    pub path: String,
+    pub videos: Vec<QueuedVideoDto>,
+}
+
+/// The folders under each of `roots` that hold videos, each sent once read.
+#[tauri::command]
+pub async fn scan_pool_folders(
+    roots: Vec<String>,
+    folders: Channel<PoolFolderDto>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        for root in roots {
+            subtitles::video_folders(&PathBuf::from(root), &mut |folder, videos| {
+                let _ = folders.send(PoolFolderDto {
+                    path: folder.display().to_string(),
+                    videos: videos.iter().map(|v| queued_video(v)).collect(),
+                });
+            });
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// A video read for the pool: what opening it would show, without opening it.
+#[derive(Serialize, Clone)]
+pub struct PoolFileDto {
+    pub path: String,
+    pub title: String,
+    pub batch_source: BatchSource,
+    pub terms: Vec<Term>,
+    pub sentences: Vec<SentenceDto>,
+    pub mined_before: Option<MinedBefore>,
+    /// Auto mode mined it, and its cards weren't all deleted since.
+    pub processed: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PoolEvent {
+    Read(Box<PoolFileDto>),
+    Failed { path: String, message: String },
+}
+
+/// Reads each video's Japanese subtitles and finds their terms the way opening it would,
+/// each sent once read. Records nothing in the history, and the open file stays open.
+#[tauri::command]
+pub async fn analyze_pool(
+    state: State<'_, Mutex<AppState>>,
+    paths: Vec<String>,
+    files: Channel<PoolEvent>,
+) -> Result<(), String> {
+    let run = ANALYSIS.fetch_add(1, Ordering::SeqCst) + 1;
+    let (tools, filters, ffmpeg_path) = {
+        let guard = state.lock().unwrap();
+        let tools = guard
+            .language_tools
+            .clone()
+            .ok_or_else(|| "Language tools are still loading".to_string())?;
+        (tools, text_filter::compile_filters(&guard.settings), guard.settings.ffmpeg_path.clone())
+    };
+    let profile = crate::batches::open_profile().await?;
+    for path in paths {
+        if ANALYSIS.load(Ordering::SeqCst) != run {
+            break;
+        }
+        let anki_state = state.lock().unwrap().anki_state();
+        let event = match read(&path, &tools, &filters, anki_state, &ffmpeg_path, &profile).await {
+            Ok(file) => PoolEvent::Read(Box::new(file)),
+            Err(message) => PoolEvent::Failed { path, message },
+        };
+        let _ = files.send(event);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_pool_analysis() {
+    ANALYSIS.fetch_add(1, Ordering::SeqCst);
+}
+
+async fn read(
+    path: &str,
+    tools: &yomine::core::LanguageTools,
+    filters: &[text_filter::CompiledFilter],
+    anki_state: Option<std::sync::Arc<yomine::anki::AnkiState>>,
+    ffmpeg_path: &str,
+    profile: &str,
+) -> Result<PoolFileDto, String> {
+    let video = PathBuf::from(path);
+    let found = video.clone();
+    let ffmpeg_path = ffmpeg_path.to_string();
+    let VideoSubtitles { all, tracks, chosen } =
+        tauri::async_runtime::spawn_blocking(move || video_subtitles(&found, None, &ffmpeg_path))
+            .await
+            .map_err(|e| e.to_string())??;
+    let chosen = chosen.map(|i| &tracks[i]).ok_or_else(|| no_japanese_subtitles(&video, &all))?;
+    let source_file = video_source_file(path, chosen);
+    let (base_terms, filter_result, sentences, _) =
+        process_source_file(&source_file, tools, filters, anki_state)
+            .await
+            .map_err(|e| e.to_string())?;
+    let batch_source = BatchSource::new(&source_file, &sentences);
+    let lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
+    let mined_before = mined::mined_before(&batch_source.fingerprint, &lines);
+    let processed =
+        db::with(|conn| db::sources::is_auto_processed(conn, &batch_source.fingerprint, profile))?;
+    let known = filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
+    let spans = term_spans_by_sentence(&base_terms, &known);
+    Ok(PoolFileDto {
+        path: path.to_string(),
+        title: source_file.title.clone(),
+        batch_source,
+        terms: filter_result.terms,
+        sentences: sentences
+            .iter()
+            .map(|s| SentenceDto::from_sentence(s, spans.get(&s.id).map_or(&[], Vec::as_slice)))
+            .collect(),
+        mined_before,
+        processed,
+    })
+}
