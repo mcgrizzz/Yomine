@@ -11,15 +11,18 @@
 		lastError,
 		minePool,
 		openBatchHistory,
+		poolCheckProgress,
 		poolChecking,
 		poolEntries,
 		poolFolders,
 		poolModalOpen,
 		poolPicks,
+		poolPicking,
 		poolReading,
 		poolResults,
 		poolRunning,
 		poolScanning,
+		poolStopping,
 		poolVideos,
 		readPool,
 		scanPool,
@@ -162,18 +165,26 @@
 	const episodeLabel = (video: ipc.PoolVideo) =>
 		video.episode ?? video.path.split(/[\\/]/).pop() ?? video.path;
 
-	/** Bumped when a read is stopped or left, so it doesn't go on to mine. */
+	/** Bumped when a read is left, so it neither picks nor mines. */
 	let readRun = 0;
+	/** The read that mines once its picks are checked, if any: stopping it early doesn't. */
+	let minesAfter = 0;
 
 	async function read() {
 		const run = ++readRun;
+		minesAfter = mineAfterReading ? run : 0;
 		view = 'picks';
 		unticked = new Set();
-		await readPool();
-		if (run === readRun && view === 'picks' && mineAfterReading && chosen.length > 0) void mine();
+		await readPool(() => run !== readRun);
+		if (run === readRun && minesAfter === run && view === 'picks' && chosen.length > 0) void mine();
 	}
 
-	function stopRead() {
+	function stopAndPick() {
+		minesAfter = 0;
+		stopReading();
+	}
+
+	function leave() {
 		readRun++;
 		stopReading();
 	}
@@ -248,7 +259,7 @@
 		batch?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
 
 	function close() {
-		stopRead();
+		leave();
 		poolModalOpen.set(false);
 		view = 'folders';
 	}
@@ -260,9 +271,9 @@
 	title="Pool Mining"
 	width="min(760px, 94%)"
 	dismissible={!$poolReading && !$poolRunning}
-	onback={view === 'picks' && !$poolReading
+	onback={view === 'picks'
 		? () => {
-				readRun++;
+				leave();
 				view = 'folders';
 			}
 		: undefined}
@@ -400,7 +411,9 @@
 				<div class="section-head">
 					<h3>Videos</h3>
 					<span class="hint">
-						{#if $poolReading}
+						{#if $poolStopping}
+							Stopping once the video being read is done…
+						{:else if $poolReading}
 							Reading {counts.done + 1} of {counts.total}…
 						{:else}
 							{counts.used} used{counts.left
@@ -443,13 +456,16 @@
 				</div>
 			</section>
 
+			{#if $poolPicking}
+				<p class="hint">Picking from {counts.used} videos…</p>
+			{/if}
 			{#if $poolPicks}
 				<section>
 					<div class="section-head">
 						<h3>Picks</h3>
 						<span class="hint">
-							{#if $poolChecking}
-								Checking the picks in Yomitan…
+							{#if $poolCheckProgress}
+								Checking the picks in Yomitan: {$poolCheckProgress.done} of {$poolCheckProgress.total}…
 							{:else}
 								{chosen.length} of {$poolPicks.picks.length} from {groups.length} videos
 							{/if}
@@ -511,7 +527,9 @@
 				>
 			{:else if view === 'picks'}
 				{#if $poolReading}
-					<button onclick={stopRead}>Stop reading</button>
+					<button disabled={$poolStopping} onclick={stopAndPick}
+						>{$poolStopping ? 'Stopping…' : `Stop and pick from the ${counts.done} read`}</button
+					>
 				{/if}
 				<span class="spacer"></span>
 				<button

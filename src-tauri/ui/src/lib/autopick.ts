@@ -174,16 +174,25 @@ export function autoPick(
 	const groupOf = (term: Term, occIdx: number) =>
 		opts.balance?.groupOf(term.sentence_references[occIdx][0]) ?? '';
 	// A term's group is where its best sentence is, which is usually where it lands.
+	const homes = new Map<Term, string>();
+	const home = (term: Term): string => {
+		let group = homes.get(term);
+		if (group === undefined) {
+			const best = term.sentence_references.reduce(
+				(b, [i], n) =>
+					sentences[i].comprehension > sentences[term.sentence_references[b][0]].comprehension
+						? n
+						: b,
+				0
+			);
+			group = groupOf(term, best);
+			homes.set(term, group);
+		}
+		return group;
+	};
 	const penalty = (term: Term): number => {
 		if (!opts.balance || cap === Infinity) return 0;
-		const best = term.sentence_references.reduce(
-			(b, [i], n) =>
-				sentences[i].comprehension > sentences[term.sentence_references[b][0]].comprehension
-					? n
-					: b,
-			0
-		);
-		const group = groupOf(term, best);
+		const group = home(term);
 		const share = Math.max(1, opts.balance.share(group));
 		return (BALANCE_POINTS * Math.max(0, (taken.get(group) ?? 0) - share)) / share;
 	};

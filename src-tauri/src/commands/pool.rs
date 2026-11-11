@@ -142,12 +142,18 @@ pub async fn analyze_pool(
             .ok_or_else(|| "Language tools are still loading".to_string())?;
         (tools, text_filter::compile_filters(&guard.settings), guard.settings.ffmpeg_path.clone())
     };
+    let stopped = || ANALYSIS.load(Ordering::SeqCst) != run;
     for path in paths {
-        if ANALYSIS.load(Ordering::SeqCst) != run {
+        if stopped() {
             break;
         }
         let anki_state = state.lock().unwrap().anki_state();
-        let event = match read(&path, &tools, &filters, anki_state, &ffmpeg_path).await {
+        let read = read(&path, &tools, &filters, anki_state, &ffmpeg_path, &stopped).await;
+        // A video stopped partway is left unread.
+        if stopped() {
+            break;
+        }
+        let event = match read {
             Ok(file) => PoolEvent::Read(Box::new(file)),
             Err(Unread { message, no_subtitles }) => {
                 PoolEvent::Failed { path, message, no_subtitles }
@@ -181,6 +187,7 @@ async fn read(
     filters: &[text_filter::CompiledFilter],
     anki_state: Option<std::sync::Arc<yomine::anki::AnkiState>>,
     ffmpeg_path: &str,
+    stopped: &(dyn Fn() -> bool + Sync),
 ) -> Result<PoolFileDto, Unread> {
     let video = PathBuf::from(path);
     let found = video.clone();
@@ -193,6 +200,9 @@ async fn read(
         message: no_japanese_subtitles(&video, &all),
         no_subtitles: true,
     })?;
+    if stopped() {
+        return Err("Stopped".to_string().into());
+    }
     let source_file = video_source_file(path, chosen);
     let (base_terms, filter_result, sentences, _) =
         process_source_file(&source_file, tools, filters, anki_state)

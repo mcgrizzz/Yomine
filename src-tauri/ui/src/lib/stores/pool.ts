@@ -1,7 +1,7 @@
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { DEFAULT_HORIZON, type NextInLine } from '$lib/autopick';
-import { poolCards, poolPick, type PoolPick } from '$lib/pool';
+import { poolCards, poolPick, preparePool, type PoolPick, type PreparedPool } from '$lib/pool';
 import { applyControls, termKey } from '$lib/table';
 import { termHighlightText } from '$lib/components/SentenceView.svelte';
 import { lastBatch, mineQueue } from './batches';
@@ -49,7 +49,13 @@ export interface PoolPicks {
 	next: NextInLine[];
 }
 export const poolPicks = writable<PoolPicks | null>(null);
+/** Set while the picks are worked out from the videos read. */
+export const poolPicking = writable(false);
 export const poolChecking = writable(false);
+/** How many picks Yomitan has answered for, while they're checked. */
+export const poolCheckProgress = writable<{ done: number; total: number } | null>(null);
+/** Set once reading was asked to stop, until the video being read is done. */
+export const poolStopping = writable(false);
 
 export interface PoolResult {
 	title: string;
@@ -104,8 +110,8 @@ export function skippedFor(file: ipc.PoolFile, pool: ipc.PoolMine): number | nul
 	return pool.skip_mined_cards !== null && cards >= pool.skip_mined_cards ? cards : null;
 }
 
-/** Reads each video, then picks across those not left out. */
-export async function readPool(): Promise<void> {
+/** Reads each video, then picks across those not left out, unless `cancelled` by then. */
+export async function readPool(cancelled: () => boolean): Promise<void> {
 	const videos = get(poolVideos);
 	poolEntries.set(videos.map((v) => ({ ...v, status: 'waiting' })));
 	poolPicks.set(null);
@@ -137,11 +143,14 @@ export async function readPool(): Promise<void> {
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 	} finally {
 		poolReading.set(false);
+		poolStopping.set(false);
 	}
-	await pickPool();
+	if (!cancelled()) await pickPool();
 }
 
+/** Stops after the video being read. */
 export function stopReading(): void {
+	if (get(poolReading)) poolStopping.set(true);
 	void ipc.stopPoolAnalysis();
 }
 
@@ -157,43 +166,28 @@ function showOf(file: ipc.PoolFile, roots: string[]): string {
 	return roots.find((r) => within(file.path, r)) ?? file.path;
 }
 
-function pick(files: ipc.PoolFile[], leftOut: ipc.PoolFile[]) {
-	const s = get(settings);
-	if (!s) return null;
+function pick(pool: PreparedPool, s: ipc.SettingsData) {
 	const prefs = s.auto_mine;
 	const partOnly = get(partOnlyTerms);
-	return poolPick(
-		files,
-		leftOut,
-		(file) => showOf(file, s.pool.roots),
-		// The table's frequency bounds are the open file's, so only its type and JLPT
-		// filters apply.
-		(merged) =>
-			applyControls(merged.terms, merged.sentences, {
-				search: '',
-				showPossibleKnownMatches: get(showPossibleKnownMatches),
-				sort: { field: 'frequency', dir: 'asc' },
-				pos: get(posEnabled),
-				freq: null,
-				jlpt: get(jlptEnabled)
-			}),
-		{
-			prefs,
-			horizon: get(knowledge)?.horizon ?? DEFAULT_HORIZON,
-			// Anki's cards are filtered out when a file is read, but that snapshot can predate
-			// what this session mined.
-			isMined: (t) => minedThisSession.has(termKey(t)),
-			isPartOnly: (t) => partOnly.has(termKey(t)),
-			minedSentences: new Set([...get(minedSentences), ...get(sessionMinedSentences)]),
-			normalize: normalizeSentence,
-			cards: poolCards(
-				files.length,
-				prefs.stop === 'count' ? prefs.limit : prefs.max_cards,
-				s.pool.max_cards
-			)
-		}
-	);
+	return poolPick(pool, {
+		prefs,
+		horizon: get(knowledge)?.horizon ?? DEFAULT_HORIZON,
+		// Anki's cards are filtered out when a file is read, but that snapshot can predate
+		// what this session mined.
+		isMined: (t) => minedThisSession.has(termKey(t)),
+		isPartOnly: (t) => partOnly.has(termKey(t)),
+		minedSentences: new Set([...get(minedSentences), ...get(sessionMinedSentences)]),
+		normalize: normalizeSentence,
+		cards: poolCards(
+			pool.files.length,
+			prefs.stop === 'count' ? prefs.limit : prefs.max_cards,
+			s.pool.max_cards
+		)
+	});
 }
+
+/** Lets the dialog show what's next before work holds the window. */
+const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
 /** Picks across the pool. Picks Yomitan can't define whole give way to the next in line. */
 export async function pickPool(): Promise<void> {
@@ -204,28 +198,60 @@ export async function pickPool(): Promise<void> {
 	const leftOut = entries.flatMap((e) =>
 		e.status === 'read' && skippedFor(e.file, s.pool) !== null ? [e.file] : []
 	);
-	let result = pick(files, leftOut);
-	if (!result) return;
-	poolPicks.set({ files, ...result });
+	poolPicking.set(true);
+	let prepared: PreparedPool;
+	let result: ReturnType<typeof pick>;
+	try {
+		await paint();
+		prepared = preparePool(
+			files,
+			leftOut,
+			(file) => showOf(file, s.pool.roots),
+			// The table's frequency bounds are the open file's, so only its type and JLPT
+			// filters apply.
+			(merged) =>
+				applyControls(merged.terms, merged.sentences, {
+					search: '',
+					showPossibleKnownMatches: get(showPossibleKnownMatches),
+					sort: { field: 'frequency', dir: 'asc' },
+					pos: get(posEnabled),
+					freq: null,
+					jlpt: get(jlptEnabled)
+				}),
+			normalizeSentence
+		);
+		result = pick(prepared, s);
+		poolPicks.set({ files, ...result });
+	} finally {
+		poolPicking.set(false);
+	}
 	poolChecking.set(true);
 	try {
 		let pending = result.picks;
 		while (pending.length > 0) {
+			let done = 0;
+			poolCheckProgress.set({ done, total: pending.length });
 			const found = await Promise.all(
 				pending.map((p) => {
 					const term = files[p.file].terms.find((t) => termKey(t) === p.item.key);
-					return defaultEntry(p.item.key, p.item.lemma, null, term?.lexeme ?? null);
+					return defaultEntry(p.item.key, p.item.lemma, null, term?.lexeme ?? null).then(
+						(entry) => {
+							poolCheckProgress.set({ done: ++done, total: pending.length });
+							return entry;
+						}
+					);
 				})
 			);
 			if (found.every((f) => f?.index !== null)) break;
 			const before = new Set(result.picks.map((p) => p.item.key));
-			result = pick(files, leftOut);
-			if (!result) return;
+			await paint();
+			result = pick(prepared, s);
 			poolPicks.set({ files, ...result });
 			pending = result.picks.filter((p) => !before.has(p.item.key));
 		}
 	} finally {
 		poolChecking.set(false);
+		poolCheckProgress.set(null);
 	}
 }
 
