@@ -52,7 +52,16 @@ static ANALYSIS: AtomicU64 = AtomicU64::new(0);
 #[derive(Serialize, Clone)]
 pub struct PoolFolderDto {
     pub path: String,
-    pub videos: Vec<QueuedVideoDto>,
+    pub videos: Vec<PoolVideoDto>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PoolVideoDto {
+    #[serde(flatten)]
+    pub video: QueuedVideoDto,
+    /// A Japanese or untagged subtitle file sits beside it. Without one, reading it looks
+    /// for an embedded track.
+    pub subtitles_beside: bool,
 }
 
 /// Tauri delivers a large channel message by a fetch of its own, so the command can return
@@ -75,7 +84,13 @@ pub async fn scan_pool_folders(
             subtitles::video_folders(&PathBuf::from(root), &mut |folder, videos| {
                 let _ = folders.send(ScanEvent::Folder(PoolFolderDto {
                     path: folder.display().to_string(),
-                    videos: videos.iter().map(|v| queued_video(v)).collect(),
+                    videos: videos
+                        .iter()
+                        .map(|(video, beside)| PoolVideoDto {
+                            video: queued_video(video),
+                            subtitles_beside: *beside,
+                        })
+                        .collect(),
                 }));
             });
         }
@@ -101,7 +116,12 @@ pub struct PoolFileDto {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PoolEvent {
     Read(Box<PoolFileDto>),
-    Failed { path: String, message: String },
+    Failed {
+        path: String,
+        message: String,
+        /// It has no Japanese subtitles, beside it or inside.
+        no_subtitles: bool,
+    },
     Done,
 }
 
@@ -129,7 +149,9 @@ pub async fn analyze_pool(
         let anki_state = state.lock().unwrap().anki_state();
         let event = match read(&path, &tools, &filters, anki_state, &ffmpeg_path).await {
             Ok(file) => PoolEvent::Read(Box::new(file)),
-            Err(message) => PoolEvent::Failed { path, message },
+            Err(Unread { message, no_subtitles }) => {
+                PoolEvent::Failed { path, message, no_subtitles }
+            }
         };
         let _ = files.send(event);
     }
@@ -142,13 +164,24 @@ pub fn stop_pool_analysis() {
     ANALYSIS.fetch_add(1, Ordering::SeqCst);
 }
 
+struct Unread {
+    message: String,
+    no_subtitles: bool,
+}
+
+impl From<String> for Unread {
+    fn from(message: String) -> Self {
+        Self { message, no_subtitles: false }
+    }
+}
+
 async fn read(
     path: &str,
     tools: &yomine::core::LanguageTools,
     filters: &[text_filter::CompiledFilter],
     anki_state: Option<std::sync::Arc<yomine::anki::AnkiState>>,
     ffmpeg_path: &str,
-) -> Result<PoolFileDto, String> {
+) -> Result<PoolFileDto, Unread> {
     let video = PathBuf::from(path);
     let found = video.clone();
     let ffmpeg_path = ffmpeg_path.to_string();
@@ -156,7 +189,10 @@ async fn read(
         tauri::async_runtime::spawn_blocking(move || video_subtitles(&found, None, &ffmpeg_path))
             .await
             .map_err(|e| e.to_string())??;
-    let chosen = chosen.map(|i| &tracks[i]).ok_or_else(|| no_japanese_subtitles(&video, &all))?;
+    let chosen = chosen.map(|i| &tracks[i]).ok_or_else(|| Unread {
+        message: no_japanese_subtitles(&video, &all),
+        no_subtitles: true,
+    })?;
     let source_file = video_source_file(path, chosen);
     let (base_terms, filter_result, sentences, _) =
         process_source_file(&source_file, tools, filters, anki_state)

@@ -58,7 +58,19 @@ export interface PickOptions {
 	normalize: (sentence: string) => string;
 	/** Most cards to pick, in place of the prefs' limit or cap. */
 	cards?: number;
+	/** How often a term comes up, to rank it among equals, in place of its sentence count. */
+	occurrences?: (term: Term) => number;
+	/** Spreads the cards over groups of sentences (a pool's shows). */
+	balance?: {
+		groupOf: (sentence: number) => string;
+		/** Each group's fair number of cards. */
+		share: (group: string) => number;
+	};
 }
+
+/** Points a group's terms lose per fair share of cards it already has beyond its own: enough
+ * to reorder terms that score alike, not to pass over a clearly better one. */
+const BALANCE_POINTS = 5;
 
 const SINGLE_KANA = /^[ぁ-ゖァ-ヺーｦ-ﾟ]$/;
 
@@ -101,6 +113,7 @@ export function autoPick(
 	sentences: SentenceDto[],
 	opts: PickOptions
 ): { picks: AutoPick[]; next: NextInLine[] } {
+	const occurrences = opts.occurrences ?? ((t: Term) => t.sentence_references.length);
 	const ranked = terms
 		.filter((t) => !skipped(t, opts))
 		.map((term) => ({
@@ -121,7 +134,7 @@ export function autoPick(
 			(a, b) =>
 				b.points - a.points ||
 				a.fromFrontier - b.fromFrontier ||
-				b.term.sentence_references.length - a.term.sentence_references.length ||
+				occurrences(b.term) - occurrences(a.term) ||
 				a.first - b.first
 		);
 
@@ -157,12 +170,38 @@ export function autoPick(
 	const next: NextInLine[] = [];
 	const { stop, limit, min_score, max_cards } = opts.prefs;
 	const cap = opts.cards ?? (stop === 'count' ? limit : (max_cards ?? Infinity));
-	for (const { term, points } of ranked) {
-		// Ranked best first: once one is under the minimum, the rest are too.
-		const low = stop === 'min_score' && points < min_score;
-		if (low || chosen.length >= cap) {
+	const taken = new Map<string, number>();
+	const groupOf = (term: Term, occIdx: number) =>
+		opts.balance?.groupOf(term.sentence_references[occIdx][0]) ?? '';
+	// A term's group is where its best sentence is, which is usually where it lands.
+	const penalty = (term: Term): number => {
+		if (!opts.balance || cap === Infinity) return 0;
+		const best = term.sentence_references.reduce(
+			(b, [i], n) =>
+				sentences[i].comprehension > sentences[term.sentence_references[b][0]].comprehension
+					? n
+					: b,
+			0
+		);
+		const group = groupOf(term, best);
+		const share = Math.max(1, opts.balance.share(group));
+		return (BALANCE_POINTS * Math.max(0, (taken.get(group) ?? 0) - share)) / share;
+	};
+	const low = (points: number) => stop === 'min_score' && points < min_score;
+	const remaining = ranked.filter((r) => !low(r.points));
+	while (remaining.length > 0) {
+		// The best left once balanced; penalties only lower points, so the scan can stop at the
+		// first term whose own points are already below it.
+		let at = 0;
+		let best = -Infinity;
+		for (let i = 0; i < remaining.length && remaining[i].points > best; i++) {
+			const balanced = remaining[i].points - penalty(remaining[i].term);
+			if (balanced > best) [at, best] = [i, balanced];
+		}
+		const [{ term }] = remaining.splice(at, 1);
+		if (chosen.length >= cap) {
 			if (next.length >= NEXT_IN_LINE) break;
-			next.push({ term, reason: low ? 'min_score' : 'limit' });
+			next.push({ term, reason: 'limit' });
 			continue;
 		}
 		const occs = occurrencesOf(term, sentences);
@@ -174,7 +213,18 @@ export function autoPick(
 		if (!place(chosen.length - 1, new Set())) {
 			chosen.pop();
 			if (next.length < NEXT_IN_LINE) next.push({ term, reason: 'sentence_used' });
+		} else if (opts.balance) {
+			// Placing can move earlier picks to other sentences, so count afresh.
+			taken.clear();
+			for (const c of chosen) {
+				const group = groupOf(c.term, c.occIdx);
+				taken.set(group, (taken.get(group) ?? 0) + 1);
+			}
 		}
+	}
+	for (const { term, points } of ranked) {
+		if (next.length >= NEXT_IN_LINE) break;
+		if (low(points)) next.push({ term, reason: 'min_score' });
 	}
 	const picks = chosen.map(({ term, occs, occIdx }): AutoPick => {
 		const occ = occs[occIdx];

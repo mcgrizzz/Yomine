@@ -250,8 +250,14 @@ pub fn has_minable_beside(video: &Path) -> bool {
         return false;
     };
     let Ok(entries) = std::fs::read_dir(dir) else { return false };
-    entries.filter_map(|entry| entry.ok().map(|e| e.path())).any(|path| {
-        sidecar_tag(stem, &path).is_some_and(|tag| {
+    let files: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|e| e.path())).collect();
+    minable_among(stem, &files)
+}
+
+/// Whether one of `files` is a Japanese or untagged subtitle file for the video `stem`.
+fn minable_among(stem: &str, files: &[PathBuf]) -> bool {
+    files.iter().any(|path| {
+        sidecar_tag(stem, path).is_some_and(|tag| {
             let (language, _) = tag_language(tag);
             language.is_none() || is_japanese(language.as_deref())
         })
@@ -284,22 +290,32 @@ pub fn videos_in(paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// Calls `found` with each folder under `root` (itself included) that holds videos, and
-/// them in the order `videos_in` gives, reading each folder once, parents before children.
-pub fn video_folders(root: &Path, found: &mut impl FnMut(&Path, Vec<PathBuf>)) {
+/// them in the order `videos_in` gives, each with whether a Japanese or untagged subtitle
+/// file sits beside it. Reads each folder once, parents before children.
+pub fn video_folders(root: &Path, found: &mut impl FnMut(&Path, Vec<(PathBuf, bool)>)) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
-    let (mut folders, mut videos) = (Vec::new(), Vec::new());
+    let (mut folders, mut videos, mut files) = (Vec::new(), Vec::new(), Vec::new());
     for entry in entries.flatten() {
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => folders.push(entry.path()),
             Ok(kind) if kind.is_file() && is_video(&entry.path()) => videos.push(entry.path()),
+            Ok(kind) if kind.is_file() => files.push(entry.path()),
             _ => {}
         }
     }
     if !videos.is_empty() {
         videos.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
         order_by_episode(&mut videos);
+        let videos = videos
+            .into_iter()
+            .map(|video| {
+                let stem = video.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+                let beside = minable_among(stem, &files);
+                (video, beside)
+            })
+            .collect();
         found(root, videos);
     }
     folders.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));

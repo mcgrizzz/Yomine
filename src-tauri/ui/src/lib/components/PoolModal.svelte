@@ -28,7 +28,8 @@
 		showNotice,
 		skippedFor,
 		stopReading,
-		within
+		within,
+		type PoolEntry
 	} from '$lib/stores';
 
 	type View = 'folders' | 'picks' | 'results';
@@ -53,8 +54,12 @@
 			if (!path || !pool) return;
 			// A folder inside another would be scanned, read and mined twice.
 			const overlap = pool.roots.find((r) => within(path, r) || within(r, path));
-			if (overlap) showNotice(`Already in the pool through ${overlap}`);
-			else save({ roots: [...pool.roots, path] });
+			if (overlap) {
+				showNotice(`Already in the pool through ${overlap}`);
+				return;
+			}
+			save({ roots: [...pool.roots, path] });
+			void scanPool([path]);
 		} catch (err) {
 			lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 		}
@@ -83,13 +88,79 @@
 		});
 	}
 
-	/** A folder's path from its root's own name down. */
+	const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+	/** A folder's path below its show's folder; the show's own name for the show's folder. */
+	function seasonLabel(path: string, root: string): string {
+		return path.slice(root.replace(/[\\/]$/, '').length).replace(/^[\\/]/, '') || baseName(root);
+	}
+
+	/** A folder's path from its show's name down. */
 	function folderLabel(path: string): string {
 		const root = pool?.roots.find((r) => within(path, r));
 		if (!root) return path;
-		const name = root.split(/[\\/]/).filter(Boolean).pop() ?? root;
-		return name + path.slice(root.replace(/[\\/]$/, '').length);
+		const season = seasonLabel(path, root);
+		return season === baseName(root) ? season : `${baseName(root)} › ${season}`;
 	}
+
+	/** The pool's added folders, each with the scanned folders under it. */
+	const shows = $derived(
+		(pool?.roots ?? []).map((root) => ({
+			root,
+			name: baseName(root),
+			folders: $poolFolders.filter((f) => within(f.path, root))
+		}))
+	);
+
+	function subtitleBadge(videos: ipc.PoolVideo[]): { text: string; tone: 'ok' | 'part' | 'none' } {
+		const beside = videos.filter((v) => v.subtitles_beside).length;
+		if (beside === videos.length) return { text: 'Subtitles beside each', tone: 'ok' };
+		if (beside === 0) return { text: 'No subtitle files', tone: 'none' };
+		return { text: `Subtitle files for ${beside} of ${videos.length}`, tone: 'part' };
+	}
+	const EMBEDDED =
+		'Without a subtitle file beside it, reading looks for Japanese subtitles inside the video, which reads the whole file.';
+
+	let scanned = false;
+	$effect(() => {
+		if ($poolModalOpen && !scanned && (pool?.roots.length ?? 0) > 0) {
+			scanned = true;
+			void scanPool();
+		}
+	});
+
+	/** The pool's videos by folder, as read so far. */
+	const readGroups = $derived.by(() => {
+		const groups = new Map<string, PoolEntry[]>();
+		for (const entry of $poolEntries) {
+			const group = groups.get(entry.folder);
+			if (group) group.push(entry);
+			else groups.set(entry.folder, [entry]);
+		}
+		return [...groups].map(([folder, entries]) => ({ folder, entries }));
+	});
+
+	function readSummary(entries: PoolEntry[]): string {
+		const waiting = entries.filter((e) => e.status === 'waiting').length;
+		if (waiting > 0) return `${entries.length - waiting} of ${entries.length} read`;
+		const left = entries.filter(
+			(e) => e.status === 'read' && pool && skippedFor(e.file, pool) !== null
+		).length;
+		const noSubtitles = entries.filter((e) => e.status === 'failed' && e.noSubtitles).length;
+		const failed = entries.filter((e) => e.status === 'failed').length - noSubtitles;
+		const used = entries.length - left - noSubtitles - failed;
+		return [
+			`${used} used`,
+			left && `${left} left out for their cards`,
+			noSubtitles && `${noSubtitles} without Japanese subtitles`,
+			failed && `${failed} couldn't be read`
+		]
+			.filter(Boolean)
+			.join(' · ');
+	}
+
+	const episodeLabel = (video: ipc.PoolVideo) =>
+		video.episode ?? video.path.split(/[\\/]/).pop() ?? video.path;
 
 	/** Bumped when a read is stopped or left, so it doesn't go on to mine. */
 	let readRun = 0;
@@ -200,45 +271,76 @@
 	<div class="body">
 		{#if view === 'folders'}
 			<p class="intro">
-				Picks cards across many videos at once: a word that comes up in several episodes outranks
-				one that comes up once, and each pick takes its best sentence from any of them. Cards come
-				from the videos in Local mode.
+				Picks cards across many videos at once, each word on its best sentence in any of them. A
+				word that comes up in more episodes ranks higher, and the cards spread loosely over the
+				shows. Cards come from the videos in Local mode.
 			</p>
 			<section>
 				<div class="section-head">
-					<h3>Folders</h3>
+					<h3>Shows</h3>
 					<span class="hint">Videos at any depth below each folder.</span>
-				</div>
-				{#each pool?.roots ?? [] as root (root)}
-					<div class="root">
-						<span class="path" title={root}>{root}</span>
-						<button class="remove" title="Remove {root}" onclick={() => removeFolder(root)}
-							>✕</button
-						>
-					</div>
-				{/each}
-				<div class="row">
+					<span class="spacer"></span>
 					<button onclick={addFolder}>Add folder…</button>
 					<button disabled={!pool?.roots.length || $poolScanning} onclick={() => void scanPool()}
-						>{$poolScanning ? 'Finding videos…' : 'Find videos'}</button
+						>{$poolScanning ? 'Scanning…' : 'Rescan'}</button
 					>
 				</div>
-				{#if $poolFolders.length > 0}
-					<div class="folders">
-						{#each $poolFolders as folder (folder.path)}
-							<label class="folder" class:out={!included(folder.path)}>
+				{#if shows.length === 0}
+					<p class="hint">Add the folder of each show to mine, such as one holding its seasons.</p>
+				{/if}
+				<div class="shows">
+					{#each shows as show (show.root)}
+						{@const videos = show.folders.flatMap((f) => f.videos)}
+						<div class="show" class:out={!included(show.root)}>
+							<label class="check-row">
 								<input
 									type="checkbox"
-									checked={included(folder.path)}
-									disabled={underExcluded(folder.path)}
-									onchange={(e) => toggleFolder(folder.path, e.currentTarget.checked)}
+									checked={included(show.root)}
+									onchange={(e) => toggleFolder(show.root, e.currentTarget.checked)}
 								/>
-								<span class="path" title={folder.path}>{folderLabel(folder.path)}</span>
-								<span class="hint">{folder.videos.length} videos</span>
+								<span class="name" title={show.root}>{show.name}</span>
 							</label>
+							<span class="hint">
+								{#if show.folders.length === 0}
+									{$poolScanning ? 'Scanning…' : 'No videos found'}
+								{:else}
+									{videos.length} videos
+								{/if}
+							</span>
+							<button
+								class="remove"
+								title="Remove {show.root}"
+								onclick={() => removeFolder(show.root)}>✕</button
+							>
+						</div>
+						{#each show.folders as folder (folder.path)}
+							{@const badge = subtitleBadge(folder.videos)}
+							<div class="season" class:out={!included(folder.path)}>
+								<label class="check-row">
+									<input
+										type="checkbox"
+										checked={included(folder.path)}
+										disabled={underExcluded(folder.path)}
+										onchange={(e) => toggleFolder(folder.path, e.currentTarget.checked)}
+									/>
+									<span class="name" title={folder.path}>{seasonLabel(folder.path, show.root)}</span
+									>
+								</label>
+								<span class="hint">{folder.videos.length} videos</span>
+								<span class="badge {badge.tone}" title={badge.tone === 'ok' ? undefined : EMBEDDED}
+									>{badge.text}</span
+								>
+							</div>
 						{/each}
-					</div>
-					<p class="hint">{$poolVideos.length} videos in the pool</p>
+					{/each}
+				</div>
+				{#if $poolVideos.length > 0}
+					{@const beside = $poolVideos.filter((v) => v.video.subtitles_beside).length}
+					<p class="hint">
+						{$poolVideos.length} videos in the pool{beside < $poolVideos.length
+							? `, ${$poolVideos.length - beside} without a subtitle file beside them`
+							: ''}
+					</p>
 				{/if}
 			</section>
 
@@ -307,29 +409,36 @@
 						{/if}
 					</span>
 				</div>
-				<div class="videos">
-					{#each $poolEntries as entry (entry.video.path)}
-						{@const skipped = entry.status === 'read' && pool ? skippedFor(entry.file, pool) : null}
-						<div class="video" class:out={skipped !== null || entry.status === 'failed'}>
-							<span class="path" title={entry.video.path}
-								>{entry.video.show
-									? `${entry.video.show} ${entry.video.episode ?? ''}`
-									: entry.video.path.split(/[\\/]/).pop()}</span
-							>
-							<span class="hint">
-								{#if entry.status === 'waiting'}
-									Waiting
-								{:else if entry.status === 'failed'}
-									<span title={entry.message}>Couldn't be read</span>
-								{:else if skipped !== null}
-									Left out: {skipped} cards in Anki
-								{:else}
-									{entry.file.terms.length} terms{entry.file.mined_before
-										? `, ${entry.file.mined_before.notes} cards in Anki`
-										: ''}
-								{/if}
-							</span>
-						</div>
+				<div class="read-groups">
+					{#each readGroups as group (group.folder)}
+						<details class="read-group">
+							<summary>
+								<span class="name" title={group.folder}>{folderLabel(group.folder)}</span>
+								<span class="hint">{readSummary(group.entries)}</span>
+							</summary>
+							{#each group.entries as entry (entry.video.path)}
+								{@const skipped =
+									entry.status === 'read' && pool ? skippedFor(entry.file, pool) : null}
+								<div class="video" class:out={skipped !== null || entry.status === 'failed'}>
+									<span class="name" title={entry.video.path}>{episodeLabel(entry.video)}</span>
+									<span class="hint">
+										{#if entry.status === 'waiting'}
+											Waiting
+										{:else if entry.status === 'failed'}
+											<span title={entry.message}
+												>{entry.noSubtitles ? 'No Japanese subtitles' : "Couldn't be read"}</span
+											>
+										{:else if skipped !== null}
+											Left out: {skipped} cards in Anki
+										{:else}
+											{entry.file.terms.length} new terms{entry.file.mined_before
+												? `, ${entry.file.mined_before.notes} cards in Anki`
+												: ''}
+										{/if}
+									</span>
+								</div>
+							{/each}
+						</details>
 					{/each}
 				</div>
 			</section>
@@ -375,7 +484,7 @@
 				<h3>{$poolRunning ? 'Mining…' : 'Mined'}</h3>
 				{#each $poolResults as result, i (i)}
 					<div class="video">
-						<span class="path">{result.title}</span>
+						<span class="name">{result.title}</span>
 						<span class="hint">
 							{#if result.problem}
 								{result.problem}
@@ -459,34 +568,74 @@
 		gap: 0.4rem;
 		font-size: 0.875rem;
 	}
-	.root,
-	.folder,
-	.video {
+	.section-head .spacer {
+		flex: 1;
+	}
+	.shows,
+	.read-groups {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+	}
+	.show,
+	.season,
+	.video,
+	summary {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.6rem;
 		font-size: 0.875rem;
 	}
-	.path {
+	.show {
+		margin-top: 0.35rem;
+		padding-top: 0.35rem;
+		border-top: 1px solid var(--border);
+		font-weight: 600;
+	}
+	.show:first-child {
+		margin-top: 0;
+		border-top: none;
+	}
+	.season,
+	.read-group .video {
+		padding-left: 1.6rem;
+	}
+	.check-row {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		gap: 0.45rem;
+		min-width: 0;
+		cursor: pointer;
+	}
+	.name {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.folders,
-	.videos {
-		display: flex;
-		flex-direction: column;
-		gap: 0.2rem;
-		max-height: 16rem;
-		overflow-y: auto;
-		padding: 0.4rem 0.5rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
+	.badge {
+		flex-shrink: 0;
+		padding: 0.05rem 0.45rem;
+		border-radius: 999px;
+		font-size: 0.75rem;
+		border: 1px solid currentColor;
 	}
-	.folder {
+	.badge.ok {
+		color: var(--success);
+	}
+	.badge.part,
+	.badge.none {
+		color: var(--warning);
+		cursor: help;
+	}
+	summary {
 		cursor: pointer;
+		padding: 0.15rem 0;
+	}
+	summary .name {
+		font-weight: 600;
 	}
 	.out {
 		color: var(--text-muted);

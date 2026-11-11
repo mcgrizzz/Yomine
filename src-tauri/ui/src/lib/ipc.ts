@@ -575,9 +575,15 @@ export function listVideos(paths: string[]): Promise<QueuedVideo[]> {
 	return invoke('list_videos', { paths });
 }
 
+export interface PoolVideo extends QueuedVideo {
+	/** A Japanese or untagged subtitle file sits beside it. Without one, reading it looks for
+	 * an embedded track. */
+	subtitles_beside: boolean;
+}
+
 export interface PoolFolder {
 	path: string;
-	videos: QueuedVideo[];
+	videos: PoolVideo[];
 }
 
 /** Runs `command` with `channel` as `name`, resolving on its last message, `done`: a large
@@ -620,7 +626,8 @@ export interface PoolFile {
 }
 
 export type PoolEvent =
-	({ kind: 'read' } & PoolFile) | { kind: 'failed'; path: string; message: string };
+	| ({ kind: 'read' } & PoolFile)
+	| { kind: 'failed'; path: string; message: string; no_subtitles: boolean };
 
 /** Reads each video the way opening it would, without opening it; resolves once all are
  * read or `stopPoolAnalysis` is called. */

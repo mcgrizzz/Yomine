@@ -25,10 +25,18 @@ import { lastError } from './ui';
 export const poolFolders = writable<ipc.PoolFolder[]>([]);
 export const poolScanning = writable(false);
 
-export type PoolEntry =
-	| { video: ipc.QueuedVideo; status: 'waiting' }
-	| { video: ipc.QueuedVideo; status: 'read'; file: ipc.PoolFile }
-	| { video: ipc.QueuedVideo; status: 'failed'; message: string };
+/** A video of the pool, with the scanned folder it's in. */
+export interface PoolVideo {
+	folder: string;
+	video: ipc.PoolVideo;
+}
+
+export type PoolEntry = PoolVideo &
+	(
+		| { status: 'waiting' }
+		| { status: 'read'; file: ipc.PoolFile }
+		| { status: 'failed'; message: string; noSubtitles: boolean }
+	);
 
 /** The videos being read for the pool, in pool order. */
 export const poolEntries = writable<PoolEntry[]>([]);
@@ -65,14 +73,19 @@ export function within(path: string, folder: string): boolean {
 const sepOf = (path: string) => (path.includes('\\') ? '\\' : '/');
 
 /** The scanned videos left in once excluded folders are taken out. */
-export const poolVideos = derived([poolFolders, settings], ([$folders, $settings]) => {
+export const poolVideos = derived([poolFolders, settings], ([$folders, $settings]): PoolVideo[] => {
 	const excluded = $settings?.pool.excluded ?? [];
-	return $folders.filter((f) => !excluded.some((e) => within(f.path, e))).flatMap((f) => f.videos);
+	return $folders
+		.filter((f) => !excluded.some((e) => within(f.path, e)))
+		.flatMap((f) => f.videos.map((video) => ({ folder: f.path, video })));
 });
 
-export async function scanPool(): Promise<void> {
-	const roots = get(settings)?.pool.roots ?? [];
-	poolFolders.set([]);
+/** Scans `roots`, by default all of the pool's afresh. */
+export async function scanPool(roots?: string[]): Promise<void> {
+	if (!roots) {
+		roots = get(settings)?.pool.roots ?? [];
+		poolFolders.set([]);
+	}
 	poolScanning.set(true);
 	try {
 		await ipc.scanPoolFolders(roots, (folder) =>
@@ -94,24 +107,30 @@ export function skippedFor(file: ipc.PoolFile, pool: ipc.PoolMine): number | nul
 /** Reads each video, then picks across those not left out. */
 export async function readPool(): Promise<void> {
 	const videos = get(poolVideos);
-	poolEntries.set(videos.map((video) => ({ video, status: 'waiting' })));
+	poolEntries.set(videos.map((v) => ({ ...v, status: 'waiting' })));
 	poolPicks.set(null);
 	poolReading.set(true);
-	const index = new Map(videos.map((v, i) => [v.path, i]));
-	const update = (path: string, entry: (video: ipc.QueuedVideo) => PoolEntry) =>
+	const index = new Map(videos.map((v, i) => [v.video.path, i]));
+	const update = (path: string, entry: (video: PoolVideo) => PoolEntry) =>
 		poolEntries.update((all) => {
 			const i = index.get(path);
-			return i === undefined ? all : all.map((e, j) => (j === i ? entry(e.video) : e));
+			return i === undefined ? all : all.map((e, j) => (j === i ? entry(e) : e));
 		});
 	try {
 		await ipc.analyzePool(
-			videos.map((v) => v.path),
+			videos.map((v) => v.video.path),
 			(event) => {
 				if (event.kind === 'failed') {
-					update(event.path, (video) => ({ video, status: 'failed', message: event.message }));
+					update(event.path, ({ folder, video }) => ({
+						folder,
+						video,
+						status: 'failed',
+						message: event.message,
+						noSubtitles: event.no_subtitles
+					}));
 					return;
 				}
-				update(event.path, (video) => ({ video, status: 'read', file: event }));
+				update(event.path, ({ folder, video }) => ({ folder, video, status: 'read', file: event }));
 			}
 		);
 	} catch (err) {
@@ -133,13 +152,20 @@ export function poolFiles(entries: PoolEntry[], pool: ipc.PoolMine): ipc.PoolFil
 	);
 }
 
-function pick(files: ipc.PoolFile[]) {
+/** The pool's added folder a video is under: its show, for spreading the cards. */
+function showOf(file: ipc.PoolFile, roots: string[]): string {
+	return roots.find((r) => within(file.path, r)) ?? file.path;
+}
+
+function pick(files: ipc.PoolFile[], leftOut: ipc.PoolFile[]) {
 	const s = get(settings);
 	if (!s) return null;
 	const prefs = s.auto_mine;
 	const partOnly = get(partOnlyTerms);
 	return poolPick(
 		files,
+		leftOut,
+		(file) => showOf(file, s.pool.roots),
 		// The table's frequency bounds are the open file's, so only its type and JLPT
 		// filters apply.
 		(merged) =>
@@ -173,8 +199,12 @@ function pick(files: ipc.PoolFile[]) {
 export async function pickPool(): Promise<void> {
 	const s = get(settings);
 	if (!s) return;
-	const files = poolFiles(get(poolEntries), s.pool);
-	let result = pick(files);
+	const entries = get(poolEntries);
+	const files = poolFiles(entries, s.pool);
+	const leftOut = entries.flatMap((e) =>
+		e.status === 'read' && skippedFor(e.file, s.pool) !== null ? [e.file] : []
+	);
+	let result = pick(files, leftOut);
 	if (!result) return;
 	poolPicks.set({ files, ...result });
 	poolChecking.set(true);
@@ -189,7 +219,7 @@ export async function pickPool(): Promise<void> {
 			);
 			if (found.every((f) => f?.index !== null)) break;
 			const before = new Set(result.picks.map((p) => p.item.key));
-			result = pick(files);
+			result = pick(files, leftOut);
 			if (!result) return;
 			poolPicks.set({ files, ...result });
 			pending = result.picks.filter((p) => !before.has(p.item.key));

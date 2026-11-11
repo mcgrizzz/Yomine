@@ -65,14 +65,33 @@ export function poolCards(files: number, perFile: number | null, max: number | n
 }
 
 /** The best terms across the pool, each on its best sentence in any file, at most one pick
- * per sentence text. */
+ * per sentence text, spread loosely over the shows `showOf` puts the files in. Files left out
+ * for their cards still count how often a term comes up, to rank it among equals. */
 export function poolPick(
 	files: PoolFile[],
+	leftOut: PoolFile[],
+	showOf: (file: PoolFile) => string,
 	pickTerms: (merged: MergedPool) => Term[],
 	opts: PickOptions
 ): { picks: PoolPick[]; next: NextInLine[] } {
 	const merged = mergePool(files, opts.normalize);
-	const { picks, next } = autoPick(pickTerms(merged), merged.sentences, opts);
+	const counts = new Map(
+		mergePool([...files, ...leftOut], opts.normalize).terms.map((t) => [
+			termKey(t),
+			t.sentence_references.length
+		])
+	);
+	const videos = new Map<string, number>();
+	for (const file of files) videos.set(showOf(file), (videos.get(showOf(file)) ?? 0) + 1);
+	const cards = opts.cards ?? Infinity;
+	const { picks, next } = autoPick(pickTerms(merged), merged.sentences, {
+		...opts,
+		occurrences: (t) => counts.get(termKey(t)) ?? t.sentence_references.length,
+		balance: {
+			groupOf: (sentence) => showOf(files[merged.origin[sentence].file]),
+			share: (show) => (cards * (videos.get(show) ?? 0)) / files.length
+		}
+	});
 	const byKey = new Map(merged.terms.map((t) => [termKey(t), t]));
 	return {
 		picks: picks.map((p) => {
