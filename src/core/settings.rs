@@ -207,6 +207,26 @@ impl Default for AutoMine {
     }
 }
 
+/// Pool mining's folders and limits.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct PoolMine {
+    /// Folders whose videos, at any depth, make up the pool.
+    pub roots: Vec<String>,
+    /// Folders under `roots` left out, with everything under them.
+    pub excluded: Vec<String>,
+    /// Leaves out a video with this many cards in Anki or more; `None` keeps every one.
+    pub skip_mined_cards: Option<u32>,
+    /// Most cards from one pool, however many videos; `None` has no cap.
+    pub max_cards: Option<u32>,
+}
+
+impl Default for PoolMine {
+    fn default() -> Self {
+        Self { roots: Vec::new(), excluded: Vec::new(), skip_mined_cards: Some(1), max_cards: None }
+    }
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct TableColumn {
     pub id: String,
@@ -275,6 +295,8 @@ pub struct SettingsData {
     pub asbplayer_poll_secs: u32,
     #[serde(default)]
     pub auto_mine: AutoMine,
+    #[serde(default)]
+    pub pool: PoolMine,
     /// Restores Review at startup; Mine comes back as Review.
     #[serde(default)]
     pub auto_review: bool,
@@ -417,6 +439,7 @@ impl Default for SettingsData {
             asbplayer_follow_active_tab: true,
             asbplayer_poll_secs: default_asbplayer_poll_secs(),
             auto_mine: AutoMine::default(),
+            pool: PoolMine::default(),
             auto_review: false,
             font_scale: default_font_scale(),
             definition_scale: default_font_scale(),

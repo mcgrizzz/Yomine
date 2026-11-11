@@ -240,10 +240,13 @@ function toBatchItems(items: QueueItem[]): ipc.BatchItem[] {
 		}));
 }
 
+/** A `quiet` run neither asks before replacing a batch left to review nor opens the summary:
+ * the pool mines file after file and sums them up itself. */
 async function run(
 	items: QueueItem[] | null,
 	retry: { indices: number[]; media: boolean } | null = null,
-	auto = false
+	auto = false,
+	quiet = false
 ): Promise<ipc.BatchRecord | null> {
 	if (get(playerBusy) || get(miningTerm) !== null) return null;
 	const file = get(fileResult);
@@ -342,7 +345,13 @@ async function run(
 
 	try {
 		await ipc.setBatchRunning(true);
-		if (items && previous && needsReview(previous) && !(await replacePrompt.ask(previous))) {
+		if (
+			items &&
+			previous &&
+			!quiet &&
+			needsReview(previous) &&
+			!(await replacePrompt.ask(previous))
+		) {
 			if (!cancelled) batchSummaryOpen.set(true);
 			return null;
 		}
@@ -416,15 +425,18 @@ async function run(
 		mineQueueState.set(null);
 		batchPreviews.set([]);
 		if (batch) {
-			batchSummaryOpen.set(true);
+			if (!quiet) batchSummaryOpen.set(true);
 			void refreshMinedState(true);
 		}
 	}
 	return finished;
 }
 
-export const mineQueue = (items: QueueItem[], auto = false): Promise<ipc.BatchRecord | null> =>
-	run(items, null, auto);
+export const mineQueue = (
+	items: QueueItem[],
+	auto = false,
+	quiet = false
+): Promise<ipc.BatchRecord | null> => run(items, null, auto, quiet);
 
 export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
 	const batch = get(lastBatch);

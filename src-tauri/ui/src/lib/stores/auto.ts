@@ -15,6 +15,7 @@ import {
 	normalizeSentence,
 	partOnlyTerms,
 	playerBusy,
+	poolRunning,
 	refreshMinedState,
 	sessionMinedSentences,
 	yomitanReachable,
@@ -150,6 +151,7 @@ export async function setAutoMode(mode: AutoMode): Promise<void> {
 }
 
 export function onNewVideo(): void {
+	if (get(poolRunning)) return;
 	const mode = get(autoMode);
 	if (mode === 'mine') void countDownCurrent();
 	if (mode === 'review') void reviewVideo();

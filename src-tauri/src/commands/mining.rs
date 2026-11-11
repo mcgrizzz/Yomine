@@ -261,16 +261,18 @@ pub async fn get_line_media(
 }
 
 /// The entry mining picks when none was chosen, as an index into the scan of `scan_text`.
+/// `lexeme` is for a term of a file that isn't open; the open file's row gives its own.
 #[tauri::command]
 pub async fn get_default_entry(
     state: State<'_, Mutex<AppState>>,
     key: String,
     lemma: String,
     scan_text: Option<String>,
+    lexeme: Option<String>,
 ) -> Result<DefaultEntryDto, String> {
     let (url, lexeme) = {
         let state = state.lock().unwrap();
-        (state.settings.yomitan_url.clone(), row_lexeme(&state.file, &key))
+        (state.settings.yomitan_url.clone(), lexeme.or_else(|| row_lexeme(&state.file, &key)))
     };
     let term = scan_text.unwrap_or_else(|| lemma.clone());
     Ok(match default_entry(&url, &key, &lemma, &term, lexeme.as_deref()).await {

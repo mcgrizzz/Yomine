@@ -1,0 +1,252 @@
+import { derived, get, writable } from 'svelte/store';
+import * as ipc from '$lib/ipc';
+import { DEFAULT_HORIZON, type NextInLine } from '$lib/autopick';
+import { poolCards, poolPick, type PoolPick } from '$lib/pool';
+import { applyControls, termKey } from '$lib/table';
+import { termHighlightText } from '$lib/components/SentenceView.svelte';
+import { lastBatch, mineQueue } from './batches';
+import { jlptEnabled, posEnabled } from './controls';
+import { fileResult, loadAndStore } from './file';
+import { showPossibleKnownMatches } from './knowledgeView';
+import {
+	defaultEntry,
+	minedSentences,
+	normalizeSentence,
+	partOnlyTerms,
+	poolRunning,
+	sessionMinedSentences,
+	type QueueItem
+} from './mining';
+import { knowledge } from './status';
+import { settings } from './settings';
+import { lastError, showNotice } from './ui';
+
+/** The folders under the pool's roots that hold videos, as scanned. */
+export const poolFolders = writable<ipc.PoolFolder[]>([]);
+export const poolScanning = writable(false);
+
+export type PoolEntry =
+	| { video: ipc.QueuedVideo; status: 'waiting' | 'reading' }
+	| { video: ipc.QueuedVideo; status: 'read'; file: ipc.PoolFile }
+	| { video: ipc.QueuedVideo; status: 'failed'; message: string };
+
+/** The videos being read for the pool, in pool order. */
+export const poolEntries = writable<PoolEntry[]>([]);
+export const poolReading = writable(false);
+
+export interface PoolPicks {
+	/** The files picked from, by index in `picks`. */
+	files: ipc.PoolFile[];
+	picks: PoolPick[];
+	next: NextInLine[];
+}
+export const poolPicks = writable<PoolPicks | null>(null);
+export const poolChecking = writable(false);
+
+export interface PoolResult {
+	title: string;
+	picked: number;
+	batch: ipc.BatchRecord | null;
+	/** Why nothing was mined from it. */
+	problem: string | null;
+}
+export const poolResults = writable<PoolResult[]>([]);
+let stopping = false;
+
+/** Whether `path` is `folder` or inside it. */
+export function within(path: string, folder: string): boolean {
+	return path === folder || path.startsWith(folder.replace(/[\\/]$/, '') + sepOf(folder));
+}
+
+const sepOf = (path: string) => (path.includes('\\') ? '\\' : '/');
+
+/** The scanned videos left in once excluded folders are taken out. */
+export const poolVideos = derived([poolFolders, settings], ([$folders, $settings]) => {
+	const excluded = $settings?.pool.excluded ?? [];
+	return $folders.filter((f) => !excluded.some((e) => within(f.path, e))).flatMap((f) => f.videos);
+});
+
+export async function scanPool(): Promise<void> {
+	const roots = get(settings)?.pool.roots ?? [];
+	poolFolders.set([]);
+	poolScanning.set(true);
+	try {
+		await ipc.scanPoolFolders(roots, (folder) => poolFolders.update((f) => [...f, folder]));
+	} catch (err) {
+		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
+	} finally {
+		poolScanning.set(false);
+	}
+}
+
+/** The number of cards a file has, when it's enough to leave it out of the pool. */
+export function skippedFor(file: ipc.PoolFile, pool: ipc.PoolMine): number | null {
+	const cards = file.mined_before?.notes ?? 0;
+	return pool.skip_mined_cards !== null && cards >= pool.skip_mined_cards ? cards : null;
+}
+
+/** Reads each video, then picks across those not left out. */
+export async function readPool(): Promise<void> {
+	const videos = get(poolVideos);
+	poolEntries.set(videos.map((video) => ({ video, status: 'waiting' })));
+	poolPicks.set(null);
+	poolReading.set(true);
+	const index = new Map(videos.map((v, i) => [v.path, i]));
+	const update = (path: string, entry: (video: ipc.QueuedVideo) => PoolEntry) =>
+		poolEntries.update((all) => {
+			const i = index.get(path);
+			return i === undefined ? all : all.map((e, j) => (j === i ? entry(e.video) : e));
+		});
+	try {
+		await ipc.analyzePool(
+			videos.map((v) => v.path),
+			(event) => {
+				if (event.kind === 'failed') {
+					update(event.path, (video) => ({ video, status: 'failed', message: event.message }));
+					return;
+				}
+				update(event.path, (video) => ({ video, status: 'read', file: event }));
+			}
+		);
+	} catch (err) {
+		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
+	} finally {
+		poolReading.set(false);
+	}
+	await pickPool();
+}
+
+export function stopReading(): void {
+	void ipc.stopPoolAnalysis();
+}
+
+/** The files the pool picks from: read, and not left out for their cards in Anki. */
+export function poolFiles(entries: PoolEntry[], pool: ipc.PoolMine): ipc.PoolFile[] {
+	return entries.flatMap((e) =>
+		e.status === 'read' && skippedFor(e.file, pool) === null ? [e.file] : []
+	);
+}
+
+function pick(files: ipc.PoolFile[]) {
+	const s = get(settings);
+	if (!s) return null;
+	const prefs = s.auto_mine;
+	const partOnly = get(partOnlyTerms);
+	return poolPick(
+		files,
+		// The table's frequency bounds are the open file's, so only its type and JLPT
+		// filters apply.
+		(merged) =>
+			applyControls(merged.terms, merged.sentences, {
+				search: '',
+				showPossibleKnownMatches: get(showPossibleKnownMatches),
+				sort: { field: 'frequency', dir: 'asc' },
+				pos: get(posEnabled),
+				freq: null,
+				jlpt: get(jlptEnabled)
+			}),
+		{
+			prefs,
+			horizon: get(knowledge)?.horizon ?? DEFAULT_HORIZON,
+			// Anki's cards are already filtered out, and the pool picks each term once.
+			isMined: () => false,
+			isPartOnly: (t) => partOnly.has(termKey(t)),
+			minedSentences: new Set([...get(minedSentences), ...get(sessionMinedSentences)]),
+			normalize: normalizeSentence,
+			cards: poolCards(
+				files.length,
+				prefs.stop === 'count' ? prefs.limit : prefs.max_cards,
+				s.pool.max_cards
+			)
+		}
+	);
+}
+
+/** Picks across the pool. Picks Yomitan can't define whole give way to the next in line. */
+export async function pickPool(): Promise<void> {
+	const s = get(settings);
+	if (!s) return;
+	const files = poolFiles(get(poolEntries), s.pool);
+	let result = pick(files);
+	if (!result) return;
+	poolPicks.set({ files, ...result });
+	poolChecking.set(true);
+	try {
+		let pending = result.picks;
+		while (pending.length > 0) {
+			const found = await Promise.all(
+				pending.map((p) => {
+					const term = files[p.file].terms.find((t) => termKey(t) === p.item.key);
+					return defaultEntry(p.item.key, p.item.lemma, null, term?.lexeme ?? null);
+				})
+			);
+			if (found.every((f) => f?.index !== null)) break;
+			const before = new Set(result.picks.map((p) => p.item.key));
+			result = pick(files);
+			if (!result) return;
+			poolPicks.set({ files, ...result });
+			pending = result.picks.filter((p) => !before.has(p.item.key));
+		}
+	} finally {
+		poolChecking.set(false);
+	}
+}
+
+/** The queue item a pick mines, from its own file's occurrence. */
+function queueItem(file: ipc.PoolFile, pick: PoolPick): QueueItem {
+	const term = file.terms.find((t) => termKey(t) === pick.item.key)!;
+	const [index, start] = term.sentence_references[pick.occIdx];
+	const sentence = file.sentences[index];
+	return {
+		lemma: term.lemma_form,
+		key: pick.item.key,
+		surface: termHighlightText(term, { sentence, start }),
+		sentence: sentence.text,
+		timestamp: sentence.timestamp
+	};
+}
+
+/** Mines `picks` file by file: opens each, runs an ordinary batch for its picks, and marks
+ * it processed once a card was made from it. */
+export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void> {
+	const byFile = files
+		.map((file, f) => ({ file, picks: picks.filter((p) => p.file === f) }))
+		.filter((g) => g.picks.length > 0);
+	poolResults.set([]);
+	poolRunning.set(true);
+	stopping = false;
+	const record = (result: PoolResult) => poolResults.update((r) => [...r, result]);
+	try {
+		for (const { file, picks } of byFile) {
+			if (stopping) break;
+			const base = { title: file.title, picked: picks.length };
+			await loadAndStore(file.path);
+			const opened = get(fileResult);
+			if (opened?.batch_source.fingerprint !== file.batch_source.fingerprint) {
+				record({ ...base, batch: null, problem: 'Its subtitles changed since it was read' });
+				continue;
+			}
+			const before = get(lastBatch);
+			await mineQueue(
+				picks.map((p) => queueItem(file, p)),
+				true,
+				true
+			);
+			const batch = get(lastBatch);
+			const ran = batch && batch !== before ? batch : null;
+			const created = ran?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
+			if (created > 0) await ipc.markMediaProcessed(file.batch_source.fingerprint);
+			record({ ...base, batch: ran, problem: ran ? null : 'Mining didn’t start' });
+		}
+	} catch (err) {
+		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
+	} finally {
+		poolRunning.set(false);
+		if (stopping) showNotice('Pool mining stopped');
+	}
+}
+
+/** Stops after the file being mined. */
+export function stopPool(): void {
+	stopping = true;
+}

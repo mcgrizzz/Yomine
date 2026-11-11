@@ -45,6 +45,8 @@ export interface Term {
 	comprehension: number;
 	/** `null` when the lemma isn't in the JLPT corpus. */
 	jlpt_level: JlptLevel | null;
+	/** UniDic's 語彙素 for this occurrence, picked in context (かく in 恥をかく is 掻く). */
+	lexeme?: string | null;
 }
 
 export interface SegmentDto {
@@ -304,6 +306,18 @@ export interface AutoMine {
 	warn_mined_cards: number | null;
 }
 
+/** Pool mining's folders and limits. */
+export interface PoolMine {
+	/** Folders whose videos, at any depth, make up the pool. */
+	roots: string[];
+	/** Folders under `roots` left out, with everything under them. */
+	excluded: string[];
+	/** Leaves out a video with this many cards in Anki or more; null keeps every one. */
+	skip_mined_cards: number | null;
+	/** Most cards from one pool, however many videos; null has no cap. */
+	max_cards: number | null;
+}
+
 export interface SettingsData {
 	anki_model_mappings: Record<string, FieldMapping>;
 	anki_connection: AnkiConnectionSettings;
@@ -330,6 +344,7 @@ export interface SettingsData {
 	/** Follow-mode poll cadence in seconds (≥1). */
 	asbplayer_poll_secs: number;
 	auto_mine: AutoMine;
+	pool: PoolMine;
 	/** Restores Review at startup; Mine comes back as Review. */
 	auto_review: boolean;
 	/** Whole-UI scale factor (1.0 = 100%), applied as CSS zoom on the root. */
@@ -971,12 +986,14 @@ export interface DefaultEntry {
 	matched: string | null;
 }
 
+/** `lexeme` is for a term of a file that isn't open; the open file's row gives its own. */
 export function getDefaultEntry(
 	key: string,
 	lemma: string,
-	scanText: string | null
+	scanText: string | null,
+	lexeme: string | null = null
 ): Promise<DefaultEntry> {
-	return invoke('get_default_entry', { key, lemma, scanText });
+	return invoke('get_default_entry', { key, lemma, scanText, lexeme });
 }
 
 /** Cuts these lines' media in the background, for review frames and a batch's record step. */

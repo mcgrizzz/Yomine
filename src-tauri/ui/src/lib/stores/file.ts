@@ -3,7 +3,7 @@ import * as ipc from '$lib/ipc';
 import type { Openable } from '$lib/shows';
 import { lastError, overlay, showNotice } from './ui';
 import { ensureToolsReady, languageToolsStatus } from './status';
-import { refreshMinedState } from './mining';
+import { poolRunning, refreshMinedState } from './mining';
 import { epubChapterModalOpen } from './modals';
 
 /** The currently loaded file + its terms, or `null` before any file is opened. */
@@ -203,7 +203,7 @@ async function load(
 		void import('./auto').then((auto) => {
 			const minedBefore = auto.minedWarning(result);
 			// Auto mode asks about it instead.
-			if (minedBefore && get(auto.autoMode) === 'off')
+			if (minedBefore && get(auto.autoMode) === 'off' && !get(poolRunning))
 				showNotice(`Mined before: ${minedBeforeSummary(minedBefore)}`);
 			if (result.local_video) auto.onLocalVideo();
 		});

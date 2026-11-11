@@ -101,6 +101,17 @@ export const setAutoMine = (prefs: ipc.AutoMine) =>
 		}
 	});
 
+export const setPoolMine = (pool: ipc.PoolMine) =>
+	patchSettings({
+		pool: {
+			roots: [...pool.roots],
+			excluded: [...pool.excluded],
+			skip_mined_cards:
+				pool.skip_mined_cards === null ? null : Math.max(1, Math.round(pool.skip_mined_cards) || 1),
+			max_cards: pool.max_cards === null ? null : Math.max(1, Math.round(pool.max_cards) || 1)
+		}
+	});
+
 export const setTermOptions = (options: ipc.TermOptions) =>
 	patchSettings({ term_options: { ...options } });
 

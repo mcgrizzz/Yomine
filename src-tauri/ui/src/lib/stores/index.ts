@@ -18,3 +18,4 @@ export * from './update';
 export * from './hydrate';
 export * from './batches';
 export * from './auto';
+export * from './pool';

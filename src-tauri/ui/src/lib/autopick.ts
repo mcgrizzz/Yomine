@@ -56,6 +56,8 @@ export interface PickOptions {
 	isPartOnly: (term: Term) => boolean;
 	minedSentences: Set<string>;
 	normalize: (sentence: string) => string;
+	/** Most cards to pick, in place of the prefs' limit or cap. */
+	cards?: number;
 }
 
 const SINGLE_KANA = /^[ぁ-ゖァ-ヺーｦ-ﾟ]$/;
@@ -154,7 +156,7 @@ export function autoPick(
 	};
 	const next: NextInLine[] = [];
 	const { stop, limit, min_score, max_cards } = opts.prefs;
-	const cap = stop === 'count' ? limit : (max_cards ?? Infinity);
+	const cap = opts.cards ?? (stop === 'count' ? limit : (max_cards ?? Infinity));
 	for (const { term, points } of ranked) {
 		// Ranked best first: once one is under the minimum, the rest are too.
 		const low = stop === 'min_score' && points < min_score;

@@ -22,6 +22,7 @@ export const profilesModalOpen = writable(false);
 export const autoModalOpen = writable(false);
 export const matchingModalOpen = writable(false);
 export const miningModalOpen = writable(false);
+export const poolModalOpen = writable(false);
 
 /** The pages of the Settings window, each a settings dialog shown in it. */
 export type SettingsPage =

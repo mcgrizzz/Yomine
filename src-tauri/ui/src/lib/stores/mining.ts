@@ -31,12 +31,13 @@ const defaultEntries = new Map<string, Promise<ipc.DefaultEntry | null>>();
 export function defaultEntry(
 	key: string,
 	lemma: string,
-	scanText: string | null
+	scanText: string | null,
+	lexeme: string | null = null
 ): Promise<ipc.DefaultEntry | null> {
 	const id = `${key}\n${scanText ?? ''}`;
 	const cached = defaultEntries.get(id);
 	if (cached) return cached;
-	const entry = inTurn(() => ipc.getDefaultEntry(key, lemma, scanText)).then(
+	const entry = inTurn(() => ipc.getDefaultEntry(key, lemma, scanText, lexeme)).then(
 		(d) => {
 			if (d.index === null) markPartOnly(key, d.matched);
 			return d;
@@ -98,6 +99,9 @@ export async function refreshMinedState(force = false): Promise<void> {
 		// keep the optimistic sets
 	}
 }
+
+/** Set while a pool mines, so opening each of its files starts nothing of auto mode's. */
+export const poolRunning = writable(false);
 
 /** One selected row, with the occurrence the table displayed at queue time. */
 export interface QueueItem {
