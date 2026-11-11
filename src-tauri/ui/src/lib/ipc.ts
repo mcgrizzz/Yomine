@@ -1024,6 +1024,15 @@ export function prepareMedia(cues: TimeStampDto[]): Promise<void> {
 	return invoke('prepare_media', { cues });
 }
 
+/** Cuts the media of a pool's picks ahead, each video's in order, while the pool mines them. */
+export function prefetchPoolMedia(videos: [string, TimeStampDto[]][]): Promise<void> {
+	return invoke('prefetch_pool_media', { videos });
+}
+
+export function stopPoolMedia(): Promise<void> {
+	return invoke('stop_pool_media');
+}
+
 /** A `data:` URI; null without a paired video or in asbplayer mode. */
 export function getLineMedia(cue: TimeStampDto, kind: 'frame' | 'audio'): Promise<string | null> {
 	return invoke('get_line_media', { cue, kind });

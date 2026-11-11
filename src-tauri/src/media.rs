@@ -2,7 +2,10 @@
 //! asbplayer.
 
 use std::{
-    collections::HashMap,
+    collections::{
+        HashMap,
+        VecDeque,
+    },
     path::{
         Path,
         PathBuf,
@@ -11,7 +14,10 @@ use std::{
         Arc,
         Mutex,
     },
-    time::Duration,
+    time::{
+        Duration,
+        Instant,
+    },
 };
 
 use base64::Engine;
@@ -374,10 +380,94 @@ struct Prepared {
     worker: JoinHandle<()>,
 }
 
+/// Clips cut ahead for every video a pool mines, while it opens and mines them one by one.
+/// Each batch's `prepare` and `stop_preparing` leave them be.
+static POOL: Mutex<Option<Prefetch>> = Mutex::new(None);
+
+struct Prefetch {
+    cutters: HashMap<PathBuf, Arc<Cutter>>,
+    worker: JoinHandle<()>,
+}
+
+/// Cuts every cue of `videos` in the background, in order.
+pub fn prefetch(
+    videos: Vec<(PathBuf, Vec<TimeStampDto>)>,
+    ffmpeg_path: &str,
+    format: &MediaFormat,
+) {
+    let cutters: HashMap<PathBuf, Arc<Cutter>> = videos
+        .iter()
+        .map(|(video, _)| (video.clone(), Arc::new(Cutter::new(video, ffmpeg_path, format))))
+        .collect();
+    let jobs = videos
+        .into_iter()
+        .flat_map(|(video, cues)| {
+            let cutter = cutters[&video].clone();
+            cues.into_iter().map(move |cue| (cutter.clone(), cue))
+        })
+        .collect();
+    let worker = tauri::async_runtime::spawn(cut_adaptively(jobs));
+    if let Some(earlier) = POOL.lock().unwrap().replace(Prefetch { cutters, worker }) {
+        earlier.worker.abort();
+    }
+}
+
+/// Stops the pool's worker and drops its clips.
+pub fn stop_prefetch() {
+    if let Some(prefetch) = POOL.lock().unwrap().take() {
+        prefetch.worker.abort();
+    }
+}
+
+/// Cuts `jobs` in order, as many cues at once as keeps it getting faster. From a network share
+/// a cut mostly waits on reads, which overlap until the share or its disks can't keep up:
+/// about two at once on a NAS with spinning disks, more on local files.
+async fn cut_adaptively(mut jobs: VecDeque<(Arc<Cutter>, TimeStampDto)>) {
+    const WINDOW: usize = 6;
+    const GAIN: f64 = 1.15;
+    // Each cue runs two ffmpeg processes.
+    let max = std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).max(1));
+    let mut running = tokio::task::JoinSet::new();
+    let (mut limit, mut settled, mut before) = (1, max == 1, None::<f64>);
+    let (mut done, mut since) = (0, Instant::now());
+    loop {
+        while running.len() < limit {
+            let Some((cutter, cue)) = jobs.pop_front() else { break };
+            running.spawn(async move {
+                let _ = cutter.clips(&cue).await;
+            });
+        }
+        if running.join_next().await.is_none() {
+            break;
+        }
+        if settled {
+            continue;
+        }
+        done += 1;
+        if done < WINDOW {
+            continue;
+        }
+        let rate = done as f64 / since.elapsed().as_secs_f64();
+        if before.is_some_and(|before| rate < before * GAIN) {
+            limit -= 1;
+            settled = true;
+        } else if limit < max {
+            before = Some(rate);
+            limit += 1;
+        } else {
+            settled = true;
+        }
+        (done, since) = (0, Instant::now());
+    }
+}
+
 /// Cuts every cue's media in the background, in order, keeping clips already cut for the
 /// same video and format.
 pub fn prepare(source: &MediaSource, cues: Vec<TimeStampDto>) {
     let MediaSource::LocalFile { video, ffmpeg_path, format, .. } = source else { return };
+    if pooled(video, ffmpeg_path, format).is_some() {
+        return;
+    }
     let mut prepared = PREPARED.lock().unwrap();
     let cutter = prepared
         .as_ref()
@@ -493,9 +583,14 @@ pub fn stop_preparing() {
 
 fn cutter_for(video: &Path, ffmpeg_path: &str, format: &MediaFormat) -> Arc<Cutter> {
     let prepared = PREPARED.lock().unwrap().as_ref().map(|p| p.cutter.clone());
-    prepared
-        .filter(|c| c.serves(video, ffmpeg_path, format))
+    pooled(video, ffmpeg_path, format)
+        .or(prepared.filter(|c| c.serves(video, ffmpeg_path, format)))
         .unwrap_or_else(|| Arc::new(Cutter::new(video, ffmpeg_path, format)))
+}
+
+fn pooled(video: &Path, ffmpeg_path: &str, format: &MediaFormat) -> Option<Arc<Cutter>> {
+    let pool = POOL.lock().unwrap();
+    pool.as_ref()?.cutters.get(video).filter(|c| c.serves(video, ffmpeg_path, format)).cloned()
 }
 
 type CueKey = (u32, u32);
@@ -556,16 +651,19 @@ impl Cutter {
         let (video, format) = (self.video.clone(), self.format.clone());
         let range = (f64::from(cue.start_secs), f64::from(cue.end_secs));
         cell.get_or_try_init(|| async move {
-            tauri::async_runtime::spawn_blocking(move || {
-                let (ff, info) = &*tool;
-                let error = |e: yomine::core::YomineError| e.to_string();
-                Arc::new(Clips {
-                    audio: ff.encode_audio(&video, info, range, &format).map_err(error),
-                    picture: ff.encode_frame(&video, info, range, &format).map_err(error),
-                })
-            })
-            .await
-            .map_err(|e| e.to_string())
+            // Two ffmpeg runs at once nearly halve a cue's time on a network share: each mostly
+            // waits on reads.
+            let error = |e: yomine::core::YomineError| e.to_string();
+            let audio = tauri::async_runtime::spawn_blocking({
+                let (tool, video, format) = (tool.clone(), video.clone(), format.clone());
+                move || tool.0.encode_audio(&video, &tool.1, range, &format).map_err(error)
+            });
+            let picture = tauri::async_runtime::spawn_blocking(move || {
+                tool.0.encode_frame(&video, &tool.1, range, &format).map_err(error)
+            });
+            let audio = audio.await.map_err(|e| e.to_string())?;
+            let picture = picture.await.map_err(|e| e.to_string())?;
+            Ok::<_, String>(Arc::new(Clips { audio, picture }))
         })
         .await
         .cloned()

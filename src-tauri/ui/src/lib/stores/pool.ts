@@ -311,6 +311,14 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 	poolResults.set([]);
 	poolRunning.set(true);
 	stopping = false;
+	void ipc
+		.prefetchPoolMedia(
+			byFile.map(({ file, picks }) => [
+				file.path,
+				picks.flatMap((p) => queueItem(file, p).timestamp ?? [])
+			])
+		)
+		.catch(() => {});
 	const record = (result: PoolResult) => poolResults.update((r) => [...r, result]);
 	try {
 		for (const [n, { file, picks }] of byFile.entries()) {
@@ -353,6 +361,7 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 	} catch (err) {
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 	} finally {
+		void ipc.stopPoolMedia().catch(() => {});
 		poolRunning.set(false);
 		poolProgress.set(null);
 	}

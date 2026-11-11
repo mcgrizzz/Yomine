@@ -249,6 +249,27 @@ pub fn prepare_media(
     Ok(())
 }
 
+/// Cuts the media of a pool's picks ahead, every video's in order, while the pool opens and
+/// mines them one by one.
+#[tauri::command]
+pub fn prefetch_pool_media(
+    state: State<'_, Mutex<AppState>>,
+    videos: Vec<(String, Vec<TimeStampDto>)>,
+) -> Result<(), String> {
+    let (ffmpeg_path, format) = {
+        let state = state.lock().unwrap();
+        (state.settings.ffmpeg_path.clone(), state.settings.media_format.clone())
+    };
+    let videos = videos.into_iter().map(|(video, cues)| (video.into(), cues)).collect();
+    crate::media::prefetch(videos, &ffmpeg_path, &format);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_pool_media() {
+    crate::media::stop_prefetch();
+}
+
 /// `None` without a paired video or in asbplayer mode.
 #[tauri::command]
 pub async fn get_line_media(
