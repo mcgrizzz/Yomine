@@ -115,14 +115,39 @@
 		}))
 	);
 
-	function subtitleBadge(videos: ipc.PoolVideo[]): { text: string; tone: 'ok' | 'part' | 'none' } {
+	/** Where a folder's videos have their Japanese subtitles: beside them in files (quick to
+	 * read), inside them (each read whole the first time), or nowhere. */
+	function subtitleBadge(videos: ipc.PoolVideo[]): {
+		text: string;
+		tone: 'ok' | 'slow' | 'none';
+		title?: string;
+	} {
 		const beside = videos.filter((v) => v.subtitles_beside).length;
-		if (beside === videos.length) return { text: 'Subtitles beside each', tone: 'ok' };
-		if (beside === 0) return { text: 'No subtitle files', tone: 'none' };
-		return { text: `Subtitle files for ${beside} of ${videos.length}`, tone: 'part' };
+		const inside = videos.filter((v) => v.subtitles_inside === true).length;
+		const none = videos.filter((v) => v.subtitles_inside === false).length;
+		const unknown = videos.length - beside - inside - none;
+		if (beside === videos.length) return { text: 'Subtitle files', tone: 'ok' };
+		const all = (n: number) => (n === videos.length ? '' : `${n} `);
+		const parts = [
+			beside && `${beside} with subtitle files`,
+			inside && `${all(inside)}inside the videos`,
+			none && `${all(none)}without Japanese subtitles`,
+			unknown && `${all(unknown)}not checked`
+		].filter(Boolean);
+		return {
+			text: parts.join(', '),
+			tone: none > 0 ? 'none' : 'slow',
+			title: [
+				inside &&
+					'Subtitles inside a video are read from the whole file the first time, which is slow over a network.',
+				none &&
+					'Put a Japanese .srt or .ass beside each video, named like it, to mine those videos.',
+				unknown && 'Checking for subtitles inside the videos needs ffmpeg (Settings › Local media).'
+			]
+				.filter(Boolean)
+				.join(' ')
+		};
 	}
-	const EMBEDDED =
-		'Without a subtitle file beside it, reading looks for Japanese subtitles inside the video, which reads the whole file.';
 
 	let scanned = false;
 	$effect(() => {
@@ -339,19 +364,22 @@
 									>
 								</label>
 								<span class="hint">{folder.videos.length} videos</span>
-								<span class="badge {badge.tone}" title={badge.tone === 'ok' ? undefined : EMBEDDED}
-									>{badge.text}</span
-								>
+								<span class="badge {badge.tone}" title={badge.title}>{badge.text}</span>
 							</div>
 						{/each}
 					{/each}
 				</div>
 				{#if $poolVideos.length > 0}
-					{@const beside = $poolVideos.filter((v) => v.video.subtitles_beside).length}
+					{@const inside = $poolVideos.filter((v) => v.video.subtitles_inside === true).length}
+					{@const none = $poolVideos.filter((v) => v.video.subtitles_inside === false).length}
 					<p class="hint">
-						{$poolVideos.length} videos in the pool{beside < $poolVideos.length
-							? `, ${$poolVideos.length - beside} without a subtitle file beside them`
-							: ''}
+						{[
+							`${$poolVideos.length} videos in the pool`,
+							inside && `${inside} with subtitles only inside, slow to read the first time`,
+							none && `${none} without Japanese subtitles, which can't be mined`
+						]
+							.filter(Boolean)
+							.join(' · ')}
 					</p>
 				{/if}
 			</section>
@@ -646,9 +674,12 @@
 	.badge.ok {
 		color: var(--success);
 	}
-	.badge.part,
-	.badge.none {
+	.badge.slow {
 		color: var(--warning);
+		cursor: help;
+	}
+	.badge.none {
+		color: var(--danger);
 		cursor: help;
 	}
 	summary {

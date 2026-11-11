@@ -579,6 +579,9 @@ export interface PoolVideo extends QueuedVideo {
 	/** A Japanese or untagged subtitle file sits beside it. Without one, reading it looks for
 	 * an embedded track. */
 	subtitles_beside: boolean;
+	/** Without a subtitle file beside it: whether it holds a Japanese or untagged text track, as
+	 * one video of its release showed; null when that couldn't be checked. */
+	subtitles_inside: boolean | null;
 }
 
 export interface PoolFolder {
