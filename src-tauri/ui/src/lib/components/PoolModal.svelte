@@ -247,6 +247,7 @@
 		const read = all.filter((e) => e.status === 'read');
 		const left = pool ? read.filter((e) => skippedFor(e.file, pool) !== null).length : 0;
 		return {
+			beside: all.filter((e) => e.video.subtitles_beside).length,
 			total: all.length,
 			done: all.filter((e) => e.status === 'read' || e.status === 'failed').length,
 			used: read.length - left,
@@ -414,7 +415,9 @@
 						{#if $poolStopping}
 							Stopping once the video being read is done…
 						{:else if $poolReading}
-							Reading {counts.done + 1} of {counts.total}…
+							Reading {counts.done + 1} of {counts.total}{counts.done >= counts.beside
+								? ': extracting subtitles from inside each video, which reads the whole file'
+								: ''}…
 						{:else}
 							{counts.used} used{counts.left
 								? `, ${counts.left} left out for their cards`

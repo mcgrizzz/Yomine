@@ -124,7 +124,11 @@ export async function readPool(cancelled: () => boolean): Promise<void> {
 		});
 	try {
 		await ipc.analyzePool(
-			videos.map((v) => v.video.path),
+			// A video without a subtitle file beside it is read whole to extract its own, so the
+			// quick ones go first and stopping early still has them.
+			[...videos]
+				.sort((a, b) => Number(b.video.subtitles_beside) - Number(a.video.subtitles_beside))
+				.map((v) => v.video.path),
 			(event) => {
 				if (event.kind === 'failed') {
 					update(event.path, ({ folder, video }) => ({
