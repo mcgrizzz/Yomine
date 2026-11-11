@@ -1,14 +1,20 @@
 use std::{
-    collections::HashSet,
+    collections::{
+        hash_map::Entry,
+        HashMap,
+        HashSet,
+    },
     fs,
     sync::LazyLock,
 };
 
 use regex::Regex;
 use rsubs_lib::{
+    SSAEvent,
     SRT,
     SSA,
 };
+use time::Time;
 
 use crate::core::{
     models::{
@@ -179,11 +185,94 @@ fn read_ssa(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
 
     let mut ssa = SSA::parse_lenient(raw_file)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SSA/ASS File: {}", err)))?;
-    keep_japanese_styles(&mut ssa);
+    prepare_ssa(&mut ssa);
 
     let srt = ssa.to_srt();
 
     parse_srt(srt, source_file)
+}
+
+fn prepare_ssa(ssa: &mut SSA) {
+    drop_ruby_styles(ssa);
+    keep_japanese_styles(ssa);
+    join_positioned_pieces(ssa);
+    for event in &mut ssa.events {
+        // ASS's hard space.
+        event.text = event.text.replace("\\h", " ");
+    }
+}
+
+/// Drops the style a file sets readings above kanji in: named so (Furigana, Ruby), or kana
+/// alone in every line, each shown at the same moment as another style's line.
+fn drop_ruby_styles(ssa: &mut SSA) {
+    static RUBY_NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)furigana|ruby|rubi|ルビ").expect("ruby style regex"));
+    let kana = |c: char| matches!(c, '\u{3040}'..='\u{30FF}');
+    let mut styles_at: HashMap<(Time, Time), HashSet<&str>> = HashMap::new();
+    for event in &ssa.events {
+        styles_at.entry((event.start, event.end)).or_default().insert(&event.style);
+    }
+    let reading = |event: &SSAEvent| {
+        let text = clean_subtitle_text(&event.text);
+        !text.is_empty()
+            && text.chars().all(kana)
+            && styles_at[&(event.start, event.end)].iter().any(|s| *s != event.style)
+    };
+    let mut ruby: HashSet<String> = HashSet::new();
+    for style in ssa.events.iter().map(|e| e.style.as_str()).collect::<HashSet<_>>() {
+        let mut lines = ssa.events.iter().filter(|e| e.style == style);
+        if RUBY_NAME.is_match(style) || lines.all(reading) {
+            ruby.insert(style.to_string());
+        }
+    }
+    ssa.events.retain(|e| !ruby.contains(&e.style));
+}
+
+/// Joins the pieces a file places one by one (`\pos`), all of a style with the same times,
+/// into the line they spell: rows from the top, each from the left.
+fn join_positioned_pieces(ssa: &mut SSA) {
+    static POS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\\pos\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)").expect("pos regex")
+    });
+    let pos = |text: &str| {
+        let found = POS.captures(text)?;
+        Some((found[1].parse::<f32>().ok()?, found[2].parse::<f32>().ok()?))
+    };
+    let mut events: Vec<SSAEvent> = Vec::with_capacity(ssa.events.len());
+    // Each kept event's pieces as (row, x, text).
+    let mut pieces: Vec<Vec<(i64, f32, String)>> = Vec::new();
+    let mut line_of: HashMap<(String, Time, Time), usize> = HashMap::new();
+    for event in ssa.events.drain(..) {
+        let Some((x, y)) = pos(&event.text) else {
+            events.push(event);
+            pieces.push(Vec::new());
+            continue;
+        };
+        let piece = (y.round() as i64, x, event.text.clone());
+        match line_of.entry((event.style.clone(), event.start, event.end)) {
+            Entry::Occupied(line) => pieces[*line.get()].push(piece),
+            Entry::Vacant(line) => {
+                line.insert(events.len());
+                events.push(event);
+                pieces.push(vec![piece]);
+            }
+        }
+    }
+    for (event, mut parts) in events.iter_mut().zip(pieces) {
+        if parts.len() < 2 {
+            continue;
+        }
+        parts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut text = String::new();
+        for (i, (row, _, piece)) in parts.iter().enumerate() {
+            if i > 0 && parts[i - 1].0 != *row {
+                text.push_str("\\N");
+            }
+            text.push_str(piece);
+        }
+        event.text = text;
+    }
+    ssa.events = events;
 }
 
 /// Drops each style with no kana or kanji in any of its lines: the English half of a merged
@@ -296,6 +385,7 @@ mod tests {
         clean_subtitle_text,
         keep_japanese_styles,
         parse_srt,
+        prepare_ssa,
         read_txt,
         sentences_from_lines,
     };
@@ -351,6 +441,19 @@ mod tests {
         let last = srt.lines.last().unwrap();
         let clock = |t: time::Time| (t.minute(), t.second(), t.millisecond());
         assert_eq!((clock(last.start), clock(last.end)), ((10, 43, 0), (10, 45, 410)));
+    }
+
+    #[test]
+    fn joins_lines_placed_word_by_word_and_drops_their_furigana() {
+        // [ASW] Mushoku Tensei S3: each word is its own event, placed with \pos in two rows,
+        // and its reading another event in a Furigana style. Some pieces are out of order here.
+        let mut ssa =
+            SSA::parse_lenient(include_str!("../tests/fixtures/ass/positioned_furigana.ass"))
+                .unwrap();
+        prepare_ssa(&mut ssa);
+        let lines: Vec<String> =
+            ssa.to_srt().lines.iter().map(|l| clean_subtitle_text(&l.text)).collect();
+        assert_eq!(lines, ["（剣聖）ねえねえ あの子", "我が輩に勝てれば勇者の称号をやろうぞ"]);
     }
 
     #[test]
