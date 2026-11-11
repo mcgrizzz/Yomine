@@ -191,6 +191,7 @@ fn analyze_sentence(worker: &mut Worker, text: &str, manager: &FrequencyManager)
     }
     read_verbs_as_commoner(worker, &mut tokens, manager);
     read_one_day(&mut tokens);
+    read_contracted_adjectives(worker, &mut tokens, manager);
     join_listed_sahen_compounds(&mut tokens);
     let mut words = parse_into_words(tokens).unwrap_or_default();
     unvoice_initial_sounds(&mut words);
@@ -340,6 +341,40 @@ fn read_one_day(tokens: &mut [UnidicToken]) {
             token.surface_hatsuon = "イチニチ".into();
             token.lemma_hatsuon = "イチニチ".into();
         }
+    }
+}
+
+/// A ぇ UniDic splits off is an adjective's い said as え (弱ぇ for 弱い), so the word before it
+/// is that adjective when a frequency list ranks it. 手ぇ stays 手.
+fn read_contracted_adjectives(
+    worker: &mut Worker,
+    tokens: &mut [UnidicToken],
+    manager: &FrequencyManager,
+) {
+    for i in 1..tokens.len() {
+        if !matches!(tokens[i].surface.as_str(), "ぇ" | "ェ") {
+            continue;
+        }
+        let stem = tokens[i - 1].surface.clone();
+        let adjective = format!("{stem}い");
+        if manager.get_frequency_data_by_term(&adjective).is_empty() {
+            continue;
+        }
+        worker.reset_sentence(&adjective);
+        worker.tokenize();
+        let mut parsed = worker.token_iter();
+        let feature = match (parsed.next(), parsed.next()) {
+            (Some(token), None) if token.feature().starts_with("形容詞") => {
+                token.feature().to_string()
+            }
+            _ => continue,
+        };
+        let span = tokens[i - 1].start_byte..tokens[i - 1].end_byte;
+        let mut token = UnidicToken::from_parts(&stem, &feature, span);
+        if let Some(reading) = token.surface_hatsuon.strip_suffix('イ') {
+            token.surface_hatsuon = reading.to_string();
+        }
+        tokens[i - 1] = token;
     }
 }
 
@@ -879,10 +914,12 @@ fn extract(
             .map(|&(s, e)| labels.iter().any(|&(ls, le)| s >= ls && e <= le))
             .collect();
         // A kana noun right before an ellipsis is usually a word cut off mid-way
-        // (お願いしま… as 縞).
+        // (お願いしま… as 縞), and a single kana a stutter (ゆ… 幸平君 as ゆう).
         let cut_off = |i: usize| {
-            sentence_terms[i].is_kana
-                && sentence_terms[i].part_of_speech == POS::Noun
+            let term = &sentence_terms[i];
+            term.is_kana
+                && (term.part_of_speech == POS::Noun
+                    || (term.surface_form.chars().count() == 1 && phrase_endpoint_ok(term)))
                 && sentence_terms
                     .get(i + 1)
                     .is_some_and(|n| n.surface_form.starts_with(['…', '‥', '.', '．']))
