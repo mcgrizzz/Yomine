@@ -67,6 +67,7 @@ frequencies = [
 	{ term = "にかけて", reading = "にかけて", rank = 3776, kana = true },
 	{ term = "表", reading = "ひょう", rank = 1554 },
 	{ term = "沙汰", reading = "さた", rank = 8815 },
+	{ term = "ふっと", reading = "ふっと", rank = 6391, kana = true },
 ]
 
 [[case]]
@@ -242,3 +243,8 @@ terms = [{ surface = "気が引けて", lemma = "気が引ける" }]
 name = "いつも通り takes the commoner of the readings JMdict lists, いつもどおり"
 text = "私はいつも通り８時に店に着いた"
 terms = [{ surface = "いつも通り", reading = "いつもどおり" }]
+
+[[case]]
+name = "an adverb UniDic splits from its と is the JMdict word, though three characters"
+text = "彼女はふっと笑った"
+terms = [{ surface = "ふっと", lemma = "ふっと", pos = "Adverb" }]
