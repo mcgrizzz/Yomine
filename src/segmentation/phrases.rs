@@ -142,8 +142,12 @@ pub(super) fn judge(ctx: &Context, start: usize, end: usize) -> Result<Phrase, R
     let listed = listed_phrase || word;
 
     // With a demonstrative or particle in them (あの人, 森の奥), three characters are two words.
-    // The lexicon also lists adverbs as phrases (こたび).
-    let short_word = jmdict_word && all_content_words && first.part_of_speech != POS::Determiner;
+    // The lexicon also lists adverbs as phrases (こたび). An adverb UniDic splits from its と is
+    // one word (ピンと).
+    let adverb_with_to = matches!(subrange, [adverb, to]
+        if adverb.part_of_speech == POS::Adverb && to.surface_form == "と");
+    let short_word = ((jmdict_word && all_content_words) || (listed && adverb_with_to))
+        && first.part_of_speech != POS::Determiner;
     // In kana, three characters spell some JMdict expression too often (それに, これは).
     let short_phrase = listed_phrase && phrase.surface_form.chars().any(is_kanji_char);
     let min_chars = if word && phrase.lemma_form.chars().all(is_kanji_char) {

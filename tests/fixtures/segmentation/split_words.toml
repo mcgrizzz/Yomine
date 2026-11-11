@@ -124,3 +124,8 @@ terms = [{ surface = "ふ", pos = "Unknown" }, { surface = "ゆ", pos = "Unknown
 name = "a lone kana あん is no bean paste in speech"
 text = "セッちゃんを悩ませるあんにゃろうを"
 terms = [{ surface = "あん", pos = "Unknown" }]
+
+[[case]]
+name = "a single kana before an ellipsis is a stutter, not a word"
+text = "ゆ… 幸平君？ そうだよ！"
+absent = ["ゆう", "ゆ"]
