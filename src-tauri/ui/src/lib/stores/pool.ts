@@ -19,14 +19,14 @@ import {
 } from './mining';
 import { knowledge } from './status';
 import { settings } from './settings';
-import { lastError, showNotice } from './ui';
+import { lastError } from './ui';
 
 /** The folders under the pool's roots that hold videos, as scanned. */
 export const poolFolders = writable<ipc.PoolFolder[]>([]);
 export const poolScanning = writable(false);
 
 export type PoolEntry =
-	| { video: ipc.QueuedVideo; status: 'waiting' | 'reading' }
+	| { video: ipc.QueuedVideo; status: 'waiting' }
 	| { video: ipc.QueuedVideo; status: 'read'; file: ipc.PoolFile }
 	| { video: ipc.QueuedVideo; status: 'failed'; message: string };
 
@@ -51,6 +51,8 @@ export interface PoolResult {
 	problem: string | null;
 }
 export const poolResults = writable<PoolResult[]>([]);
+/** The video a pool is mining, counted from 1, while it runs. */
+export const poolProgress = writable<{ video: number; videos: number; title: string } | null>(null);
 let stopping = false;
 
 /** Whether `path` is `folder` or inside it. */
@@ -217,8 +219,9 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 	stopping = false;
 	const record = (result: PoolResult) => poolResults.update((r) => [...r, result]);
 	try {
-		for (const { file, picks } of byFile) {
+		for (const [n, { file, picks }] of byFile.entries()) {
 			if (stopping) break;
+			poolProgress.set({ video: n + 1, videos: byFile.length, title: file.title });
 			const base = { title: file.title, picked: picks.length };
 			await loadAndStore(file.path);
 			const opened = get(fileResult);
@@ -242,11 +245,11 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 	} finally {
 		poolRunning.set(false);
-		if (stopping) showNotice('Pool mining stopped');
+		poolProgress.set(null);
 	}
 }
 
-/** Stops after the file being mined. */
+/** Stops the pool once the batch running stops. */
 export function stopPool(): void {
 	stopping = true;
 }

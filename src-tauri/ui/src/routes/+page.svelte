@@ -64,6 +64,7 @@
 	import EpubChapterPickerModal from '$lib/components/EpubChapterPickerModal.svelte';
 	import KnowledgeSummary from '$lib/components/KnowledgeSummary.svelte';
 	import AutoModeModal from '$lib/components/AutoModeModal.svelte';
+	import PoolModal from '$lib/components/PoolModal.svelte';
 	import AutoModeToggle from '$lib/components/AutoModeToggle.svelte';
 	import MineAbility from '$lib/components/MineAbility.svelte';
 	import QueueStepper from '$lib/components/QueueStepper.svelte';
@@ -348,6 +349,7 @@
 	<ProfilesModal />
 	<IgnoreListModal />
 	<AsbplayerModal />
+	<PoolModal />
 	<AutoModeModal />
 	<AboutModal />
 	<SettingsWindow>

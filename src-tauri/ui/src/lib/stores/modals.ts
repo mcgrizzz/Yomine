@@ -127,6 +127,7 @@ export const openBrowseModal = (): void => browseModalOpen.set(true);
 export const openEpubChapterModal = (): void => epubChapterModalOpen.set(true);
 export const openProfilesModal = (): void => profilesModalOpen.set(true);
 export const openAutoModal = (): void => autoModalOpen.set(true);
+export const openPoolModal = (): void => poolModalOpen.set(true);
 
 /** The review dialog: auto mode's picks, or the selection before mining. */
 export const reviewDialogOpen = writable(false);

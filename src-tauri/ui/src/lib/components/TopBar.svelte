@@ -31,6 +31,7 @@
 		profilesModalOpen,
 		lastError,
 		openAutoModal,
+		openPoolModal,
 		openAnalyzerModal,
 		openAboutModal,
 		openBatchHistory,
@@ -322,6 +323,7 @@
 	<button onclick={() => run(openAutoModal)}
 		><span class="mark" aria-hidden="true">✦</span>Auto Mode…</button
 	>
+	<button onclick={() => run(openPoolModal)} disabled={!toolsReady}>Pool Mining…</button>
 	<button onclick={() => run(openBatchHistory)} disabled={!$lastBatch}>Batches…</button>
 	<div class="menu-sep"></div>
 	<button onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}>Frequency Analyzer…</button>
