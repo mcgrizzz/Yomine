@@ -21,6 +21,7 @@ frequencies = [
 	{ term = "ボケる", reading = "ぼける", rank = 12598, kana = true },
 	{ term = "弱い", reading = "よわい", rank = 898 },
 	{ term = "弱", reading = "じゃく", rank = 8010 },
+	{ term = "あったかい", reading = "あったかい", rank = 4547, kana = true },
 ]
 
 [[case]]
@@ -73,3 +74,9 @@ absent = ["たんだい"]
 name = "a word before a split-off ぇ is the adjective whose い it says as え"
 text = "俺は ケンカは弱ぇんだ"
 terms = [{ surface = "弱", lemma = "弱い", reading = "よわい", pos = "Adjective" }]
+
+[[case]]
+name = "words before a split-off ぇ are the adjective whose かい they say as けぇ"
+text = "あったけぇな 上とは大違いだ"
+terms = [{ surface = "あったけ", lemma = "あったかい", pos = "Adjective" }]
+absent = ["たけ"]
