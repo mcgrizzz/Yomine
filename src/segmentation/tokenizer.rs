@@ -71,6 +71,10 @@ pub(super) fn resolve_citation(word: &mut Word, manager: &FrequencyManager) {
     ) {
         return;
     }
+    // A katakana noun is a loanword or name, never an inflected form (ソテ, not そる's て-form).
+    if word.part_of_speech == POS::Noun && word.surface_form.as_str().is_katakana() {
+        return;
+    }
     let deinflections = pairwise_deinflection(&word.surface_form, &word.surface_hatsuon);
     // UniDic reads an i-adjective like つまらない as a verb and ない (つまる). Written in kana
     // it is the adjective; with kanji (行けない) it is usually the verb's negative.

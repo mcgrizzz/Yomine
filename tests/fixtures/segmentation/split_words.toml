@@ -18,6 +18,7 @@ frequencies = [
 	{ term = "嫌がる", reading = "いやがる", rank = 4548 },
 	{ term = "朝イチ", reading = "あさいち", rank = 42495 },
 	{ term = "お迎え", reading = "おむかえ", rank = 7384 },
+	{ term = "そる", reading = "そる", rank = 16516, kana = true },
 	{ term = "迎えに来る", reading = "むかえにくる", rank = 5048 },
 	{ term = "来る", reading = "くる", rank = 42 },
 	{ term = "飲みすぎ", reading = "のみすぎ", rank = 23545 },
@@ -128,3 +129,9 @@ name = "a wave dash stretching a sound stays inside the word"
 text = "ごめんくださ～い！"
 terms = [{ surface = "くださ～い", lemma = "くださる" }]
 absent = ["くだ"]
+
+[[case]]
+name = "a katakana noun is a loanword, not a verb's inflected form"
+text = "フランス料理における素材の焼き方 ソテの一種だよ"
+terms = [{ surface = "ソテ", lemma = "ソテ" }]
+absent = ["そる"]
