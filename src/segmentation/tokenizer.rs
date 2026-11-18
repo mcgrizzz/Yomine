@@ -1,13 +1,19 @@
-use std::collections::{
-    HashMap,
-    HashSet,
+use std::{
+    borrow::Cow,
+    collections::{
+        HashMap,
+        HashSet,
+    },
 };
 
 use vibrato::{
     tokenizer::worker::Worker,
     Tokenizer,
 };
-use wana_kana::IsJapaneseStr;
+use wana_kana::{
+    IsJapaneseChar,
+    IsJapaneseStr,
+};
 
 use super::{
     nbest::rescue_words,
@@ -64,6 +70,10 @@ pub(super) fn resolve_citation(word: &mut Word, manager: &FrequencyManager) {
         word.part_of_speech,
         POS::Verb | POS::SuruVerb | POS::Adjective | POS::AdjectivalNoun | POS::Noun
     ) {
+        return;
+    }
+    // A katakana noun is a loanword or name, never an inflected form (ソテ, not そる's て-form).
+    if word.part_of_speech == POS::Noun && word.surface_form.as_str().is_katakana() {
         return;
     }
     let deinflections = pairwise_deinflection(&word.surface_form, &word.surface_hatsuon);
@@ -169,6 +179,55 @@ pub(super) fn resolve_citation(word: &mut Word, manager: &FrequencyManager) {
 }
 
 fn analyze_sentence(
+    worker: &mut Worker,
+    text: &str,
+    manager: &FrequencyManager,
+    options: &TermOptions,
+) -> Vec<Word> {
+    let Cow::Owned(read) = stretched_as_long_vowels(text) else {
+        return analyze_text(worker, text, manager, options);
+    };
+    let mut words = analyze_text(worker, &read, manager, options);
+    for word in &mut words {
+        let span = word.byte_span();
+        restore_written(&mut word.surface_form, span, text, &read);
+        for token in &mut word.tokens {
+            let span = (token.start_byte, token.end_byte);
+            restore_written(&mut token.surface, span, text, &read);
+        }
+    }
+    words
+}
+
+/// Subtitles stretch a sound with a wave dash (くださ～い, え～と), which UniDic reads as a
+/// symbol that splits the word; it reads the long-vowel mark as part of it. Both are three
+/// bytes, so spans stay the same.
+fn stretched_as_long_vowels(text: &str) -> Cow<'_, str> {
+    if !text.contains(['～', '〜']) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut after_kana = false;
+    for c in text.chars() {
+        let stretched = after_kana && matches!(c, '～' | '〜');
+        out.push(if stretched { 'ー' } else { c });
+        after_kana = stretched || c.is_kana();
+    }
+    if out == text {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(out)
+    }
+}
+
+/// Puts the sentence's own characters back in a surface read from `read`.
+fn restore_written(surface: &mut String, span: (usize, usize), text: &str, read: &str) {
+    if read.get(span.0..span.1) == Some(surface.as_str()) {
+        *surface = text[span.0..span.1].to_string();
+    }
+}
+
+fn analyze_text(
     worker: &mut Worker,
     text: &str,
     manager: &FrequencyManager,
@@ -292,7 +351,7 @@ fn tag_split_syllables(words: &mut [Word]) {
         .map(|i| {
             let mut chars = words[i].surface_form.chars();
             let lone_kana = chars.next().is_some_and(|c| c.to_string().as_str().is_kana())
-                && chars.next().is_none();
+                && chars.all(|c| matches!(c, 'ー' | '～' | '〜'));
             lone_kana && ((i > 0 && small_start(i - 1)) || small_start(i + 1))
         })
         .collect();
@@ -302,7 +361,12 @@ fn tag_split_syllables(words: &mut [Word]) {
         if (split_start || piece_of_sound)
             && matches!(
                 word.part_of_speech,
-                POS::Noun | POS::Verb | POS::Adjective | POS::AdjectivalNoun | POS::Adverb
+                POS::Noun
+                    | POS::Verb
+                    | POS::Adjective
+                    | POS::AdjectivalNoun
+                    | POS::Adverb
+                    | POS::Interjection
             )
         {
             word.part_of_speech = POS::Unknown;
@@ -355,22 +419,44 @@ fn read_one_day(tokens: &mut [UnidicToken]) {
     }
 }
 
-/// A ぇ UniDic splits off is an adjective's い said as え (弱ぇ for 弱い), so the word before it
-/// is that adjective when a frequency list ranks it. 手ぇ stays 手.
+/// A ぇ UniDic splits off is an adjective's い said as え: after the stem (弱ぇ for 弱い), or
+/// with the vowel before it, as speech turns あい and おい into ええ (あったけぇ for あったかい,
+/// すげぇ for すごい). The words before it are that adjective when a frequency list ranks it
+/// and UniDic reads it as one. 手ぇ stays 手.
 fn read_contracted_adjectives(
     worker: &mut Worker,
-    tokens: &mut [UnidicToken],
+    tokens: &mut Vec<UnidicToken>,
     manager: &FrequencyManager,
 ) {
-    for i in 1..tokens.len() {
-        if !matches!(tokens[i].surface.as_str(), "ぇ" | "ェ") {
-            continue;
+    let mut i = 1;
+    while i < tokens.len() {
+        if matches!(tokens[i].surface.as_str(), "ぇ" | "ェ") {
+            i -= read_contracted_adjective(worker, tokens, i, manager);
         }
-        let stem = tokens[i - 1].surface.clone();
-        let adjective = format!("{stem}い");
-        if manager.get_frequency_data_by_term(&adjective).is_empty() {
+        i += 1;
+    }
+}
+
+/// Joins the words before the ぇ at `at` into the adjective they say, longest first, and
+/// returns how many fewer tokens there are.
+fn read_contracted_adjective(
+    worker: &mut Worker,
+    tokens: &mut Vec<UnidicToken>,
+    at: usize,
+    manager: &FrequencyManager,
+) -> usize {
+    let content = |t: &UnidicToken| {
+        !matches!(t.pos1, UnidicTag::Joshi | UnidicTag::Jodoushi | UnidicTag::Hojokigou)
+    };
+    let words = tokens[..at].iter().rev().take_while(|t| content(t)).take(3).count();
+    for from in at - words..at {
+        let stem: String = tokens[from..at].iter().map(|t| t.surface.as_str()).collect();
+        let Some((adjective, said)) = adjectives_said_as(&stem)
+            .into_iter()
+            .find(|(adjective, _)| !manager.get_frequency_data_by_term(adjective).is_empty())
+        else {
             continue;
-        }
+        };
         worker.reset_sentence(&adjective);
         worker.tokenize();
         let mut parsed = worker.token_iter();
@@ -380,24 +466,61 @@ fn read_contracted_adjectives(
             }
             _ => continue,
         };
-        let span = tokens[i - 1].start_byte..tokens[i - 1].end_byte;
+        let span = tokens[from].start_byte..tokens[at - 1].end_byte;
         let mut token = UnidicToken::from_parts(&stem, &feature, span);
         if let Some(reading) = token.surface_hatsuon.strip_suffix('イ') {
-            token.surface_hatsuon = reading.to_string();
+            let mut reading = reading.to_string();
+            if let Some(said) = said {
+                reading.pop();
+                reading.push(said);
+            }
+            token.surface_hatsuon = reading;
         }
-        tokens[i - 1] = token;
+        tokens.splice(from..at, [token]);
+        return at - from - 1;
     }
+    0
 }
 
-/// UniDic splits off a suru-able suffix (自動 + 化, 最適 + 化) even where JMdict lists the
-/// compound (自動化); joined, a following する makes a suru verb of the compound instead of 化する.
+/// The adjectives `stem` + ぇ can be, each with the katakana `stem` says in place of the
+/// adjective's vowel before い, if it changed.
+fn adjectives_said_as(stem: &str) -> Vec<(String, Option<char>)> {
+    const E_ROW: &[(char, char, char)] = &[
+        ('え', 'あ', 'お'),
+        ('け', 'か', 'こ'),
+        ('げ', 'が', 'ご'),
+        ('せ', 'さ', 'そ'),
+        ('ぜ', 'ざ', 'ぞ'),
+        ('て', 'た', 'と'),
+        ('で', 'だ', 'ど'),
+        ('ね', 'な', 'の'),
+        ('へ', 'は', 'ほ'),
+        ('べ', 'ば', 'ぼ'),
+        ('ぺ', 'ぱ', 'ぽ'),
+        ('め', 'ま', 'も'),
+        ('れ', 'ら', 'ろ'),
+    ];
+    let mut adjectives = vec![(format!("{stem}い"), None)];
+    let mut chars = stem.chars();
+    if let Some(&(e, a, o)) = chars.next_back().and_then(|last| E_ROW.iter().find(|r| r.0 == last))
+    {
+        let said = char::from_u32(e as u32 + 0x60);
+        let before = chars.as_str();
+        adjectives.extend([a, o].map(|vowel| (format!("{before}{vowel}い"), said)));
+    }
+    adjectives
+}
+
+/// UniDic splits off a suru-able suffix or noun (自動 + 化, 試行 + 錯誤) even where JMdict lists
+/// the compound (自動化, 試行錯誤); joined, a following する makes a suru verb of the compound
+/// instead of 化する.
 fn join_listed_sahen_compounds(tokens: &mut Vec<UnidicToken>) {
     let mut i = 1;
     while i + 1 < tokens.len() {
         let (noun, suffix) = (&tokens[i - 1], &tokens[i]);
         let joined = format!("{}{}", noun.surface, suffix.surface);
         if matches!(noun.pos1, UnidicTag::Meishi | UnidicTag::Keijoushi)
-            && suffix.pos1 == UnidicTag::Setsubiji
+            && matches!(suffix.pos1, UnidicTag::Setsubiji | UnidicTag::Meishi)
             && suffix.pos3 == UnidicTag::Sahenkanou
             && tokens[i + 1].conjugation_type == UnidicTag::Sagyouhenkaku
             && jmdict_lexicon::is_word(&joined)
@@ -570,7 +693,9 @@ fn read_verbs_as_commoner(
 
 /// Token runs the 1-best path gets wrong often enough that another path is worth taking.
 fn misparsed(tokens: &[UnidicToken]) -> bool {
-    final_particle_mid_clause(tokens) || noun_after_verb_stem(tokens)
+    final_particle_mid_clause(tokens)
+        || noun_after_verb_stem(tokens)
+        || hiragana_noun_after_numeral(tokens)
 }
 
 /// A sentence-final particle ends its clause, so one followed by が, を or も is a misparse
@@ -592,6 +717,18 @@ fn noun_after_verb_stem(tokens: &[UnidicToken]) -> bool {
             && w[1].pos1 == UnidicTag::Meishi
             && w[1].pos2 == UnidicTag::Futsuumeishi
             && w[1].surface.as_str().is_kana()
+    })
+}
+
+/// A numeral takes a counter, so a hiragana noun right after one took the counter's kana
+/// (１ + つや for １つ + や). UniDic also files kana like ひと and なん as numerals.
+fn hiragana_noun_after_numeral(tokens: &[UnidicToken]) -> bool {
+    tokens.windows(2).any(|w| {
+        w[0].pos2 == UnidicTag::Suushi
+            && !w[0].surface.chars().any(|c| c.is_kana())
+            && w[1].pos1 == UnidicTag::Meishi
+            && w[1].pos2 == UnidicTag::Futsuumeishi
+            && w[1].surface.as_str().is_hiragana()
     })
 }
 

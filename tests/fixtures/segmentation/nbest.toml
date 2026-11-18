@@ -102,3 +102,8 @@ absent = ["つもる", "おつもり"]
 name = "a near-tied verb reading goes to the commoner verb"
 text = "私の全部をベットしてでも勝ってやる"
 terms = [{ surface = "勝って", lemma = "勝つ", reading = "かつ" }]
+
+[[case]]
+name = "a hiragana noun after a numeral took its counter's kana"
+text = "都合のいいスキルの１つや２つ…"
+absent = ["つや"]
