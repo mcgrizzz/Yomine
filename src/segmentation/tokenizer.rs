@@ -403,22 +403,44 @@ fn read_one_day(tokens: &mut [UnidicToken]) {
     }
 }
 
-/// A ぇ UniDic splits off is an adjective's い said as え (弱ぇ for 弱い), so the word before it
-/// is that adjective when a frequency list ranks it. 手ぇ stays 手.
+/// A ぇ UniDic splits off is an adjective's い said as え: after the stem (弱ぇ for 弱い), or
+/// with the vowel before it, as speech turns あい and おい into ええ (あったけぇ for あったかい,
+/// すげぇ for すごい). The words before it are that adjective when a frequency list ranks it
+/// and UniDic reads it as one. 手ぇ stays 手.
 fn read_contracted_adjectives(
     worker: &mut Worker,
-    tokens: &mut [UnidicToken],
+    tokens: &mut Vec<UnidicToken>,
     manager: &FrequencyManager,
 ) {
-    for i in 1..tokens.len() {
-        if !matches!(tokens[i].surface.as_str(), "ぇ" | "ェ") {
-            continue;
+    let mut i = 1;
+    while i < tokens.len() {
+        if matches!(tokens[i].surface.as_str(), "ぇ" | "ェ") {
+            i -= read_contracted_adjective(worker, tokens, i, manager);
         }
-        let stem = tokens[i - 1].surface.clone();
-        let adjective = format!("{stem}い");
-        if manager.get_frequency_data_by_term(&adjective).is_empty() {
+        i += 1;
+    }
+}
+
+/// Joins the words before the ぇ at `at` into the adjective they say, longest first, and
+/// returns how many fewer tokens there are.
+fn read_contracted_adjective(
+    worker: &mut Worker,
+    tokens: &mut Vec<UnidicToken>,
+    at: usize,
+    manager: &FrequencyManager,
+) -> usize {
+    let content = |t: &UnidicToken| {
+        !matches!(t.pos1, UnidicTag::Joshi | UnidicTag::Jodoushi | UnidicTag::Hojokigou)
+    };
+    let words = tokens[..at].iter().rev().take_while(|t| content(t)).take(3).count();
+    for from in at - words..at {
+        let stem: String = tokens[from..at].iter().map(|t| t.surface.as_str()).collect();
+        let Some((adjective, said)) = adjectives_said_as(&stem)
+            .into_iter()
+            .find(|(adjective, _)| !manager.get_frequency_data_by_term(adjective).is_empty())
+        else {
             continue;
-        }
+        };
         worker.reset_sentence(&adjective);
         worker.tokenize();
         let mut parsed = worker.token_iter();
@@ -428,13 +450,49 @@ fn read_contracted_adjectives(
             }
             _ => continue,
         };
-        let span = tokens[i - 1].start_byte..tokens[i - 1].end_byte;
+        let span = tokens[from].start_byte..tokens[at - 1].end_byte;
         let mut token = UnidicToken::from_parts(&stem, &feature, span);
         if let Some(reading) = token.surface_hatsuon.strip_suffix('イ') {
-            token.surface_hatsuon = reading.to_string();
+            let mut reading = reading.to_string();
+            if let Some(said) = said {
+                reading.pop();
+                reading.push(said);
+            }
+            token.surface_hatsuon = reading;
         }
-        tokens[i - 1] = token;
+        tokens.splice(from..at, [token]);
+        return at - from - 1;
     }
+    0
+}
+
+/// The adjectives `stem` + ぇ can be, each with the katakana `stem` says in place of the
+/// adjective's vowel before い, if it changed.
+fn adjectives_said_as(stem: &str) -> Vec<(String, Option<char>)> {
+    const E_ROW: &[(char, char, char)] = &[
+        ('え', 'あ', 'お'),
+        ('け', 'か', 'こ'),
+        ('げ', 'が', 'ご'),
+        ('せ', 'さ', 'そ'),
+        ('ぜ', 'ざ', 'ぞ'),
+        ('て', 'た', 'と'),
+        ('で', 'だ', 'ど'),
+        ('ね', 'な', 'の'),
+        ('へ', 'は', 'ほ'),
+        ('べ', 'ば', 'ぼ'),
+        ('ぺ', 'ぱ', 'ぽ'),
+        ('め', 'ま', 'も'),
+        ('れ', 'ら', 'ろ'),
+    ];
+    let mut adjectives = vec![(format!("{stem}い"), None)];
+    let mut chars = stem.chars();
+    if let Some(&(e, a, o)) = chars.next_back().and_then(|last| E_ROW.iter().find(|r| r.0 == last))
+    {
+        let said = char::from_u32(e as u32 + 0x60);
+        let before = chars.as_str();
+        adjectives.extend([a, o].map(|vowel| (format!("{before}{vowel}い"), said)));
+    }
+    adjectives
 }
 
 /// UniDic splits off a suru-able suffix (自動 + 化, 最適 + 化) even where JMdict lists the
