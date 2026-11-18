@@ -550,7 +550,9 @@ fn read_verbs_as_commoner(
 
 /// Token runs the 1-best path gets wrong often enough that another path is worth taking.
 fn misparsed(tokens: &[UnidicToken]) -> bool {
-    final_particle_mid_clause(tokens) || noun_after_verb_stem(tokens)
+    final_particle_mid_clause(tokens)
+        || noun_after_verb_stem(tokens)
+        || hiragana_noun_after_numeral(tokens)
 }
 
 /// A sentence-final particle ends its clause, so one followed by が, を or も is a misparse
@@ -572,6 +574,18 @@ fn noun_after_verb_stem(tokens: &[UnidicToken]) -> bool {
             && w[1].pos1 == UnidicTag::Meishi
             && w[1].pos2 == UnidicTag::Futsuumeishi
             && w[1].surface.as_str().is_kana()
+    })
+}
+
+/// A numeral takes a counter, so a hiragana noun right after one took the counter's kana
+/// (１ + つや for １つ + や). UniDic also files kana like ひと and なん as numerals.
+fn hiragana_noun_after_numeral(tokens: &[UnidicToken]) -> bool {
+    tokens.windows(2).any(|w| {
+        w[0].pos2 == UnidicTag::Suushi
+            && !w[0].surface.chars().any(|c| c.is_kana())
+            && w[1].pos1 == UnidicTag::Meishi
+            && w[1].pos2 == UnidicTag::Futsuumeishi
+            && w[1].surface.as_str().is_hiragana()
     })
 }
 
