@@ -111,7 +111,7 @@ terms = [{ surface = "ゃいけないんですから", pos = "Unknown" }]
 [[case]]
 name = "a lone kana beside a split-off small kana is part of a sound, not a word"
 text = "ふぃゆ～ 疲れましたわ"
-terms = [{ surface = "ふ", pos = "Unknown" }, { surface = "ゆ", pos = "Unknown" }]
+terms = [{ surface = "ふ", pos = "Unknown" }, { surface = "ゆ～", pos = "Unknown" }]
 
 [[case]]
 name = "a lone kana あん is no bean paste in speech"
@@ -122,3 +122,9 @@ terms = [{ surface = "あん", pos = "Unknown" }]
 name = "a single kana before an ellipsis is a stutter, not a word"
 text = "ゆ… 幸平君？ そうだよ！"
 absent = ["ゆう", "ゆ"]
+
+[[case]]
+name = "a wave dash stretching a sound stays inside the word"
+text = "ごめんくださ～い！"
+terms = [{ surface = "くださ～い", lemma = "くださる" }]
+absent = ["くだ"]

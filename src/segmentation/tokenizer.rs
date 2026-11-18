@@ -1,13 +1,19 @@
-use std::collections::{
-    HashMap,
-    HashSet,
+use std::{
+    borrow::Cow,
+    collections::{
+        HashMap,
+        HashSet,
+    },
 };
 
 use vibrato::{
     tokenizer::worker::Worker,
     Tokenizer,
 };
-use wana_kana::IsJapaneseStr;
+use wana_kana::{
+    IsJapaneseChar,
+    IsJapaneseStr,
+};
 
 use super::{
     nbest::rescue_words,
@@ -168,6 +174,50 @@ pub(super) fn resolve_citation(word: &mut Word, manager: &FrequencyManager) {
 }
 
 fn analyze_sentence(worker: &mut Worker, text: &str, manager: &FrequencyManager) -> Vec<Word> {
+    let Cow::Owned(read) = stretched_as_long_vowels(text) else {
+        return analyze_text(worker, text, manager);
+    };
+    let mut words = analyze_text(worker, &read, manager);
+    for word in &mut words {
+        let span = word.byte_span();
+        restore_written(&mut word.surface_form, span, text, &read);
+        for token in &mut word.tokens {
+            let span = (token.start_byte, token.end_byte);
+            restore_written(&mut token.surface, span, text, &read);
+        }
+    }
+    words
+}
+
+/// Subtitles stretch a sound with a wave dash (くださ～い, え～と), which UniDic reads as a
+/// symbol that splits the word; it reads the long-vowel mark as part of it. Both are three
+/// bytes, so spans stay the same.
+fn stretched_as_long_vowels(text: &str) -> Cow<'_, str> {
+    if !text.contains(['～', '〜']) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut after_kana = false;
+    for c in text.chars() {
+        let stretched = after_kana && matches!(c, '～' | '〜');
+        out.push(if stretched { 'ー' } else { c });
+        after_kana = stretched || c.is_kana();
+    }
+    if out == text {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(out)
+    }
+}
+
+/// Puts the sentence's own characters back in a surface read from `read`.
+fn restore_written(surface: &mut String, span: (usize, usize), text: &str, read: &str) {
+    if read.get(span.0..span.1) == Some(surface.as_str()) {
+        *surface = text[span.0..span.1].to_string();
+    }
+}
+
+fn analyze_text(worker: &mut Worker, text: &str, manager: &FrequencyManager) -> Vec<Word> {
     worker.reset_sentence(text);
     worker.tokenize();
     let mut tokens: Vec<UnidicToken> = worker
@@ -281,7 +331,7 @@ fn tag_split_syllables(words: &mut [Word]) {
         .map(|i| {
             let mut chars = words[i].surface_form.chars();
             let lone_kana = chars.next().is_some_and(|c| c.to_string().as_str().is_kana())
-                && chars.next().is_none();
+                && chars.all(|c| matches!(c, 'ー' | '～' | '〜'));
             lone_kana && ((i > 0 && small_start(i - 1)) || small_start(i + 1))
         })
         .collect();
@@ -291,7 +341,12 @@ fn tag_split_syllables(words: &mut [Word]) {
         if (split_start || piece_of_sound)
             && matches!(
                 word.part_of_speech,
-                POS::Noun | POS::Verb | POS::Adjective | POS::AdjectivalNoun | POS::Adverb
+                POS::Noun
+                    | POS::Verb
+                    | POS::Adjective
+                    | POS::AdjectivalNoun
+                    | POS::Adverb
+                    | POS::Interjection
             )
         {
             word.part_of_speech = POS::Unknown;
