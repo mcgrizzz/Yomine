@@ -18,6 +18,7 @@ frequencies = [
 	{ term = "嫌がる", reading = "いやがる", rank = 4548 },
 	{ term = "朝イチ", reading = "あさいち", rank = 42495 },
 	{ term = "お迎え", reading = "おむかえ", rank = 7384 },
+	{ term = "そる", reading = "そる", rank = 16516, kana = true },
 	{ term = "迎えに来る", reading = "むかえにくる", rank = 5048 },
 	{ term = "来る", reading = "くる", rank = 42 },
 	{ term = "飲みすぎ", reading = "のみすぎ", rank = 23545 },
@@ -114,3 +115,30 @@ terms = [{ surface = "掛けられて", lemma = "掛ける", reading = "かけ�
 name = "a run starting with a small kana is not a word"
 text = "用事で、すぐ外出しなけれゃいけないんですから"
 terms = [{ surface = "ゃいけないんですから", pos = "Unknown" }]
+
+[[case]]
+name = "a lone kana beside a split-off small kana is part of a sound, not a word"
+text = "ふぃゆ～ 疲れましたわ"
+terms = [{ surface = "ふ", pos = "Unknown" }, { surface = "ゆ～", pos = "Unknown" }]
+
+[[case]]
+name = "a lone kana あん is no bean paste in speech"
+text = "セッちゃんを悩ませるあんにゃろうを"
+terms = [{ surface = "あん", pos = "Unknown" }]
+
+[[case]]
+name = "a single kana before an ellipsis is a stutter, not a word"
+text = "ゆ… 幸平君？ そうだよ！"
+absent = ["ゆう", "ゆ"]
+
+[[case]]
+name = "a wave dash stretching a sound stays inside the word"
+text = "ごめんくださ～い！"
+terms = [{ surface = "くださ～い", lemma = "くださる" }]
+absent = ["くだ"]
+
+[[case]]
+name = "a katakana noun is a loanword, not a verb's inflected form"
+text = "フランス料理における素材の焼き方 ソテの一種だよ"
+terms = [{ surface = "ソテ", lemma = "ソテ" }]
+absent = ["そる"]
