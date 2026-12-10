@@ -1,6 +1,7 @@
 <script lang="ts">
 	// State machine: selecting → analyzing → results → exporting → complete|error.
-	// Starts fresh each open; the full result for export lives backend-side.
+	// Survives closing the dialog, and an analysis keeps running; the full result for export
+	// lives backend-side.
 	// The flow is driven off the command promises — the analysis/export events
 	// are intentionally NOT subscribed, handling both would double-fire.
 	import { open as openDialog } from '@tauri-apps/plugin-dialog';
@@ -154,8 +155,6 @@
 
 	// --- Navigation -----------------------------------------------------------
 	function close() {
-		// The backend job outlives the modal.
-		if (phase === 'analyzing') void ipc.cancelAnalysis();
 		analyzerModalOpen.set(false);
 	}
 
@@ -186,6 +185,12 @@
 				<button onclick={clearAll} disabled={selectedPaths.length === 0}>Clear all</button>
 				<span class="count">{checkedCount} of {selectedPaths.length} files selected</span>
 			</div>
+			<label
+				class="cb"
+				title="Uses trimmed mean (10% trimming) to calculate balanced sample sizes."
+			>
+				<input type="checkbox" bind:checked={balanceCorpus} /> Balance corpus by source
+			</label>
 
 			{#if selectedPaths.length > 0}
 				<div class="tree">
@@ -196,18 +201,6 @@
 			{:else}
 				<p class="hint">Add subtitle, text, or EPUB files (or a folder) to begin.</p>
 			{/if}
-
-			<footer>
-				<label
-					class="cb"
-					title="Uses trimmed mean (10% trimming) to calculate balanced sample sizes."
-				>
-					<input type="checkbox" bind:checked={balanceCorpus} /> Balance corpus by source
-				</label>
-				<button class="primary" onclick={analyze} disabled={checkedCount === 0}
-					>Analyze files</button
-				>
-			</footer>
 		{:else if phase === 'analyzing'}
 			<h3>Step 2 · Analyzing</h3>
 			<div class="progress-bar">
@@ -219,9 +212,6 @@
 			{#if progress?.eta_secs != null}
 				<p class="hint">Estimated {fmtSecs(progress.eta_secs)} remaining</p>
 			{/if}
-			<footer>
-				<button onclick={cancel}>Cancel Analysis</button>
-			</footer>
 		{:else if phase === 'results'}
 			<div class="results-head">
 				<h3>Step 3 · Results &amp; export</h3>
@@ -229,8 +219,8 @@
 				>
 			</div>
 			<p class="hint">
-				{preview?.total ?? 0} unique terms{#if preview && preview.total > preview.entries.length}
-					(showing top {preview.entries.length}){/if}
+				{preview?.total ?? 0} unique terms{#if preview && preview.total > preview.entries.length}{' '}(showing
+					top {preview.entries.length}){/if}
 			</p>
 
 			<div class="results-grid">
@@ -302,8 +292,6 @@
 							><input type="checkbox" bind:checked={opts.exclude_hapax} /> Exclude hapax (occurrences=1)</label
 						>
 					</div>
-
-					<button class="primary" onclick={doExport} disabled={!canExport}>Export…</button>
 				</div>
 			</div>
 		{:else if phase === 'exporting'}
@@ -311,21 +299,32 @@
 			<p class="message">Writing dictionary files…</p>
 		{:else if phase === 'complete'}
 			<p class="success">{exportMessage}</p>
-			<footer>
-				<button onclick={() => (phase = 'results')}>← Back to Results</button>
-				<button onclick={newAnalysis}>New Analysis</button>
-			</footer>
 		{:else if phase === 'error'}
 			<p class="error">{errorMessage}</p>
-			<footer>
-				<button onclick={newAnalysis}>Start New Analysis</button>
-			</footer>
 		{/if}
 	</div>
 
 	{#snippet footer()}
 		<div class="modal-footer">
 			<button class="ghost" onclick={close}>Close</button>
+			<span class="spacer"></span>
+			{#if phase === 'selecting'}
+				{#if preview}
+					<button onclick={() => (phase = 'results')}>Back to results</button>
+				{/if}
+				<button class="primary" onclick={analyze} disabled={checkedCount === 0}
+					>Analyze files</button
+				>
+			{:else if phase === 'analyzing'}
+				<button onclick={cancel}>Cancel Analysis</button>
+			{:else if phase === 'results'}
+				<button class="primary" onclick={doExport} disabled={!canExport}>Export…</button>
+			{:else if phase === 'complete'}
+				<button onclick={() => (phase = 'results')}>← Back to Results</button>
+				<button onclick={newAnalysis}>New Analysis</button>
+			{:else if phase === 'error'}
+				<button onclick={() => (phase = 'selecting')}>← Back to file selection</button>
+			{/if}
 		</div>
 	{/snippet}
 </Modal>
@@ -557,6 +556,7 @@
 		margin: 0.3rem 0;
 	}
 	.export-form .checks .cb {
+		flex-direction: row;
 		color: var(--text);
 	}
 	.success {
@@ -569,16 +569,15 @@
 		color: var(--danger);
 		font-size: 0.95rem;
 	}
-	footer {
-		display: flex;
-		gap: 0.5rem;
-		margin-top: 0.3rem;
-	}
 	.modal-footer {
 		display: flex;
-		justify-content: flex-end;
+		align-items: center;
+		gap: 0.5rem;
 		padding: 0.6rem 1rem;
 		border-top: 1px solid var(--border);
+	}
+	.spacer {
+		flex: 1;
 	}
 	.ghost {
 		background: none;

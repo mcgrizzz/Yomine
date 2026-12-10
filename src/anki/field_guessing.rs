@@ -99,13 +99,14 @@ pub fn guess_mapping(
     if let Some(known) = super::known_note_types::detect(model_name, available_fields) {
         guess.detected = Some(known.name);
         let slots = [
-            (&mut guess.term, known.term),
-            (&mut guess.reading, known.reading),
-            (&mut guess.sentence, known.sentence),
-            (&mut guess.sentence_audio, known.sentence_audio),
+            (&mut guess.term, Some(known.term)),
+            (&mut guess.reading, Some(known.reading)),
+            (&mut guess.sentence, Some(known.sentence)),
+            (&mut guess.sentence_audio, Some(known.sentence_audio)),
             (&mut guess.picture, known.picture),
         ];
         for (slot, field) in slots {
+            let Some(field) = field else { continue };
             if available_fields.iter().any(|f| f == field) {
                 *slot = Some(field.to_string());
             } else {

@@ -1,3 +1,8 @@
+<script module lang="ts">
+	// Open dialogs, newest last. Only the top one answers Escape, so one key closes one dialog.
+	const stack: object[] = [];
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { setSettingsClose } from '$lib/stores/modals';
@@ -17,7 +22,8 @@
 		open?: boolean;
 		/** Content owns its own bottom edge — for a footer with its own padding and border. */
 		flush?: boolean;
-		/** False leaves the backdrop inert, so a stray click cannot dismiss. */
+		/** False: only the dialog's own buttons close it (no backdrop, Escape or ✕), for an
+		 * operation in progress or a decision whose dismissal would lose work. */
 		dismissible?: boolean;
 		oninteract?: () => void;
 		/** Shows a Back button before the title, for a dialog with a second view. */
@@ -50,6 +56,19 @@
 		'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 	let dialog = $state<HTMLDivElement | null>(null);
+	const token = {};
+
+	$effect(() => {
+		if (!open || page || hidden) return;
+		stack.push(token);
+		return () => {
+			stack.splice(stack.indexOf(token), 1);
+		};
+	});
+
+	// Escape while an IME is composing cancels the composition, not the dialog.
+	const escapes = (e: KeyboardEvent) =>
+		e.key === 'Escape' && !e.isComposing && dismissible && stack.at(-1) === token;
 
 	$effect(() => {
 		if (page && open) return setSettingsClose(onclose);
@@ -81,7 +100,7 @@
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
 			e.stopPropagation();
-			onclose();
+			if (escapes(e)) onclose();
 			return;
 		}
 		if (e.key !== 'Tab' || !dialog) return;
@@ -104,7 +123,7 @@
 
 <!-- Backs up the backdrop's keydown for the frame before the focus effect runs. A page leaves
      Escape to the window around it. -->
-<svelte:window onkeydown={(e) => open && !page && !hidden && e.key === 'Escape' && onclose()} />
+<svelte:window onkeydown={(e) => open && !page && !hidden && escapes(e) && onclose()} />
 
 {#snippet heading(closable: boolean)}
 	<header>
@@ -142,7 +161,7 @@
 		style:max-height={maxHeight}
 		style:height
 	>
-		{@render heading(true)}
+		{@render heading(dismissible)}
 		<div class="content">{@render children()}</div>
 		{@render footer?.()}
 	</div>

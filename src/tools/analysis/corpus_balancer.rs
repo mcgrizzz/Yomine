@@ -28,7 +28,7 @@ impl CorpusBalancer {
 
         self.log_balance_header(&source_sizes, trimmed_mean_bytes);
 
-        source_sizes.sort_by(|a, b| b.1.cmp(&a.1));
+        source_sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
         let balanced_files =
             self.perform_balancing(&source_files, &source_sizes, trimmed_mean_bytes);
@@ -117,11 +117,11 @@ impl CorpusBalancer {
         trimmed_mean_bytes: u64,
     ) -> Vec<PathBuf> {
         use rand::{
-            rng,
+            rngs::StdRng,
             seq::SliceRandom,
+            SeedableRng,
         };
 
-        let mut rng = rng();
         let mut balanced_files = Vec::new();
 
         for (source_name, total_size, file_count) in source_sizes {
@@ -134,7 +134,10 @@ impl CorpusBalancer {
                     balanced_files.push(path.clone());
                 }
             } else {
-                // Randomly sample files until we reach approximately the trimmed mean
+                // Randomly sample files until we reach approximately the trimmed mean. Seeded
+                // by the source's name, so a source's sample is the same every run and doesn't
+                // change when another source gains or loses files.
+                let mut rng = StdRng::seed_from_u64(fnv1a(source_name));
                 let mut shuffled = files.clone();
                 shuffled.shuffle(&mut rng);
 
@@ -171,5 +174,43 @@ impl CorpusBalancer {
             original_count
         );
         println!("========================\n");
+    }
+}
+
+fn fnv1a(text: &str) -> u64 {
+    text.bytes()
+        .fold(0xcbf2_9ce4_8422_2325, |hash, b| (hash ^ b as u64).wrapping_mul(0x100_0000_01b3))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(name: &str, files: usize) -> (String, Vec<(PathBuf, u64)>) {
+        let paths =
+            (0..files).map(|i| (PathBuf::from(format!("{name}/{i:03}.srt")), 100)).collect();
+        (name.to_string(), paths)
+    }
+
+    fn sample(sources: &[(String, Vec<(PathBuf, u64)>)], name: &str) -> Vec<PathBuf> {
+        let map: HashMap<_, _> = sources.iter().cloned().collect();
+        let balancer = CorpusBalancer::new(Vec::new());
+        let mut sizes = balancer.calculate_source_sizes(&map);
+        sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        balancer
+            .perform_balancing(&map, &sizes, 1_000)
+            .into_iter()
+            .filter(|p| p.starts_with(name))
+            .collect()
+    }
+
+    #[test]
+    fn a_sample_depends_only_on_its_own_source() {
+        let before = [source("a", 40), source("b", 30)];
+        let after = [source("a", 41), source("b", 30)];
+        let b = sample(&before, "b");
+        assert_eq!(b.len(), 10, "stops once the target size is reached");
+        assert_eq!(b, sample(&before, "b"), "same sample every run");
+        assert_eq!(b, sample(&after, "b"), "unchanged when another source grows");
     }
 }

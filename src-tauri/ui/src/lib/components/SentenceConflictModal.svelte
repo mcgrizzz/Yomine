@@ -321,7 +321,7 @@
 	}
 </script>
 
-<!-- Not dismissible: a stray backdrop click must not discard the batch. -->
+<!-- Not dismissible: a stray click or Escape must not discard the picks made here. -->
 <Modal title="Sentence conflicts" width="min(460px, 92%)" dismissible={false} onclose={oncancel}>
 	{#if intro && group}
 		<div class="summary">

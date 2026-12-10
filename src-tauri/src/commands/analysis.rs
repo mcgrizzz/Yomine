@@ -70,7 +70,11 @@ fn build_preview(result: &FrequencyAnalysisResult) -> AnalysisPreview {
             count,
         })
         .collect();
-    entries.sort_by(|a, b| b.frequency.cmp(&a.frequency));
+    entries.sort_by(|a, b| {
+        b.frequency
+            .cmp(&a.frequency)
+            .then_with(|| (&a.term, &a.reading).cmp(&(&b.term, &b.reading)))
+    });
     let total = entries.len();
     // Bottom slice: the last ≤PREVIEW_LIMIT entries of the same freq-desc list
     // (lowest-frequency terms, still desc order).]` for the Bottom 250 radio.
@@ -102,6 +106,9 @@ pub async fn start_analysis(
     };
 
     let mut file_paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    // Counting keeps the first part of speech seen for each surface form, so file order
+    // changes the results.
+    file_paths.sort();
     // Balance first, then pre-sum `total_bytes` so progress/ETA reflect the
     // balanced set.
     if balance_corpus {

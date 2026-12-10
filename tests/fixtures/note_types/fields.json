@@ -43,5 +43,10 @@
     "name": "JP Mining Note",
     "source": "https://github.com/arbyste/jp-mining-note/releases/download/0.11.0.6/0.11.0.6-jpmn_example_cards.apkg",
     "fields": ["Key", "Word", "WordReading", "PAOverride", "PAOverrideText", "AJTWordPitch", "PrimaryDefinition", "PrimaryDefinitionPicture", "Sentence", "SentenceReading", "AltDisplay", "AltDisplayPASentenceCard", "AdditionalNotes", "IsSentenceCard", "IsClickCard", "IsHoverCard", "IsTargetedSentenceCard", "PAShowInfo", "PATestOnlyWord", "PADoNotTest", "PASeparateWordCard", "PASeparateSentenceCard", "SeparateClozeDeletionCard", "Hint", "HintNotHidden", "Picture", "WordAudio", "SentenceAudio", "PAGraphs", "PAPositions", "PASilence", "WordReadingHiragana", "FrequenciesStylized", "FrequencySort", "SecondaryDefinition", "ExtraDefinitions", "UtilityDictionaries", "Comment"]
+  },
+  {
+    "name": "Core 2k/6k",
+    "source": "Japanese_Core_2000_2k_-_Sorted_w_Audio.apkg (note type named Core 2000)",
+    "fields": ["Optimized-Voc-Index", "Vocabulary-Kanji", "Vocabulary-Furigana", "Vocabulary-Kana", "Vocabulary-English", "Vocabulary-Audio", "Vocabulary-Pos", "Caution", "Expression", "Reading", "Sentence-Kana", "Sentence-English", "Sentence-Clozed", "Sentence-Audio", "Notes", "Core-Index", "Optimized-Sent-Index", "Frequency"]
   }
 ]

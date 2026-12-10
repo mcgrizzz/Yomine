@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte';
 	import { emit } from '@tauri-apps/api/event';
 	import Modal from './Modal.svelte';
+	import { dirtyGuard } from '$lib/dirtyGuard.svelte';
 	import { exportThemeFile, importThemeFile, type UserTheme } from '$lib/ipc';
 	import { saveUserThemes, setThemeSlots, settings, userThemes } from '$lib/stores';
 	import {
@@ -37,6 +38,9 @@
 	let fileError = $state<string | null>(null);
 
 	const library = $derived($userThemes ?? []);
+	const edits = () => JSON.stringify([name, dark, colors]);
+	let opened = $state('');
+	const guard = dirtyGuard(() => edits() !== opened, close);
 
 	$effect(() => {
 		if (open) untrack(hydrate);
@@ -57,6 +61,8 @@
 			seedId = resolveTheme($settings, library).id;
 			seed(seedId);
 		}
+		opened = edits();
+		guard.disarm();
 	}
 
 	function seed(id: string) {
@@ -176,7 +182,8 @@
 	{open}
 	title={originalName ? 'Edit Theme' : 'New Theme'}
 	width="min(460px, 92%)"
-	onclose={close}
+	onclose={guard.request}
+	oninteract={guard.disarm}
 >
 	<div class="row">
 		<label for="theme-name">Name:</label>
@@ -229,7 +236,16 @@
 	{#snippet footer()}
 		<footer>
 			<button class="primary" disabled={invalid} onclick={save}>Save Theme</button>
-			<button onclick={close}>Cancel</button>
+			<!-- Without stopPropagation the dialog's oninteract disarms the guard this just armed. -->
+			<button
+				onclick={(e) => {
+					e.stopPropagation();
+					guard.request();
+				}}>Cancel</button
+			>
+			{#if guard.armed}
+				<span class="armed" role="status">⚠ Unsaved changes — dismiss again to discard</span>
+			{/if}
 			{#if originalName}
 				<button class="right danger" onclick={remove}>
 					{deleteArmed ? 'Really delete?' : 'Delete'}
@@ -306,6 +322,10 @@
 	}
 	footer .right {
 		margin-left: auto;
+	}
+	.armed {
+		font-size: 0.8rem;
+		color: var(--warning);
 	}
 	button:disabled {
 		opacity: 0.5;

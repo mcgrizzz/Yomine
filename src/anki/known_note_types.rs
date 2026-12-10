@@ -11,14 +11,16 @@ pub struct KnownNoteType {
     pub reading: &'static str,
     pub sentence: &'static str,
     pub sentence_audio: &'static str,
-    pub picture: &'static str,
+    pub picture: Option<&'static str>,
     /// Where the note type keeps what a card was mined from.
     pub source: Option<&'static str>,
 }
 
 impl KnownNoteType {
-    pub fn roles(&self) -> [&'static str; 5] {
-        [self.term, self.reading, self.sentence, self.sentence_audio, self.picture]
+    pub fn roles(&self) -> impl Iterator<Item = &'static str> {
+        [self.term, self.reading, self.sentence, self.sentence_audio]
+            .into_iter()
+            .chain(self.picture)
     }
 }
 
@@ -35,7 +37,7 @@ const fn lapis_family(
         reading: "ExpressionReading",
         sentence: "Sentence",
         sentence_audio: "SentenceAudio",
-        picture: "Picture",
+        picture: Some("Picture"),
         source: Some("MiscInfo"),
     }
 }
@@ -54,7 +56,7 @@ const KNOWN: &[KnownNoteType] = &[
         reading: "Word Reading",
         sentence: "Sentence",
         sentence_audio: "Sentence Audio",
-        picture: "Picture",
+        picture: Some("Picture"),
         source: None,
     },
     KnownNoteType {
@@ -65,7 +67,7 @@ const KNOWN: &[KnownNoteType] = &[
         reading: "reading",
         sentence: "sentence",
         sentence_audio: "sentenceAudio",
-        picture: "picture",
+        picture: Some("picture"),
         source: Some("miscInfo"),
     },
     KnownNoteType {
@@ -76,7 +78,7 @@ const KNOWN: &[KnownNoteType] = &[
         reading: "Reading",
         sentence: "Sentence",
         sentence_audio: "SentenceAudio",
-        picture: "Picture",
+        picture: Some("Picture"),
         source: None,
     },
     KnownNoteType {
@@ -87,7 +89,18 @@ const KNOWN: &[KnownNoteType] = &[
         reading: "WordReading",
         sentence: "Sentence",
         sentence_audio: "SentenceAudio",
-        picture: "Picture",
+        picture: Some("Picture"),
+        source: None,
+    },
+    KnownNoteType {
+        name: "Core 2k/6k",
+        name_contains: "core",
+        signature: &["Vocabulary-Furigana", "Vocabulary-English"],
+        term: "Vocabulary-Kanji",
+        reading: "Vocabulary-Kana",
+        sentence: "Expression",
+        sentence_audio: "Sentence-Audio",
+        picture: None,
         source: None,
     },
 ];
@@ -101,7 +114,9 @@ pub fn detect(model_name: &str, fields: &[String]) -> Option<&'static KnownNoteT
         .iter()
         .filter(|k| name.contains(k.name_contains))
         .max_by_key(|k| k.name_contains.len())
-        .or_else(|| KNOWN.iter().find(|k| k.roles().iter().chain(k.signature).all(has)))
+        .or_else(|| {
+            KNOWN.iter().find(|k| k.roles().chain(k.signature.iter().copied()).all(|f| has(&f)))
+        })
 }
 
 #[cfg(test)]
@@ -148,7 +163,8 @@ mod tests {
     #[test]
     fn general_guesses_agree_with_the_known_maps() {
         let no_templates = HashMap::new();
-        for f in fixtures() {
+        // Core keeps its sentence in Expression, which only its known map finds.
+        for f in fixtures().into_iter().filter(|f| f.name != "Core 2k/6k") {
             let known = detect(&f.name, &f.fields).unwrap();
             let guesses = (
                 guess_sentence_field(&HashMap::new(), &f.fields),
@@ -159,7 +175,7 @@ mod tests {
             let expected = (
                 Some(known.sentence.to_string()),
                 Some(known.sentence_audio.to_string()),
-                Some(known.picture.to_string()),
+                known.picture.map(str::to_string),
                 known.source.map(str::to_string),
             );
             assert_eq!(guesses, expected, "{}", f.source);
