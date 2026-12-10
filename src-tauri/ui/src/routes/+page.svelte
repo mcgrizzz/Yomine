@@ -273,7 +273,7 @@
 					<div class="landing empty">
 						{#if $fileResult.terms.length === 0}
 							<h1 class="landing-title">Nothing left to mine</h1>
-							<p class="landing-jp">[JP line]</p>
+							<p class="landing-jp">もう掘るものがありません</p>
 							<p class="landing-hint">
 								Every term in this file is already in Anki or on your ignore list.
 							</p>

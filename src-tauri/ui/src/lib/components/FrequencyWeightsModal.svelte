@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Weight edits are staged (Cancel reverts but stays open — egui behavior);
-	// install/update/import/remove are immediate and re-hydrate the list,
-	// resetting staged edits with it.
+	// install/update/import/remove are immediate and re-hydrate the list, keeping staged
+	// edits for the dictionaries still installed.
 	import { untrack } from 'svelte';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
@@ -62,7 +62,7 @@
 		try {
 			const copied = await ipc.loadFrequencyDictionaries((m) => (busyMsg = m.message));
 			if (copied > 0) {
-				await hydrate();
+				await hydrate(true);
 				await checkUpdates(); // imported zips can change recommended install states
 			}
 		} catch (err) {
@@ -85,7 +85,7 @@
 		opError = null;
 		try {
 			await ipc.installRecommendedDictionary(title, (m) => (busyMsg = m.message));
-			await hydrate(); // the list changed; staged edits reset with it
+			await hydrate(true);
 			await checkUpdates();
 		} catch (err) {
 			opError = String(err);
@@ -108,7 +108,7 @@
 				delete frequency_weights[name];
 				settings.set({ ...s, frequency_weights });
 			}
-			await hydrate();
+			await hydrate(true);
 			await checkUpdates();
 		} catch (err) {
 			opError = String(err);
@@ -118,7 +118,8 @@
 		}
 	}
 
-	async function hydrate() {
+	async function hydrate(keepEdits = false) {
+		const staged = new Map(keepEdits ? form.value.map((row) => [row.name, row]) : []);
 		loaded = false;
 		form.reset([]);
 		const dicts = await ipc.listDictionaries();
@@ -144,6 +145,7 @@
 				.sort((a, b) => a.name.localeCompare(b.name));
 		}
 		form.reset(list);
+		if (keepEdits) form.value = list.map((row) => staged.get(row.name) ?? row);
 		loaded = true;
 	}
 

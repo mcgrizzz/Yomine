@@ -7,11 +7,15 @@
 
 	let selected = $state(new Set<number>());
 	let expandedChapters = $state(new Set<number>());
+	// The book the selection was made in: dismissing and reopening it keeps the selection.
+	let selectedIn: string | null = null;
 
-	// Open-time hydrate per the established modal pattern.
 	$effect(() => {
 		if ($epubChapterModalOpen)
 			untrack(() => {
+				const path = $epubPicker?.path ?? null;
+				if (path === selectedIn) return;
+				selectedIn = path;
 				selected = new Set();
 				expandedChapters = new Set();
 			});
@@ -114,11 +118,12 @@
 		return listed;
 	}
 
-	function mine() {
+	function openChapters() {
 		const picker = $epubPicker;
 		if (!picker || selected.size === 0) return;
 		const indices = [...selected].sort((a, b) => a - b);
 		const label = selectionLabel();
+		selectedIn = null;
 		close();
 		void loadAndStore(picker.path, indices, label || null);
 	}
@@ -168,9 +173,9 @@
 						<button class="title" onclick={() => toggleChapter(chapter)}>{chapter.title}</button>
 					{/if}
 					{#if seenCount === chapter.parts.length}
-						<span class="seen" title="Mined before">✓</span>
+						<span class="seen" title="Opened before">✓</span>
 					{:else if seenCount > 0}
-						<span class="seen partial" title="Partially mined ({seenCount}/{chapter.parts.length})"
+						<span class="seen partial" title="Partially opened ({seenCount}/{chapter.parts.length})"
 							>✓</span
 						>
 					{/if}
@@ -187,7 +192,7 @@
 										onchange={() => togglePart(part.id)}
 									/>
 									<span class="part-title">Part {partIndex + 1}</span>
-									{#if part.seen}<span class="seen" title="Mined before">✓</span>{/if}
+									{#if part.seen}<span class="seen" title="Opened before">✓</span>{/if}
 									<span class="chars">{part.char_count.toLocaleString()} chars</span>
 								</label>
 							</li>
@@ -200,7 +205,7 @@
 
 	{#snippet footer()}
 		<footer>
-			<button class="primary" disabled={selected.size === 0} onclick={mine}>Mine</button>
+			<button class="primary" disabled={selected.size === 0} onclick={openChapters}>Open</button>
 			<button onclick={close}>Cancel</button>
 		</footer>
 	{/snippet}

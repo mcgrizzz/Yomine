@@ -138,7 +138,7 @@ pub fn analyze_files(
                 // Track skipped files and continue processing
                 skipped_files.push((file_name.clone(), e.to_string()));
                 if let Some(ref callback) = progress_callback {
-                    callback(idx + 1, format!("⚠ Skipped {}: {}", file_name, e), file_size);
+                    callback(idx + 1, format!("⚠ Skipped {}: {}", file_name, e), 0);
                 }
                 continue;
             }
@@ -329,7 +329,7 @@ pub fn export_yomitan_zip(
         .map(|((lemma, reading), count)| ((lemma.clone(), reading.clone()), *count))
         .collect();
 
-    filtered_frequencies.sort_by(|a, b| b.1.cmp(&a.1));
+    filtered_frequencies.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
     let counts: Vec<u32> = filtered_frequencies.iter().map(|(_, count)| *count).collect();
     let ranks = calculate_ranks(&counts);
@@ -390,7 +390,7 @@ pub fn export_csv(
     let mut entries: Vec<_> =
         result.frequencies.iter().filter(|(_, count)| !exclude_hapax || **count > 1).collect();
 
-    entries.sort_by(|a, b| b.1.cmp(a.1));
+    entries.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
 
     let counts: Vec<u32> = entries.iter().map(|(_, count)| **count).collect();
     let ranks = calculate_ranks(&counts);

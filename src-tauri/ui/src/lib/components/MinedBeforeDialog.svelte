@@ -20,9 +20,11 @@
 	);
 </script>
 
+<!-- Not dismissible: auto mode waits on this answer, so closing it would stall the queue. -->
 <Modal
 	title="Already mined this file"
 	width="min(30rem, calc(100vw - 2rem))"
+	dismissible={false}
 	onclose={() => autoMinedBefore.set(null)}
 >
 	<div class="body">

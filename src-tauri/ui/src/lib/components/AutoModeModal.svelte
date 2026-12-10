@@ -66,6 +66,7 @@
 		}
 	});
 	const draft = $derived(form.value);
+	const loanwordsSkipped = $derived(LOANWORD_REASONS.filter((r) => draft.skip[r.key]).length);
 	let adding = $state('');
 
 	const pointsValid = (n: number) => Number.isInteger(n) && n >= -50 && n <= 50;
@@ -286,7 +287,7 @@
 		<section>
 			<div class="section-head">
 				<h3>Skip</h3>
-				<span class="hint">The table still lists skipped terms.</span>
+				<span class="hint">Auto mode never picks a checked kind. The table still lists them.</span>
 			</div>
 			<div class="skips">
 				{#each SKIP_REASONS as reason (reason.key)}
@@ -296,16 +297,26 @@
 						<span class="hint">{reason.example}</span>
 					</label>
 				{/each}
-			</div>
-			<div class="group-head">Katakana loanwords</div>
-			<div class="skips">
-				{#each LOANWORD_REASONS as reason (reason.key)}
-					<label class="skip">
-						<input type="checkbox" bind:checked={draft.skip[reason.key]} />
-						{reason.label}
-						<span class="hint">{reason.example}</span>
-					</label>
-				{/each}
+				<label class="skip">
+					<input
+						type="checkbox"
+						checked={loanwordsSkipped === LOANWORD_REASONS.length}
+						indeterminate={loanwordsSkipped > 0 && loanwordsSkipped < LOANWORD_REASONS.length}
+						onchange={(e) => {
+							for (const r of LOANWORD_REASONS) draft.skip[r.key] = e.currentTarget.checked;
+						}}
+					/>
+					Katakana loanwords
+				</label>
+				<div class="skips nested">
+					{#each LOANWORD_REASONS as reason (reason.key)}
+						<label class="skip">
+							<input type="checkbox" bind:checked={draft.skip[reason.key]} />
+							{reason.label}
+							<span class="hint">{reason.example}</span>
+						</label>
+					{/each}
+				</div>
 			</div>
 		</section>
 		{#if !valid}
@@ -406,6 +417,9 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.3rem;
+	}
+	.nested {
+		padding-left: 1.5rem;
 	}
 	.skip {
 		display: flex;

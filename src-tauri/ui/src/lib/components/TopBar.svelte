@@ -11,7 +11,6 @@
 		playerStatus,
 		languageToolsStatus,
 		updateInfo,
-		installUpdate,
 		fileResult,
 		toggleDarkMode,
 		toggleSerifFont,
@@ -322,7 +321,7 @@
 	<button onclick={() => run(openAutoModal)}
 		><span class="mark" aria-hidden="true">✦</span>Auto Mode…</button
 	>
-	<button onclick={() => run(openBatchHistory)} disabled={!$lastBatch}>Batches…</button>
+	<button onclick={() => run(openBatchHistory)} disabled={!$lastBatch}>Batch History…</button>
 	<div class="menu-sep"></div>
 	<button onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}>Frequency Analyzer…</button>
 {/snippet}
@@ -441,9 +440,9 @@
 		<button
 			class="update-pill"
 			title={u.installable
-				? `Yomine ${u.latest} is available (you have v${u.current}) — click to download and install`
+				? `Yomine ${u.latest} is available (you have v${u.current}) — click to install it from About`
 				: `Yomine ${u.latest} is available (you have v${u.current}) — open the release page`}
-			onclick={() => (u.installable ? installUpdate() : openExternal(u.url))}
+			onclick={() => (u.installable ? openAboutModal() : openExternal(u.url))}
 		>
 			⬆ {u.latest} available
 		</button>

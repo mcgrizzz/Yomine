@@ -89,7 +89,7 @@
 			</ul>
 			<p>
 				After you start a new one, the last batch can't be retried or undone. It stays listed under
-				Mining › Batches.
+				Mining › Batch History.
 			</p>
 		</div>
 		{#snippet footer()}
