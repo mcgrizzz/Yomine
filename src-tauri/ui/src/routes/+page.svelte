@@ -107,6 +107,9 @@
 	}
 </script>
 
+<!-- Before BatchRecovery: backdrops share --z-modal, so the batch prompts and history the pool
+     opens paint above it. -->
+<PoolModal />
 <BatchRecovery />
 
 <!-- Focus refresh catches cards mined outside Yomine (issue #3). -->
@@ -349,7 +352,6 @@
 	<ProfilesModal />
 	<IgnoreListModal />
 	<AsbplayerModal />
-	<PoolModal />
 	<AutoModeModal />
 	<AboutModal />
 	<SettingsWindow>

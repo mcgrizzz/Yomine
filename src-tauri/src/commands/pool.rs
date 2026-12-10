@@ -90,12 +90,13 @@ pub enum ScanEvent {
 }
 
 /// The folders under each of `roots` that hold videos, each sent once read, then each video
-/// without a subtitle file beside it probed for an embedded track. A probe reads only the
-/// video's header; a later scan stops the probes.
+/// without a subtitle file beside it probed for an embedded track, except in `excluded`
+/// folders. A probe reads only the video's header; a later scan stops the probes.
 #[tauri::command]
 pub async fn scan_pool_folders(
     state: State<'_, Mutex<AppState>>,
     roots: Vec<String>,
+    excluded: Vec<String>,
     folders: Channel<ScanEvent>,
 ) -> Result<(), String> {
     let scan = SCAN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -104,8 +105,11 @@ pub async fn scan_pool_folders(
         let mut unprobed = Vec::new();
         for root in roots {
             subtitles::video_folders(&PathBuf::from(root), &mut |folder, videos| {
-                unprobed
-                    .extend(videos.iter().filter(|(_, beside)| !beside).map(|(v, _)| v.clone()));
+                if !excluded.iter().any(|e| folder.starts_with(e)) {
+                    unprobed.extend(
+                        videos.iter().filter(|(_, beside)| !beside).map(|(v, _)| v.clone()),
+                    );
+                }
                 let _ = folders.send(ScanEvent::Folder(PoolFolderDto {
                     path: folder.display().to_string(),
                     videos: videos
@@ -244,7 +248,7 @@ async fn read(
             .map_err(|e| e.to_string())?;
     let batch_source = BatchSource::new(&source_file, &sentences);
     let lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
-    let mined_before = mined::mined_before(&batch_source.fingerprint, &lines);
+    let mined_before = mined::count_mined_before(&batch_source.fingerprint, &lines);
     let known = filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
     let spans = term_spans_by_sentence(&base_terms, &known);
     Ok(PoolFileDto {

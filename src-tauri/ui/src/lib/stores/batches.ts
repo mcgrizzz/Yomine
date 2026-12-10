@@ -141,6 +141,16 @@ export function resumeBatch(choice: PauseChoice): void {
 export const selectBatchTarget = (answer: TargetAnswer): void => targetPrompt.answer(answer);
 export const confirmReplaceBatch = (replace: boolean): void => replacePrompt.answer(replace);
 
+/** Asks before a quiet run (a pool) starts over an unfinished last batch, as `mineQueue` asks
+ * otherwise. False keeps the last batch and shows it. */
+export async function mayReplaceLastBatch(): Promise<boolean> {
+	const previous = get(lastBatch);
+	if (!previous || !needsReview(previous)) return true;
+	if (await replacePrompt.ask(previous)) return true;
+	batchSummaryOpen.set(true);
+	return false;
+}
+
 export function cancelQueue(): void {
 	cancelled = true;
 	pausePrompt.cancel();

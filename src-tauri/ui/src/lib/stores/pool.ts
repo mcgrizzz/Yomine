@@ -95,6 +95,11 @@ export const poolVideos = derived([poolFolders, settings], ([$folders, $settings
 		.flatMap((f) => f.videos.map((video) => ({ folder: f.path, video })));
 });
 
+/** Whether a scanned video can give subtitles: a file beside it, or a track inside it that
+ * the probe found or hasn't ruled out. */
+export const readable = (v: ipc.PoolVideo): boolean =>
+	v.subtitles_beside || v.subtitles_inside !== false;
+
 /** Scans `roots`, by default all of the pool's afresh. */
 export async function scanPool(roots?: string[]): Promise<void> {
 	if (!roots) {
@@ -104,7 +109,7 @@ export async function scanPool(roots?: string[]): Promise<void> {
 	poolScanning.set(true);
 	poolProbing.set(true);
 	try {
-		await ipc.scanPoolFolders(roots, (event) => {
+		await ipc.scanPoolFolders(roots, get(settings)?.pool.excluded ?? [], (event) => {
 			if (event.kind === 'folder') {
 				poolFolders.update((f) => (f.some((o) => o.path === event.path) ? f : [...f, event]));
 			} else if (event.kind === 'listed') {
@@ -140,11 +145,18 @@ export function skippedFor(file: ipc.PoolFile, pool: ipc.PoolMine): number | nul
 
 /** Reads each video, then picks across those not left out, unless `cancelled` by then. */
 export async function readPool(cancelled: () => boolean): Promise<void> {
-	const videos = get(poolVideos);
-	poolEntries.set(videos.map((v) => ({ ...v, status: 'waiting' })));
+	const pooled = get(poolVideos);
+	poolEntries.set(
+		pooled.map((v) =>
+			readable(v.video)
+				? { ...v, status: 'waiting' }
+				: { ...v, status: 'failed', message: 'No Japanese subtitles', noSubtitles: true }
+		)
+	);
+	const videos = pooled.filter((v) => readable(v.video));
 	poolPicks.set(null);
 	poolReading.set(true);
-	const index = new Map(videos.map((v, i) => [v.video.path, i]));
+	const index = new Map(pooled.map((v, i) => [v.video.path, i]));
 	const update = (path: string, entry: (video: PoolVideo) => PoolEntry) =>
 		poolEntries.update((all) => {
 			const i = index.get(path);

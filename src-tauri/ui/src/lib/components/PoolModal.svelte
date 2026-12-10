@@ -9,6 +9,7 @@
 		autoModalOpen,
 		knowledge,
 		lastError,
+		mayReplaceLastBatch,
 		minePool,
 		openBatchHistory,
 		poolCheckProgress,
@@ -25,6 +26,7 @@
 		poolScanning,
 		poolStopping,
 		poolVideos,
+		readable,
 		readPool,
 		scanPool,
 		setPoolMine,
@@ -42,10 +44,13 @@
 	let mineAfterReading = $state(false);
 	/** Picks left out of the run, as `file:key`. */
 	let unticked = $state(new Set<string>());
+	/** Set by the first click of Read while picks exist, which a read replaces. */
+	let rereadArmed = $state(false);
 
 	const pool = $derived($settings?.pool);
 	const prefs = $derived($settings?.auto_mine);
 	const perVideo = $derived(prefs && (prefs.stop === 'count' ? prefs.limit : prefs.max_cards));
+	const readableCount = $derived($poolVideos.filter((v) => readable(v.video)).length);
 	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 
 	function save(patch: Partial<ipc.PoolMine>) {
@@ -193,12 +198,17 @@
 	const episodeLabel = (video: ipc.PoolVideo) =>
 		video.episode ?? video.path.split(/[\\/]/).pop() ?? video.path;
 
-	/** Bumped when a read is left, so it neither picks nor mines. */
+	/** Bumped by each read, so an earlier one neither picks nor mines. */
 	let readRun = 0;
 	/** The read that mines once its picks are checked, if any: stopping it early doesn't. */
 	let minesAfter = 0;
 
 	async function read() {
+		if ($poolPicks && !rereadArmed) {
+			rereadArmed = true;
+			return;
+		}
+		rereadArmed = false;
 		const run = ++readRun;
 		minesAfter = mineAfterReading ? run : 0;
 		view = 'picks';
@@ -209,11 +219,6 @@
 
 	function stopAndPick() {
 		minesAfter = 0;
-		stopReading();
-	}
-
-	function leave() {
-		readRun++;
 		stopReading();
 	}
 
@@ -258,14 +263,14 @@
 	function score(file: ipc.PoolFile, p: PoolPick): number | null {
 		const term = file.terms.find((t) => termKey(t) === p.item.key);
 		if (!term || !prefs) return null;
-		return Math.round(
+		return Math.floor(
 			pickPoints(harmonic(term), term.part_of_speech, term.jlpt_level, horizon, prefs)
 		);
 	}
 
 	async function mine() {
 		const picks = $poolPicks;
-		if (!picks) return;
+		if (!picks || !(await mayReplaceLastBatch())) return;
 		view = 'results';
 		await minePool(picks.files, chosen);
 	}
@@ -274,23 +279,30 @@
 		const all = $poolEntries;
 		const read = all.filter((e) => e.status === 'read');
 		const left = pool ? read.filter((e) => skippedFor(e.file, pool) !== null).length : 0;
+		// Videos known to have no subtitles are never read; they're failed from the start.
+		const noSubtitles = all.filter((e) => e.status === 'failed' && e.noSubtitles).length;
 		return {
 			beside: all.filter((e) => e.video.subtitles_beside).length,
-			total: all.length,
-			done: all.filter((e) => e.status === 'read' || e.status === 'failed').length,
+			toRead: all.length - noSubtitles,
+			done: all.filter((e) => e.status === 'read' || e.status === 'failed').length - noSubtitles,
 			used: read.length - left,
 			left,
-			failed: all.filter((e) => e.status === 'failed').length
+			noSubtitles,
+			failed: all.filter((e) => e.status === 'failed').length - noSubtitles
 		};
 	});
 
 	const created = (batch: ipc.BatchRecord | null) =>
 		batch?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
 
+	// Reading can't be dismissed, and closing keeps the picks for when the dialog reopens.
 	function close() {
-		leave();
 		poolModalOpen.set(false);
+	}
+
+	function done() {
 		view = 'folders';
+		close();
 	}
 </script>
 
@@ -300,9 +312,9 @@
 	title="Pool Mining"
 	width="min(760px, 94%)"
 	dismissible={!$poolReading && !$poolRunning}
-	onback={view === 'picks'
+	onback={view === 'picks' && !$poolReading
 		? () => {
-				leave();
+				rereadArmed = false;
 				view = 'folders';
 			}
 		: undefined}
@@ -311,9 +323,9 @@
 	<div class="body">
 		{#if view === 'folders'}
 			<p class="intro">
-				Picks cards across many videos at once, each word on its best sentence in any of them. A
-				word that comes up in more episodes ranks higher, and the cards spread loosely over the
-				shows. Cards come from the videos in Local mode.
+				Picks cards across many videos at once, each word on its best sentence in any of them. Among
+				words that score the same, one that comes up more often ranks higher, and the cards spread
+				loosely over the shows. Cards come from the videos in Local mode.
 			</p>
 			<section>
 				<div class="section-head">
@@ -379,7 +391,7 @@
 						{[
 							`${$poolVideos.length} videos in the pool`,
 							inside && `${inside} with subtitles only inside, slow to read the first time`,
-							none && `${none} without Japanese subtitles, which can't be mined`
+							none && `${none} without Japanese subtitles, which won't be read`
 						]
 							.filter(Boolean)
 							.join(' · ')}
@@ -391,7 +403,9 @@
 				<section>
 					<h3>Cards</h3>
 					<div class="row">
-						{perVideo === null ? 'No cap per video' : `Up to ${perVideo} cards per video`}, set in
+						{perVideo === null
+							? 'No card budget per video'
+							: `${perVideo} cards for each video read, shared across the pool`}, set in
 						<button class="link" onclick={() => autoModalOpen.set(true)}>Auto Mode</button>, and at
 						most
 						<input
@@ -432,6 +446,11 @@
 							Keep them all
 						</label>
 					</div>
+					{#if prefs?.stop === 'min_score'}
+						<p class="row">
+							Only terms scoring at least {prefs.min_score} points, also set in Auto Mode.
+						</p>
+					{/if}
 					<label class="check flush">
 						<input type="checkbox" bind:checked={mineAfterReading} />
 						Mine right after reading, without reviewing the picks
@@ -446,12 +465,14 @@
 						{#if $poolStopping}
 							Stopping once the video being read is done…
 						{:else if $poolReading}
-							Reading {counts.done + 1} of {counts.total}{counts.done >= counts.beside
+							Reading {counts.done + 1} of {counts.toRead}{counts.done >= counts.beside
 								? ': extracting subtitles from inside each video, which reads the whole file'
 								: ''}…
 						{:else}
 							{counts.used} used{counts.left
 								? `, ${counts.left} left out for their cards`
+								: ''}{counts.noSubtitles
+								? `, ${counts.noSubtitles} without Japanese subtitles`
 								: ''}{counts.failed ? `, ${counts.failed} couldn't be read` : ''}
 						{/if}
 					</span>
@@ -551,13 +572,19 @@
 	{#snippet footer()}
 		<footer>
 			{#if view === 'folders'}
+				{#if rereadArmed}
+					<span class="hint">Reading again replaces the {$poolPicks?.picks.length} picks.</span>
+				{/if}
 				<span class="spacer"></span>
+				{#if $poolPicks}
+					<button onclick={() => ((rereadArmed = false), (view = 'picks'))}>Back to picks</button>
+				{/if}
 				<button
 					class="primary"
-					disabled={$poolVideos.length === 0 || $poolScanning}
+					disabled={readableCount === 0 || $poolScanning}
 					onclick={() => void read()}
-					>{mineAfterReading ? 'Read and mine' : 'Read and pick'}
-					{$poolVideos.length} videos</button
+					>{rereadArmed ? 'Read again' : mineAfterReading ? 'Read and mine' : 'Read and pick'}
+					{readableCount} videos</button
 				>
 			{:else if view === 'picks'}
 				{#if $poolReading}
@@ -572,9 +599,9 @@
 					onclick={() => void mine()}>Mine {chosen.length} cards</button
 				>
 			{:else}
-				<button disabled={$poolRunning} onclick={openBatchHistory}>Batches…</button>
+				<button disabled={$poolRunning} onclick={openBatchHistory}>Batch History…</button>
 				<span class="spacer"></span>
-				<button class="primary" disabled={$poolRunning} onclick={close}>Done</button>
+				<button class="primary" disabled={$poolRunning} onclick={done}>Done</button>
 			{/if}
 		</footer>
 	{/snippet}

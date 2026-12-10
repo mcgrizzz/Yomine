@@ -24,6 +24,14 @@ pub fn id(conn: &Connection, fingerprint: &str) -> rusqlite::Result<i64> {
     })
 }
 
+/// The source's row id, if Yomine has seen the fingerprint.
+pub fn find(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Option<i64>> {
+    conn.query_row("SELECT id FROM sources WHERE fingerprint = ?1", params![fingerprint], |r| {
+        r.get(0)
+    })
+    .optional()
+}
+
 pub struct SourceInfo<'a> {
     pub fingerprint: &'a str,
     pub kind: &'a str,

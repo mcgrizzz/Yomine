@@ -189,6 +189,28 @@ pub fn mined_before(fingerprint: &str, lines: &[&str]) -> Option<MinedBefore> {
     })
 }
 
+/// What `mined_before` would count, without recording anything: for a source that is read
+/// but not opened.
+pub fn count_mined_before(fingerprint: &str, lines: &[&str]) -> Option<MinedBefore> {
+    let found = db::with(|conn| {
+        let collection = db::anki::active_collection(conn)?;
+        let unrecorded = Unrecorded::load_in(conn, &collection)?;
+        let outside = unrecorded.mined_from(lines);
+        let recorded = match db::sources::find(conn, fingerprint)? {
+            Some(source) => db::notes::live_from_source(conn, &collection, source)?,
+            None => None,
+        };
+        let notes = recorded.map_or(0, |(n, _)| n) + outside.len();
+        let last_note =
+            outside.iter().map(|&(_, id)| id).chain(recorded.map(|(_, last)| last)).max();
+        Ok(last_note.map(|last_note| MinedBefore { notes, last_note }))
+    });
+    found.unwrap_or_else(|e| {
+        eprintln!("Failed to check for notes mined before: {e}");
+        None
+    })
+}
+
 /// Terms Yomine mined from a source into the latest synced collection, minus notes seen
 /// deleted.
 pub fn mined_terms(fingerprint: &str) -> Vec<String> {
