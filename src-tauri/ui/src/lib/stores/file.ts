@@ -3,7 +3,7 @@ import * as ipc from '$lib/ipc';
 import type { Openable } from '$lib/shows';
 import { lastError, overlay, showNotice } from './ui';
 import { ensureToolsReady, languageToolsStatus } from './status';
-import { poolRunning, refreshMinedState } from './mining';
+import { refreshMinedState } from './mining';
 import { epubChapterModalOpen } from './modals';
 
 /** The currently loaded file + its terms, or `null` before any file is opened. */
@@ -38,8 +38,8 @@ export async function switchMode(mode: ipc.MiningMode, restore = true): Promise<
 	}
 }
 
-/** A video is about to be opened for local mining. */
-async function useLocalMode(): Promise<boolean> {
+/** A video is about to be opened or mined from for local mining. */
+export async function useLocalMode(): Promise<boolean> {
 	const { miningMode } = await import('./settings');
 	if (get(miningMode) === 'local') return true;
 	if (!(await switchMode('local', false))) return false;
@@ -176,12 +176,6 @@ export async function loadAndStore(
 	await load(path, epubChapters, epubLabel);
 }
 
-/** Opens a video for the pool's run; whether it was loaded. */
-export function openPoolVideo(path: string): Promise<boolean> {
-	closeQueue();
-	return load(path);
-}
-
 export function minedBeforeSummary({ notes, last_note }: ipc.MinedBefore): string {
 	const date = new Date(last_note).toLocaleDateString(undefined, { dateStyle: 'medium' });
 	return `${notes} cards already in Anki, the latest from ${date}`;
@@ -209,7 +203,7 @@ async function load(
 		void import('./auto').then((auto) => {
 			const minedBefore = auto.minedWarning(result);
 			// Auto mode asks about it instead.
-			if (minedBefore && get(auto.autoMode) === 'off' && !get(poolRunning))
+			if (minedBefore && get(auto.autoMode) === 'off')
 				showNotice(`Mined before: ${minedBeforeSummary(minedBefore)}`);
 			if (result.local_video) auto.onLocalVideo();
 		});

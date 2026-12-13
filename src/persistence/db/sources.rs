@@ -41,7 +41,7 @@ pub struct SourceInfo<'a> {
     pub runtime_ms: Option<i64>,
 }
 
-fn upsert(conn: &Connection, info: &SourceInfo) -> rusqlite::Result<i64> {
+pub fn upsert(conn: &Connection, info: &SourceInfo) -> rusqlite::Result<i64> {
     let id = id(conn, info.fingerprint)?;
     conn.execute(
         "UPDATE sources SET kind = ?2, title = ?3, creator = ?4, char_count = ?5, runtime_ms = ?6

@@ -100,7 +100,7 @@ export async function refreshMinedState(force = false): Promise<void> {
 	}
 }
 
-/** Set while a pool mines, so opening each of its files starts nothing of auto mode's. */
+/** Set while a pool mines, so auto mode starts nothing meanwhile. */
 export const poolRunning = writable(false);
 
 /** One selected row, with the occurrence the table displayed at queue time. */

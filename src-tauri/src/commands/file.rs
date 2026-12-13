@@ -814,6 +814,59 @@ pub async fn reload_current_file(
     Ok(payload)
 }
 
+/// What history keeps of a source, with the lines its catalog match reads.
+pub(crate) struct SourceRecord {
+    fingerprint: String,
+    kind: &'static str,
+    title: String,
+    creator: Option<String>,
+    char_count: usize,
+    runtime_ms: Option<i64>,
+    lines: Vec<String>,
+}
+
+impl SourceRecord {
+    pub fn new(source_file: &SourceFile, sentences: &[Sentence]) -> Self {
+        Self {
+            fingerprint: crate::batches::BatchSource::new(source_file, sentences).fingerprint,
+            kind: match source_file.file_type {
+                SourceFileType::SRT | SourceFileType::SSA => "subtitles",
+                SourceFileType::TXT => "text",
+                SourceFileType::EPUB => "epub",
+                SourceFileType::Other(_) => "other",
+            },
+            title: source_file.title.clone(),
+            creator: source_file.creator.clone(),
+            char_count: sentences.iter().map(|s| s.text.chars().count()).sum(),
+            runtime_ms: sentences
+                .iter()
+                .filter_map(|s| s.timestamp.as_ref())
+                .map(|t| (t.to_secs().1 * 1000.0).round() as i64)
+                .max(),
+            lines: sentences.iter().map(|s| s.text.clone()).collect(),
+        }
+    }
+
+    fn info(&self) -> db::sources::SourceInfo<'_> {
+        db::sources::SourceInfo {
+            fingerprint: &self.fingerprint,
+            kind: self.kind,
+            title: &self.title,
+            creator: self.creator.as_deref(),
+            char_count: self.char_count,
+            runtime_ms: self.runtime_ms,
+        }
+    }
+
+    /// Matches subtitles to the catalog in the background. `name` is what was opened.
+    fn spawn_match(&self, app: &AppHandle, name: &str) {
+        if self.kind == "subtitles" {
+            let (fingerprint, lines) = (self.fingerprint.clone(), self.lines.clone());
+            crate::media_match::spawn(app.clone(), fingerprint, name.to_string(), lines);
+        }
+    }
+}
+
 /// Records the load in history: the source, the recent-files entry, and any EPUB
 /// parts, and returns the video paired with the source. Failures are only logged, so
 /// history never fails an otherwise-good load.
@@ -826,24 +879,7 @@ fn record_open(
     opened: &str,
     mode: MiningMode,
 ) -> Option<PathBuf> {
-    let fingerprint = crate::batches::BatchSource::new(source_file, sentences).fingerprint;
-    let info = db::sources::SourceInfo {
-        fingerprint: &fingerprint,
-        kind: match source_file.file_type {
-            SourceFileType::SRT | SourceFileType::SSA => "subtitles",
-            SourceFileType::TXT => "text",
-            SourceFileType::EPUB => "epub",
-            SourceFileType::Other(_) => "other",
-        },
-        title: &source_file.title,
-        creator: source_file.creator.as_deref(),
-        char_count: sentences.iter().map(|s| s.text.chars().count()).sum(),
-        runtime_ms: sentences
-            .iter()
-            .filter_map(|s| s.timestamp.as_ref())
-            .map(|t| (t.to_secs().1 * 1000.0).round() as i64)
-            .max(),
-    };
+    let record = SourceRecord::new(source_file, sentences);
     let path = opened;
     let open = db::sources::Open {
         path,
@@ -857,19 +893,29 @@ fn record_open(
     };
     let parts = source_file.epub_chapters.as_deref().unwrap_or_default();
     let recorded = db::with(|conn| {
-        db::sources::record_open(conn, &info, &open, parts)?;
-        db::sources::video(conn, &fingerprint)
+        db::sources::record_open(conn, &record.info(), &open, parts)?;
+        db::sources::video(conn, &record.fingerprint)
     });
-    if info.kind == "subtitles" {
-        let lines = sentences.iter().map(|s| s.text.clone()).collect();
-        crate::media_match::spawn(app.clone(), fingerprint.clone(), opened.to_string(), lines);
-    }
+    record.spawn_match(app, opened);
     recorded
         .unwrap_or_else(|e| {
             eprintln!("Failed to record the file in history: {e}");
             None
         })
         .map(PathBuf::from)
+}
+
+/// Records a source mined without being opened, with its video, as the pool mines. With no
+/// open recorded, it stays out of Recent. Failures are only logged, as in `record_open`.
+pub(crate) fn record_unopened(app: &AppHandle, record: &SourceRecord, video: &str) {
+    let recorded = db::with(|conn| {
+        db::sources::upsert(conn, &record.info())?;
+        db::sources::set_video(conn, &record.fingerprint, Some(video))
+    });
+    if let Err(e) = recorded {
+        eprintln!("Failed to record the source in history: {e}");
+    }
+    record.spawn_match(app, video);
 }
 
 fn remember_video(

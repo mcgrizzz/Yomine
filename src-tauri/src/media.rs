@@ -108,16 +108,24 @@ impl MediaSource {
             MiningMode::Asbplayer => Ok(Self::Asbplayer {
                 media_id: state.file.asbplayer_media_id.clone().or(asbplayer_target),
             }),
-            MiningMode::Local => Ok(Self::LocalFile {
-                video: state
+            MiningMode::Local => Ok(Self::local(
+                state,
+                state
                     .file
                     .local_video
                     .clone()
                     .ok_or("Pair a video with this file to add audio and a screenshot")?,
-                ffmpeg_path: state.settings.ffmpeg_path.clone(),
-                format: state.settings.media_format.clone(),
-                mappings: state.settings.anki_model_mappings.clone(),
-            }),
+            )),
+        }
+    }
+
+    /// Cuts from `video`, whichever file is loaded.
+    pub fn local(state: &AppState, video: PathBuf) -> Self {
+        Self::LocalFile {
+            video,
+            ffmpeg_path: state.settings.ffmpeg_path.clone(),
+            format: state.settings.media_format.clone(),
+            mappings: state.settings.anki_model_mappings.clone(),
         }
     }
 

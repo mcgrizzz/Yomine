@@ -10,7 +10,10 @@ use serde::{
     Deserialize,
     Serialize,
 };
-use tauri::State;
+use tauri::{
+    AppHandle,
+    State,
+};
 use yomine::{
     anki::{
         self,
@@ -490,6 +493,7 @@ fn mark_gone(batches: &mut [BatchRecord]) {
 
 #[tauri::command]
 pub async fn create_batch(
+    app: AppHandle,
     state: State<'_, Mutex<AppState>>,
     source: BatchSource,
     mut items: Vec<BatchItem>,
@@ -499,7 +503,15 @@ pub async fn create_batch(
     if items.is_empty() {
         return Err("The batch is empty".into());
     }
-    let current = BatchSource::from_file(&state.lock().unwrap().file)?;
+    let opened = BatchSource::from_file(&state.lock().unwrap().file);
+    let read = match &opened {
+        Ok(current) if source.matches(current) => None,
+        _ => crate::commands::pool::read_video(&source),
+    };
+    let current = match &read {
+        Some(read) => read.source.clone(),
+        None => opened?,
+    };
     if !source.matches(&current) {
         return Err("The source changed. Review the queue before mining".into());
     }
@@ -520,6 +532,9 @@ pub async fn create_batch(
         collection: Some(profile),
     };
     db::with(|conn| db::batches::write(conn, &batch.stored()))?;
+    if let Some(read) = read {
+        crate::commands::file::record_unopened(&app, &read.record, &read.video);
+    }
     Ok(batch)
 }
 

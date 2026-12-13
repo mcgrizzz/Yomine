@@ -226,12 +226,12 @@ function clearUnchangedSelection(item: ipc.BatchItem): void {
 	if (unchanged) setSelected([item.key], false);
 }
 
-function toBatchItems(items: QueueItem[]): ipc.BatchItem[] {
+function toBatchItems(items: QueueItem[], pooled: boolean): ipc.BatchItem[] {
 	const recording =
 		get(miningMode) === 'local' ||
 		((get(playerStatus).mode === 'asbplayer' || get(asbContext).loaded_from_asbplayer) &&
 			!get(backgroundTab));
-	const adhoc = new Set(get(adhocQueue).map((a) => a.key));
+	const adhoc = new Set(pooled ? [] : get(adhocQueue).map((a) => a.key));
 	const start = (i: QueueItem) => i.timestamp?.start_secs ?? Infinity;
 	return [...items]
 		.sort((a, b) => start(a) - start(b))
@@ -250,21 +250,27 @@ function toBatchItems(items: QueueItem[]): ipc.BatchItem[] {
 		}));
 }
 
-/** A `quiet` run neither asks before replacing a batch left to review nor opens the summary:
- * the pool mines file after file and sums them up itself. */
 /** Hears how long each item's attempt took, in ms, and the backend's steps within it. */
 export type OnStep = (phase: BatchPhase, item: ipc.BatchItem, ms: number, steps: ipc.Steps) => void;
+
+/** A batch of a video the pool read, mined without opening it. It neither asks before
+ * replacing a batch left to review nor opens the summary: the pool mines video after video
+ * and sums them up itself. */
+export interface PoolBatch {
+	source: ipc.BatchSource;
+	onStep: OnStep;
+}
 
 async function run(
 	items: QueueItem[] | null,
 	retry: { indices: number[]; media: boolean } | null = null,
 	auto = false,
-	quiet = false,
-	onStep?: OnStep
+	pool: PoolBatch | null = null
 ): Promise<ipc.BatchRecord | null> {
 	if (get(playerBusy) || get(miningTerm) !== null) return null;
 	const file = get(fileResult);
-	if (!file) return null;
+	const source = pool?.source ?? file?.batch_source;
+	if (!source) return null;
 	const previous = get(lastBatch);
 	if (!items && (!previous || !sameSource(previous, file))) {
 		report('Load the original source before retrying this batch');
@@ -324,7 +330,7 @@ async function run(
 				batch = step.batch;
 				lastBatch.set(batch);
 				const current = batch.items[index];
-				onStep?.(phase, current, secs * 1000, step.steps);
+				pool?.onStep(phase, current, secs * 1000, step.steps);
 				recordSuccess(current);
 				void showPreview(current, step);
 				if (step.failure?.scope === 'stop') {
@@ -338,7 +344,7 @@ async function run(
 						phase === 'record' && !local ? Math.max(0, secs - cueSecs(current)) : secs
 					);
 				}
-				clearUnchangedSelection(current);
+				if (!pool) clearUnchangedSelection(current);
 				if (step.failure?.kind === 'part_only') markPartOnly(current.key, null);
 				// Left for "Retry failed" in the summary; the same item fails again right away, or always.
 				const unpaused = ['transient', 'part_only'];
@@ -363,14 +369,14 @@ async function run(
 		if (
 			items &&
 			previous &&
-			!quiet &&
+			!pool &&
 			needsReview(previous) &&
 			!(await replacePrompt.ask(previous))
 		) {
 			if (!cancelled) batchSummaryOpen.set(true);
 			return null;
 		}
-		const snapshot = items ? toBatchItems(items) : previous!.items;
+		const snapshot = items ? toBatchItems(items, pool !== null) : previous!.items;
 		const selected = retry?.indices ?? snapshot.map((_, i) => i);
 		const records = selected.some((i) => snapshot[i].mine_media);
 		if (records && !local && !get(asbContext).loaded_from_asbplayer) {
@@ -379,7 +385,7 @@ async function run(
 			target = answer.target;
 			options.record = answer.record;
 		}
-		if (local && get(localVideo) === null && !mediaRun) {
+		if (local && !pool && get(localVideo) === null && !mediaRun) {
 			options.record = false;
 			if (items && records)
 				showNotice(
@@ -387,7 +393,7 @@ async function run(
 				);
 		}
 		if (items) {
-			batch = await ipc.createBatch(file.batch_source, snapshot, auto);
+			batch = await ipc.createBatch(source, snapshot, auto);
 			batchSaveError.set(null);
 		}
 		if (!batch) return null;
@@ -401,7 +407,8 @@ async function run(
 			if (options.record) plan.record.indices = selected.filter((i) => snapshot[i].mine_media);
 		}
 		const cues = plan.record.indices.flatMap((i) => batch!.items[i].timestamp ?? []);
-		if (local && cues.length > 0) void ipc.prepareMedia(cues).catch(() => {});
+		// The pool prefetches its own.
+		if (local && !pool && cues.length > 0) void ipc.prepareMedia(cues).catch(() => {});
 		if (!mediaRun) {
 			await runPhase('create');
 			const created = batch.items;
@@ -439,8 +446,8 @@ async function run(
 		playerBusy.set(false);
 		mineQueueState.set(null);
 		batchPreviews.set([]);
-		if (batch) {
-			if (!quiet) batchSummaryOpen.set(true);
+		if (batch && !pool) {
+			batchSummaryOpen.set(true);
 			void refreshMinedState(true);
 		}
 	}
@@ -450,9 +457,8 @@ async function run(
 export const mineQueue = (
 	items: QueueItem[],
 	auto = false,
-	quiet = false,
-	onStep?: OnStep
-): Promise<ipc.BatchRecord | null> => run(items, null, auto, quiet, onStep);
+	pool: PoolBatch | null = null
+): Promise<ipc.BatchRecord | null> => run(items, null, auto, pool);
 
 export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
 	const batch = get(lastBatch);

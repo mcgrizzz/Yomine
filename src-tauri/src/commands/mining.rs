@@ -35,6 +35,7 @@ use yomine::{
     },
 };
 
+use super::pool;
 use crate::{
     batches::{
         self,
@@ -126,14 +127,23 @@ pub async fn mine_batch_item(
     let item = batch.items.get(item_index).ok_or("Batch item not found")?.clone();
     let (url, source, local_mappings, lexeme) = {
         let state = state.lock().unwrap();
-        if !batch.source.matches(&BatchSource::from_file(&state.file)?) {
-            return Err("Load the original source before retrying this batch".into());
-        }
+        let opened = BatchSource::from_file(&state.file).is_ok_and(|s| batch.source.matches(&s));
+        let (source, lexeme) = if opened {
+            let lexeme = (!item.adhoc).then(|| row_lexeme(&state.file, &item.key)).flatten();
+            (MediaSource::for_file(&state, media_target), lexeme)
+        } else {
+            let read = pool::read_video(&batch.source)
+                .ok_or("Load the original source before retrying this batch")?;
+            (
+                Ok(MediaSource::local(&state, read.video.clone().into())),
+                read.lexemes.get(&item.key).cloned(),
+            )
+        };
         (
             state.settings.yomitan_url.clone(),
-            MediaSource::for_file(&state, media_target),
+            source,
             local_mappings(&state).filter(|_| item.mine_media && options.record),
-            (!item.adhoc).then(|| row_lexeme(&state.file, &item.key)).flatten(),
+            lexeme,
         )
     };
     let (mut preview_file, mut preview_image) = (None, None);

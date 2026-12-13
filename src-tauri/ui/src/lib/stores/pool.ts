@@ -6,7 +6,7 @@ import { applyControls, termKey } from '$lib/table';
 import { termHighlightText } from '$lib/components/SentenceView.svelte';
 import { lastBatch, mineQueue, type OnStep } from './batches';
 import { jlptEnabled, posEnabled } from './controls';
-import { fileResult, openPoolVideo } from './file';
+import { useLocalMode } from './file';
 import { showPossibleKnownMatches } from './knowledgeView';
 import {
 	defaultEntry,
@@ -14,6 +14,7 @@ import {
 	normalizeSentence,
 	partOnlyTerms,
 	poolRunning,
+	refreshMinedState,
 	sessionMinedSentences,
 	type QueueItem
 } from './mining';
@@ -282,15 +283,12 @@ export async function pickPool(): Promise<void> {
 			let done = 0;
 			poolCheckProgress.set({ done, total: pending.length });
 			const found = await Promise.all(
-				pending.map((p) => {
-					const term = files[p.file].terms.find((t) => termKey(t) === p.item.key);
-					return defaultEntry(p.item.key, p.item.lemma, null, term?.lexeme ?? null).then(
-						(entry) => {
-							poolCheckProgress.set({ done: ++done, total: pending.length });
-							return entry;
-						}
-					);
-				})
+				pending.map((p) =>
+					pickEntry(files[p.file], p).then((entry) => {
+						poolCheckProgress.set({ done: ++done, total: pending.length });
+						return entry;
+					})
+				)
 			);
 			if (found.every((f) => f?.index !== null)) break;
 			const before = new Set(result.picks.map((p) => p.item.key));
@@ -304,6 +302,12 @@ export async function pickPool(): Promise<void> {
 		poolChecking.set(false);
 		poolCheckProgress.set(null);
 	}
+}
+
+/** The pick's default entry, looked up once: the check before mining asks first. */
+function pickEntry(file: ipc.PoolFile, pick: PoolPick): Promise<ipc.DefaultEntry | null> {
+	const term = file.terms.find((t) => termKey(t) === pick.item.key);
+	return defaultEntry(pick.item.key, pick.item.lemma, null, term?.lexeme ?? null);
 }
 
 /** The queue item a pick mines, from its own file's occurrence. */
@@ -320,13 +324,14 @@ function queueItem(file: ipc.PoolFile, pick: PoolPick): QueueItem {
 	};
 }
 
-/** Mines `picks` file by file: opens each, runs an ordinary batch for its picks, and marks
- * it processed once a card was made from it. */
+/** Mines `picks` file by file, each an ordinary batch of what reading it found, without
+ * opening it, and marks it processed once a card was made from it. */
 export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void> {
 	const byFile = files
 		.map((file, f) => ({ file, picks: picks.filter((p) => p.file === f) }))
 		.filter((g) => g.picks.length > 0);
 	const cards = picks.length;
+	if (!(await useLocalMode())) return;
 	poolResults.set([]);
 	poolRunning.set(true);
 	stopping = false;
@@ -353,39 +358,19 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 				cards
 			});
 			const base = { title: file.title, picked: picks.length };
-			const timings: VideoTimings = {
-				title: file.title,
-				read: file.steps,
-				open_ms: 0,
-				batch_ms: 0,
-				items: []
-			};
+			const timings: VideoTimings = { title: file.title, read: file.steps, batch_ms: 0, items: [] };
 			videos.push(timings);
-			const openStarted = performance.now();
-			const opened = await openPoolVideo(file.path);
-			timings.open_ms = Math.round(performance.now() - openStarted);
-			if (!opened) {
-				record({ ...base, batch: null, problem: 'It couldn’t be opened' });
-				continue;
-			}
-			const loaded = get(fileResult)?.batch_source;
-			if (
-				loaded?.fingerprint !== file.batch_source.fingerprint ||
-				loaded.locator !== file.batch_source.locator
-			) {
-				record({ ...base, batch: null, problem: 'Its subtitles changed since it was read' });
-				continue;
-			}
 			const before = get(lastBatch);
 			const onStep: OnStep = (phase, item, ms, steps) =>
 				timings.items.push({ lemma: item.lemma, phase, ms: Math.round(ms), steps });
 			const batchStarted = performance.now();
-			const finished = await mineQueue(
-				picks.map((p) => queueItem(file, p)),
-				true,
-				true,
-				onStep
+			const items = await Promise.all(
+				picks.map(async (p) => ({
+					...queueItem(file, p),
+					entryIndex: (await pickEntry(file, p))?.index ?? undefined
+				}))
 			);
+			const finished = await mineQueue(items, true, { source: file.batch_source, onStep });
 			timings.batch_ms = Math.round(performance.now() - batchStarted);
 			const batch = get(lastBatch);
 			const ran = batch && batch !== before ? batch : null;
@@ -400,6 +385,7 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 	} finally {
 		void ipc.stopPoolMedia().catch(() => {});
+		void refreshMinedState(true);
 		poolRunning.set(false);
 		poolProgress.set(null);
 		const report = {
@@ -416,18 +402,16 @@ interface VideoTimings {
 	title: string;
 	/** Reading it for the pool, before the run. */
 	read: ipc.Steps;
-	open_ms: number;
 	batch_ms: number;
 	items: { lemma: string; phase: string; ms: number; steps: ipc.Steps }[];
 }
 
-/** Each step's time summed across the run, with opening and the rest of each batch. */
+/** Each step's time summed across the run, with the rest of each batch. */
 function stepTotals(videos: VideoTimings[]): Record<string, number> {
 	const totals: Record<string, number> = {};
 	const add = (step: string, ms: number) => (totals[step] = (totals[step] ?? 0) + ms);
 	for (const video of videos) {
 		for (const [step, ms] of video.read) add(`read.${step}`, ms);
-		add('open', video.open_ms);
 		add('batch', video.batch_ms);
 		for (const item of video.items) {
 			add(`${item.phase}.attempt`, item.ms);

@@ -1,6 +1,7 @@
 //! Pool mining: finding and analyzing many videos without opening any of them.
 
 use std::{
+    collections::HashMap,
     path::{
         Path,
         PathBuf,
@@ -10,6 +11,7 @@ use std::{
             AtomicU64,
             Ordering,
         },
+        Arc,
         Mutex,
     },
     time::Instant,
@@ -42,6 +44,7 @@ use super::{
         queued_video,
         video_source_file,
         video_subtitles,
+        SourceRecord,
         VideoSubtitles,
     },
     mining::Steps,
@@ -60,6 +63,23 @@ use crate::{
 static ANALYSIS: AtomicU64 = AtomicU64::new(0);
 /// Bumped by each scan, which stops the last one's probes.
 static SCAN: AtomicU64 = AtomicU64::new(0);
+/// Each video read this session, by fingerprint.
+static READ: Mutex<Option<HashMap<String, Arc<ReadVideo>>>> = Mutex::new(None);
+
+/// What mining a video's picks needs, kept from reading it so they mine without opening it.
+pub(crate) struct ReadVideo {
+    pub source: BatchSource,
+    pub video: String,
+    /// UniDic's lexeme for each term, keyed like `termKey`: "{lemma} {reading}".
+    pub lexemes: HashMap<String, String>,
+    pub record: SourceRecord,
+}
+
+/// The video read as `source`, if it was read this session.
+pub(crate) fn read_video(source: &BatchSource) -> Option<Arc<ReadVideo>> {
+    let read = READ.lock().unwrap();
+    read.as_ref()?.get(&source.fingerprint).filter(|r| r.source.matches(source)).cloned()
+}
 
 #[derive(Serialize, Clone)]
 pub struct PoolFolderDto {
@@ -274,6 +294,23 @@ async fn read(
     steps.since("mined_before", at);
     let known = filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
     let spans = term_spans_by_sentence(&base_terms, &known);
+    let mut lexemes = HashMap::new();
+    for term in &filter_result.terms {
+        if let Some(lexeme) = &term.lexeme {
+            let key = format!("{} {}", term.lemma_form, term.lemma_reading);
+            lexemes.entry(key).or_insert_with(|| lexeme.clone());
+        }
+    }
+    let read = ReadVideo {
+        source: batch_source.clone(),
+        video: path.to_string(),
+        lexemes,
+        record: SourceRecord::new(&source_file, &sentences),
+    };
+    READ.lock()
+        .unwrap()
+        .get_or_insert_default()
+        .insert(batch_source.fingerprint.clone(), Arc::new(read));
     Ok(PoolFileDto {
         path: path.to_string(),
         title: source_file.title.clone(),
