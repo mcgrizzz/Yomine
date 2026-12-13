@@ -1,13 +1,20 @@
 <script lang="ts">
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import Modal from './Modal.svelte';
-	import { queuedCount } from '$lib/stores';
+	import { poolPicks, poolResults, queuedCount } from '$lib/stores';
 
 	let asking = $state(false);
+	const poolUnmined = $derived(($poolPicks?.picks.length ?? 0) > 0 && $poolResults.length === 0);
+	const lost = $derived(
+		[
+			$queuedCount > 0 && `${$queuedCount} selected term${$queuedCount === 1 ? '' : 's'}`,
+			poolUnmined && "Pool Mining's picks"
+		].filter(Boolean)
+	);
 
 	$effect(() => {
 		const unlisten = getCurrentWindow().onCloseRequested((e) => {
-			if ($queuedCount === 0) return;
+			if (lost.length === 0) return;
 			e.preventDefault();
 			asking = true;
 		});
@@ -21,9 +28,7 @@
 		width="min(26rem, calc(100vw - 2rem))"
 		onclose={() => (asking = false)}
 	>
-		<p class="body">
-			{$queuedCount} selected term{$queuedCount === 1 ? '' : 's'} will be lost.
-		</p>
+		<p class="body">{lost.join(' and ')} will be lost.</p>
 		{#snippet footer()}
 			<footer>
 				<button class="danger" onclick={() => void getCurrentWindow().destroy()}
