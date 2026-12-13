@@ -4,7 +4,7 @@ import { DEFAULT_HORIZON, type NextInLine } from '$lib/autopick';
 import { poolCards, poolPick, preparePool, type PoolPick, type PreparedPool } from '$lib/pool';
 import { applyControls, termKey } from '$lib/table';
 import { termHighlightText } from '$lib/components/SentenceView.svelte';
-import { lastBatch, mineQueue } from './batches';
+import { lastBatch, mineQueue, type OnStep } from './batches';
 import { jlptEnabled, posEnabled } from './controls';
 import { fileResult, openPoolVideo } from './file';
 import { showPossibleKnownMatches } from './knowledgeView';
@@ -230,6 +230,9 @@ function pick(pool: PreparedPool, s: ipc.SettingsData) {
 	});
 }
 
+/** How long the last picking and its Yomitan check took, for the run's timings. */
+let pickTimings = { pick_ms: 0, check_ms: 0 };
+
 /** Lets the dialog show what's next before work holds the window. */
 const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
@@ -243,6 +246,7 @@ export async function pickPool(): Promise<void> {
 		e.status === 'read' && skippedFor(e.file, s.pool) !== null ? [e.file] : []
 	);
 	poolPicking.set(true);
+	const pickStarted = performance.now();
 	let prepared: PreparedPool;
 	let result: ReturnType<typeof pick>;
 	try {
@@ -269,6 +273,8 @@ export async function pickPool(): Promise<void> {
 	} finally {
 		poolPicking.set(false);
 	}
+	const checkStarted = performance.now();
+	pickTimings = { pick_ms: Math.round(checkStarted - pickStarted), check_ms: 0 };
 	poolChecking.set(true);
 	try {
 		let pending = result.picks;
@@ -294,6 +300,7 @@ export async function pickPool(): Promise<void> {
 			pending = result.picks.filter((p) => !before.has(p.item.key));
 		}
 	} finally {
+		pickTimings.check_ms = Math.round(performance.now() - checkStarted);
 		poolChecking.set(false);
 		poolCheckProgress.set(null);
 	}
@@ -332,6 +339,9 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 		)
 		.catch(() => {});
 	const record = (result: PoolResult) => poolResults.update((r) => [...r, result]);
+	const started = Date.now();
+	const runStarted = performance.now();
+	const videos: VideoTimings[] = [];
 	try {
 		for (const [n, { file, picks }] of byFile.entries()) {
 			if (stopping) break;
@@ -343,24 +353,40 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 				cards
 			});
 			const base = { title: file.title, picked: picks.length };
-			if (!(await openPoolVideo(file.path))) {
+			const timings: VideoTimings = {
+				title: file.title,
+				read: file.steps,
+				open_ms: 0,
+				batch_ms: 0,
+				items: []
+			};
+			videos.push(timings);
+			const openStarted = performance.now();
+			const opened = await openPoolVideo(file.path);
+			timings.open_ms = Math.round(performance.now() - openStarted);
+			if (!opened) {
 				record({ ...base, batch: null, problem: 'It couldn’t be opened' });
 				continue;
 			}
-			const opened = get(fileResult)?.batch_source;
+			const loaded = get(fileResult)?.batch_source;
 			if (
-				opened?.fingerprint !== file.batch_source.fingerprint ||
-				opened.locator !== file.batch_source.locator
+				loaded?.fingerprint !== file.batch_source.fingerprint ||
+				loaded.locator !== file.batch_source.locator
 			) {
 				record({ ...base, batch: null, problem: 'Its subtitles changed since it was read' });
 				continue;
 			}
 			const before = get(lastBatch);
+			const onStep: OnStep = (phase, item, ms, steps) =>
+				timings.items.push({ lemma: item.lemma, phase, ms: Math.round(ms), steps });
+			const batchStarted = performance.now();
 			const finished = await mineQueue(
 				picks.map((p) => queueItem(file, p)),
 				true,
-				true
+				true,
+				onStep
 			);
+			timings.batch_ms = Math.round(performance.now() - batchStarted);
 			const batch = get(lastBatch);
 			const ran = batch && batch !== before ? batch : null;
 			const made = ran?.items.filter((i) => i.outcome.status === 'created') ?? [];
@@ -376,7 +402,39 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 		void ipc.stopPoolMedia().catch(() => {});
 		poolRunning.set(false);
 		poolProgress.set(null);
+		const report = {
+			total_ms: Math.round(performance.now() - runStarted),
+			...pickTimings,
+			totals: stepTotals(videos),
+			videos
+		};
+		void ipc.savePoolTimings(started, report).catch(() => {});
 	}
+}
+
+interface VideoTimings {
+	title: string;
+	/** Reading it for the pool, before the run. */
+	read: ipc.Steps;
+	open_ms: number;
+	batch_ms: number;
+	items: { lemma: string; phase: string; ms: number; steps: ipc.Steps }[];
+}
+
+/** Each step's time summed across the run, with opening and the rest of each batch. */
+function stepTotals(videos: VideoTimings[]): Record<string, number> {
+	const totals: Record<string, number> = {};
+	const add = (step: string, ms: number) => (totals[step] = (totals[step] ?? 0) + ms);
+	for (const video of videos) {
+		for (const [step, ms] of video.read) add(`read.${step}`, ms);
+		add('open', video.open_ms);
+		add('batch', video.batch_ms);
+		for (const item of video.items) {
+			add(`${item.phase}.attempt`, item.ms);
+			for (const [step, ms] of item.steps) add(`${item.phase}.${step}`, ms);
+		}
+	}
+	return totals;
 }
 
 /** Stops the pool once the batch running stops. */

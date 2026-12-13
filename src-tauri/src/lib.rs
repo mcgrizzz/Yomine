@@ -67,6 +67,7 @@ pub fn run() {
             commands::pool::scan_pool_folders,
             commands::pool::analyze_pool,
             commands::pool::stop_pool_analysis,
+            commands::pool::save_pool_timings,
             commands::mining::prefetch_pool_media,
             commands::mining::stop_pool_media,
             commands::file::get_epub_chapters,

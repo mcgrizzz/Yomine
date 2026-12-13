@@ -252,11 +252,15 @@ function toBatchItems(items: QueueItem[]): ipc.BatchItem[] {
 
 /** A `quiet` run neither asks before replacing a batch left to review nor opens the summary:
  * the pool mines file after file and sums them up itself. */
+/** Hears how long each item's attempt took, in ms, and the backend's steps within it. */
+export type OnStep = (phase: BatchPhase, item: ipc.BatchItem, ms: number, steps: ipc.Steps) => void;
+
 async function run(
 	items: QueueItem[] | null,
 	retry: { indices: number[]; media: boolean } | null = null,
 	auto = false,
-	quiet = false
+	quiet = false,
+	onStep?: OnStep
 ): Promise<ipc.BatchRecord | null> {
 	if (get(playerBusy) || get(miningTerm) !== null) return null;
 	const file = get(fileResult);
@@ -320,6 +324,7 @@ async function run(
 				batch = step.batch;
 				lastBatch.set(batch);
 				const current = batch.items[index];
+				onStep?.(phase, current, secs * 1000, step.steps);
 				recordSuccess(current);
 				void showPreview(current, step);
 				if (step.failure?.scope === 'stop') {
@@ -445,8 +450,9 @@ async function run(
 export const mineQueue = (
 	items: QueueItem[],
 	auto = false,
-	quiet = false
-): Promise<ipc.BatchRecord | null> => run(items, null, auto, quiet);
+	quiet = false,
+	onStep?: OnStep
+): Promise<ipc.BatchRecord | null> => run(items, null, auto, quiet, onStep);
 
 export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
 	const batch = get(lastBatch);

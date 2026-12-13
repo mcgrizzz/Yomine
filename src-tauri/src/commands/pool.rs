@@ -12,6 +12,7 @@ use std::{
         },
         Mutex,
     },
+    time::Instant,
 };
 
 use serde::Serialize;
@@ -35,12 +36,15 @@ use yomine::{
     },
 };
 
-use super::file::{
-    no_japanese_subtitles,
-    queued_video,
-    video_source_file,
-    video_subtitles,
-    VideoSubtitles,
+use super::{
+    file::{
+        no_japanese_subtitles,
+        queued_video,
+        video_source_file,
+        video_subtitles,
+        VideoSubtitles,
+    },
+    mining::Steps,
 };
 use crate::{
     batches::BatchSource,
@@ -147,6 +151,8 @@ pub struct PoolFileDto {
     pub terms: Vec<Term>,
     pub sentences: Vec<SentenceDto>,
     pub mined_before: Option<MinedBefore>,
+    /// How long reading it took, step by step.
+    pub steps: Steps,
 }
 
 /// Sent like `ScanEvent`, with `Done` last.
@@ -203,6 +209,16 @@ pub async fn analyze_pool(
     Ok(())
 }
 
+/// Saves a pool run's step timings as `pool-timings/{started}.json` in the profile folder,
+/// until runs are kept as sessions.
+#[tauri::command]
+pub fn save_pool_timings(started: u64, report: serde_json::Value) -> Result<(), String> {
+    let dir = yomine::persistence::get_profile_dir().join("pool-timings");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(format!("{started}.json")), json).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn stop_pool_analysis() {
     ANALYSIS.fetch_add(1, Ordering::SeqCst);
@@ -227,6 +243,8 @@ async fn read(
     ffmpeg_path: &str,
     stopped: &(dyn Fn() -> bool + Sync),
 ) -> Result<PoolFileDto, Unread> {
+    let mut steps = Steps::default();
+    let at = Instant::now();
     let video = PathBuf::from(path);
     let found = video.clone();
     let ffmpeg_path = ffmpeg_path.to_string();
@@ -234,6 +252,7 @@ async fn read(
         tauri::async_runtime::spawn_blocking(move || video_subtitles(&found, None, &ffmpeg_path))
             .await
             .map_err(|e| e.to_string())??;
+    steps.since("subtitles", at);
     let chosen = chosen.map(|i| &tracks[i]).ok_or_else(|| Unread {
         message: no_japanese_subtitles(&video, &all),
         no_subtitles: true,
@@ -242,13 +261,17 @@ async fn read(
         return Err("Stopped".to_string().into());
     }
     let source_file = video_source_file(path, chosen);
+    let at = Instant::now();
     let (base_terms, filter_result, sentences, _) =
         process_source_file(&source_file, tools, filters, anki_state)
             .await
             .map_err(|e| e.to_string())?;
+    steps.since("process", at);
     let batch_source = BatchSource::new(&source_file, &sentences);
     let lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
+    let at = Instant::now();
     let mined_before = mined::count_mined_before(&batch_source.fingerprint, &lines);
+    steps.since("mined_before", at);
     let known = filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
     let spans = term_spans_by_sentence(&base_terms, &known);
     Ok(PoolFileDto {
@@ -261,5 +284,6 @@ async fn read(
             .map(|s| SentenceDto::from_sentence(s, spans.get(&s.id).map_or(&[], Vec::as_slice)))
             .collect(),
         mined_before,
+        steps,
     })
 }
