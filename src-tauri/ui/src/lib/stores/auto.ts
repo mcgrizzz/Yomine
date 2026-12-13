@@ -1,8 +1,9 @@
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { autoPick, DEFAULT_HORIZON, type AutoPick, type NextInLine } from '$lib/autopick';
+import { sameSource } from '$lib/batch';
 import { applyControls, termKey } from '$lib/table';
-import { autoLedger, mineQueue } from './batches';
+import { autoLedger, lastBatch, mineQueue } from './batches';
 import { freqFilter, jlptEnabled, posEnabled } from './controls';
 import { advanceQueue, fileResult, localVideo, queueMovesOn } from './file';
 import { showPossibleKnownMatches } from './knowledgeView';
@@ -325,13 +326,6 @@ export function addReviewPick(key: string): void {
 	review.update((r) => (r && !r.keys.includes(key) ? { ...r, keys: [...r.keys, key] } : r));
 }
 
-/** Drops a waiting review once none of its picks are selected, as Skip would. */
-export function dropDeselectedReview(selected: Set<string>): void {
-	const pending = get(review);
-	if (pending && !get(reviewDialogOpen) && !pending.keys.some((k) => selected.has(k)))
-		review.set(null);
-}
-
 /** Drops the review and the picks it selected, without marking the video processed. */
 export function skipReview(): void {
 	const pending = get(autoReview);
@@ -409,8 +403,32 @@ export function autoMine(force = false): Promise<void> {
 			return;
 		}
 		const batch = await mineQueue(items, true);
-		if (!batch) return;
+		if (!batch) return holdForReview(file, checked);
 		await recordProcessed(fingerprint, title, batch);
 		void advanceQueue(fingerprint);
+	});
+}
+
+/** A stopped or failed auto-mine leaves the picks it didn't mine waiting for review, so the
+ * video stays until the user mines or skips them. */
+function holdForReview(file: ipc.FileLoadResult, result: Picked): void {
+	const { fingerprint } = file.batch_source;
+	if (get(autoMode) === 'off' || get(fileResult)?.batch_source.fingerprint !== fingerprint) return;
+	const last = get(lastBatch);
+	const done = new Set(
+		last && sameSource(last, file)
+			? last.items
+					.filter((i) => i.outcome.status === 'created' || i.outcome.status === 'duplicate')
+					.map((i) => i.key)
+			: []
+	);
+	const picks = result.picks.filter((p) => !done.has(p.item.key));
+	if (picks.length === 0) return;
+	select(picks);
+	review.set({
+		fingerprint,
+		title: file.source_file.title,
+		keys: picks.map((p) => p.item.key),
+		next: result.next
 	});
 }
