@@ -46,7 +46,8 @@
 		switchMode,
 		playerBusy,
 		localVideo,
-		currentQueue
+		currentQueue,
+		queuedCount
 	} from '$lib/stores';
 	import { listProfiles, switchProfile, type Profile } from '$lib/ipc';
 	import { filename, modeLabel, recentKey } from '$lib/recents';
@@ -426,7 +427,11 @@
 					>
 						{#if profile.active}<span class="mark" aria-hidden="true">✓</span>{/if}
 						<span class="profile-label">{profile.display_name}</span>
-						{#if switchArmed === profile.slug}<span class="hint">Click to restart</span>{/if}
+						{#if switchArmed === profile.slug}<span class="hint"
+								>{$queuedCount > 0
+									? `Click to restart, losing ${$queuedCount} selected`
+									: 'Click to restart'}</span
+							>{/if}
 					</button>
 				{/each}
 				<div class="menu-sep"></div>

@@ -11,9 +11,9 @@ import { defaultSettings, settings } from './settings';
 import { refreshIgnoredLemmas } from './ignore';
 import { refreshRecommendedDicts } from './dictionaries';
 import { applyMinedState, refreshMinedState, yomitanReachable } from './mining';
-import { selectedTerms } from './selection';
-import { reviewDialogOpen, settingsHidden } from './modals';
-import { autoMode, dropDeselectedReview, onNewVideo } from './auto';
+import { clearSelection, selectedTerms } from './selection';
+import { settingsHidden } from './modals';
+import { autoMode, onNewVideo } from './auto';
 import { loadLastBatch } from './batches';
 import { refreshSetupStatus } from './setup';
 
@@ -99,15 +99,18 @@ export async function hydrate(): Promise<void> {
 		refreshSetupStatus();
 	});
 
-	// Rows dropped by a refresh (mined/ignored) silently leave the selection.
-	// Wired here, not in selection.ts — see the note there.
+	// A selection belongs to the file it was made in; rows dropped by a refresh
+	// (mined/ignored) silently leave it. Wired here, not in selection.ts — see the note there.
+	let selectedIn: string | null = null;
 	fileResult.subscribe((r) => {
+		const fingerprint = r?.batch_source.fingerprint ?? null;
+		if (fingerprint !== selectedIn) {
+			selectedIn = fingerprint;
+			clearSelection();
+			return;
+		}
 		const live = new Set(r?.terms.map(termKey) ?? []);
 		selectedTerms.update((s) => new Set([...s].filter((k) => live.has(k))));
-	});
-	selectedTerms.subscribe(dropDeselectedReview);
-	reviewDialogOpen.subscribe((open) => {
-		if (!open) dropDeselectedReview(get(selectedTerms));
 	});
 
 	// Drag-drop works while the tools are still loading (loadAndStore waits for

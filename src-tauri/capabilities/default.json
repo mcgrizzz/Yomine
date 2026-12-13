@@ -9,6 +9,7 @@
   "permissions": [
     "core:default",
     "core:window:allow-close",
+    "core:window:allow-destroy",
     "dialog:default",
     "opener:default",
     "updater:default",
