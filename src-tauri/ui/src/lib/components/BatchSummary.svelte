@@ -77,6 +77,8 @@
 	const needsAttention = $derived(
 		groups.review.length + groups.notCreated.length + groups.noMedia.length > 0
 	);
+	const canMine = $derived(latest && groups.notCreated.length > 0);
+	const canRetryMedia = $derived(latest && groups.noMedia.length > 0);
 
 	function groupOf(item: BatchItem): Group {
 		const o = item.outcome;
@@ -239,15 +241,6 @@
 									: 'Open a tag to see why a card failed.'}
 							</p>
 						</div>
-						{#if latest}
-							<button
-								class="primary"
-								disabled={blocked || retryCount === 0}
-								onclick={() => retryBatch()}
-							>
-								Mine {plural(retryCount, 'card')}
-							</button>
-						{/if}
 					</div>
 					{@render rowList(groups.notCreated)}
 				</section>
@@ -264,15 +257,6 @@
 									: ''}
 							</p>
 						</div>
-						{#if latest}
-							<button
-								class="primary"
-								disabled={blocked || mediaCount === 0}
-								onclick={() => retryBatch(true)}
-							>
-								Retry media
-							</button>
-						{/if}
 					</div>
 					{#if latest && unrecorded}
 						<div class="steps"><RecordingSteps retryLabel="Retry media" /></div>
@@ -324,7 +308,6 @@
 						onclick={() => (confirmUndo = true)}>Undo batch…</button
 					>
 				{/if}
-				<span class="spacer"></span>
 				{#if latest}
 					<button disabled={$playerBusy || !sourceMatches} onclick={restoreBatchSelection}>
 						Restore selection
@@ -333,7 +316,25 @@
 				<button disabled={createdIds.length === 0} onclick={openCreated}>
 					Open in Anki ({createdIds.length})
 				</button>
-				<button class="primary" onclick={onclose}>Done</button>
+				{#if canMine}
+					<button
+						class="primary"
+						disabled={blocked || retryCount === 0}
+						onclick={() => retryBatch()}
+					>
+						Mine {plural(retryCount, 'card')}
+					</button>
+				{/if}
+				{#if canRetryMedia}
+					<button
+						class:primary={!canMine}
+						disabled={blocked || mediaCount === 0}
+						onclick={() => retryBatch(true)}
+					>
+						Retry media
+					</button>
+				{/if}
+				<button class:primary={!canMine && !canRetryMedia} onclick={onclose}>Done</button>
 			{/if}
 		</footer>
 	{/snippet}
@@ -459,9 +460,6 @@
 		gap: 0.75rem;
 		padding: 0.7rem 0.85rem 0.5rem;
 	}
-	.panel-head button {
-		flex-shrink: 0;
-	}
 	h3 {
 		margin: 0;
 		font-size: 0.95rem;
@@ -560,19 +558,18 @@
 	footer {
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: flex-end;
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0.75rem 1rem 0;
 		border-top: 1px solid var(--border);
-	}
-	.spacer {
-		flex: 1;
 	}
 	.primary {
 		border-color: var(--accent);
 		background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
 	}
 	.undo {
+		margin-right: auto;
 		border-color: transparent;
 		background: none;
 		color: var(--danger);

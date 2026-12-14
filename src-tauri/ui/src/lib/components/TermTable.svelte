@@ -406,6 +406,13 @@
 	}
 
 	let batchEntries = $state<BatchEntry[] | null>(null);
+	// The conflicts were found in one file's sentences; mining them against another file would
+	// pair its source with these timestamps.
+	const loadedSource = $derived($fileResult?.batch_source.fingerprint);
+	$effect(() => {
+		void loadedSource;
+		untrack(() => (batchEntries = null));
+	});
 
 	// Selections survive filter changes, so the batch must draw from ALL terms —
 	// `terms` is only the filtered view and would silently drop hidden picks.
@@ -514,11 +521,7 @@
 		entries={batchEntries}
 		ondone={conflictsResolved}
 		oncancel={() => {
-			// Layered dismissal: Escape/backdrop peels the popover first.
-			if (defPopover) {
-				defPopover = null;
-				return;
-			}
+			defPopover = null;
 			batchEntries = null;
 		}}
 		onlookup={(req) =>

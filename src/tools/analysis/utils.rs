@@ -19,7 +19,7 @@ pub fn find_supported_files_recursive(dir: &Path) -> Vec<PathBuf> {
                 files.extend(find_supported_files_recursive(&path));
             } else if path.is_file() {
                 if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                    if supported_extensions.contains(&ext) {
+                    if supported_extensions.contains(&ext.to_lowercase().as_str()) {
                         files.push(path);
                     }
                 }

@@ -40,6 +40,7 @@
 		mediaMatch
 	} from '$lib/stores';
 	import BatchRecovery from '$lib/components/BatchRecovery.svelte';
+	import CloseGuard from '$lib/components/CloseGuard.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
 	import TermTable from '$lib/components/TermTable.svelte';
 	import TableControls from '$lib/components/TableControls.svelte';
@@ -107,6 +108,7 @@
 </script>
 
 <BatchRecovery />
+<CloseGuard />
 
 <!-- Focus refresh catches cards mined outside Yomine (issue #3). -->
 <svelte:window onkeydown={onKeydown} onfocus={() => void refreshMinedState()} />
@@ -273,7 +275,7 @@
 					<div class="landing empty">
 						{#if $fileResult.terms.length === 0}
 							<h1 class="landing-title">Nothing left to mine</h1>
-							<p class="landing-jp">[JP line]</p>
+							<p class="landing-jp">もう掘るものがありません</p>
 							<p class="landing-hint">
 								Every term in this file is already in Anki or on your ignore list.
 							</p>

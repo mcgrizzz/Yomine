@@ -1,3 +1,35 @@
+<script module lang="ts">
+	import type { AdhocQueued, QueuedMineOption } from '$lib/stores';
+	import type { ScoreParts } from '$lib/autopick';
+	import type { SentenceDto, Term } from '$lib/ipc';
+	import type { Occurrence } from './SentenceView.svelte';
+
+	interface Row {
+		key: string;
+		lemma: string;
+		reading: string;
+		term: Term | null;
+		occs: Occurrence[];
+		occIdx: number;
+		sentence: SentenceDto | null;
+		text: string;
+		surface: string;
+		entryIndex?: number;
+		scanText?: string;
+		formatName?: string;
+		/** Null for entries not in the table and for words no frequency list ranks. */
+		score: ScoreParts | null;
+		ticked: boolean;
+	}
+
+	/** Unticked rows stay listed, across closing the dialog, until the file changes or the
+	 * picks are mined; ticking one restores its settings. */
+	let dropped = $state<Map<string, { row: Row; option?: QueuedMineOption; adhoc?: AdhocQueued }>>(
+		new Map()
+	);
+	let droppedIn: string | undefined;
+</script>
+
 <script lang="ts">
 	import { tick as settled, untrack } from 'svelte';
 	import {
@@ -5,18 +37,10 @@
 		frequencyPoints,
 		POS_ALIASES,
 		scoreParts,
-		type MissReason,
-		type ScoreParts
+		type MissReason
 	} from '$lib/autopick';
 	import { cachedEntries, entryLabel, fetchEntries, glossarySummary } from '$lib/definitions';
-	import {
-		getLineMedia,
-		prepareMedia,
-		type DefinitionEntry,
-		type SentenceDto,
-		type Term,
-		type TimeStampDto
-	} from '$lib/ipc';
+	import { getLineMedia, prepareMedia, type DefinitionEntry, type TimeStampDto } from '$lib/ipc';
 	import {
 		addReviewPick,
 		adhocQueue,
@@ -43,49 +67,29 @@
 		seekTimestamp,
 		setSelected,
 		settings,
-		skipReview,
-		type AdhocQueued,
-		type QueuedMineOption
+		skipReview
 	} from '$lib/stores';
 	import { harmonic, occurrencesOf, termKey } from '$lib/table';
 	import DefinitionPopover from './DefinitionPopover.svelte';
 	import Furigana from './Furigana.svelte';
 	import Glossary from './Glossary.svelte';
 	import Modal from './Modal.svelte';
-	import { termCoversSegment, termHighlightText, type Occurrence } from './SentenceView.svelte';
+	import { termCoversSegment, termHighlightText } from './SentenceView.svelte';
 
 	let { canMine, onmine, onclose }: { canMine: boolean; onmine: () => void; onclose: () => void } =
 		$props();
 
-	interface Row {
-		key: string;
-		lemma: string;
-		reading: string;
-		term: Term | null;
-		occs: Occurrence[];
-		occIdx: number;
-		sentence: SentenceDto | null;
-		text: string;
-		surface: string;
-		entryIndex?: number;
-		scanText?: string;
-		formatName?: string;
-		/** Null for entries not in the table and for words no frequency list ranks. */
-		score: ScoreParts | null;
-		ticked: boolean;
+	if (droppedIn !== $fileResult?.batch_source.fingerprint) {
+		droppedIn = $fileResult?.batch_source.fingerprint;
+		dropped = new Map();
 	}
-
-	/** Unticked rows stay listed; ticking one restores its settings. */
-	let dropped = $state<Map<string, { row: Row; option?: QueuedMineOption; adhoc?: AdhocQueued }>>(
-		new Map()
-	);
 
 	const review = $derived($autoReview);
 	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 	const prefs = $derived($settings?.auto_mine);
 	const posLabel = (pos: string) =>
 		$posCatalog.find((p) => p.key === (POS_ALIASES[pos] ?? pos))?.display_name ?? pos;
-	const total = (s: ScoreParts) => Math.round(s.frequency + s.wordType + s.jlpt);
+	const total = (s: ScoreParts) => Math.floor(s.frequency + s.wordType + s.jlpt);
 	const signed = (n: number) => (n < 0 ? `−${Math.abs(Math.round(n))}` : `+${Math.round(n)}`);
 
 	function scoreOf(t: Term): ScoreParts | null {
@@ -706,6 +710,7 @@
 				disabled={$queuedCount === 0 || !canMine || $checkingPicks}
 				title={$checkingPicks ? 'Checking the picks in Yomitan…' : undefined}
 				onclick={() => {
+					dropped = new Map();
 					onclose();
 					onmine();
 				}}

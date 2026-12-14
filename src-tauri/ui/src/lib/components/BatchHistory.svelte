@@ -99,7 +99,7 @@
 {#if shown}
 	<BatchSummary batch={shown} onback={() => (selected = null)} onclose={close} />
 {:else}
-	<Modal title="Batches" width="min(36rem, calc(100vw - 2rem))" onclose={close}>
+	<Modal title="Batch History" width="min(36rem, calc(100vw - 2rem))" onclose={close}>
 		{#if error}
 			<p class="empty error">{error}</p>
 		{:else if batches === null}
