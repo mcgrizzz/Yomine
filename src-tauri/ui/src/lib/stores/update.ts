@@ -6,11 +6,8 @@ import { lastError, overlay, showNotice } from './ui';
 
 export interface UpdateState {
 	current: string;
-	/** Display tag, e.g. "v0.6.1". */
 	latest: string;
 	url: string;
-	/** True when the updater plugin can install it in-app (signed latest.json
-	 * found); false = the pill just links to the release page. */
 	installable: boolean;
 }
 
@@ -18,14 +15,10 @@ export const updateInfo = writable<UpdateState | null>(null);
 
 const RELEASES_PAGE = 'https://github.com/mcgrizzz/Yomine/releases/latest';
 
-/** Held for installUpdate once the plugin check finds something. */
 let pending: Update | null = null;
 
 export type UpdateCheckResult = 'update-found' | 'up-to-date' | 'unavailable';
 
-/** Plugin check first (signed latest.json); GitHub-API fallback when that's
- * missing or broken, so the pill can still link to the release page. Both
- * paths are best-effort — 'unavailable' (offline etc.) is never an error. */
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
 	try {
 		const update = await check();
@@ -41,9 +34,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 			return 'update-found';
 		}
 		return 'up-to-date';
-	} catch {
-		// No latest.json on the newest release (or offline) — try the API fallback.
-	}
+	} catch {}
 	try {
 		const u = await ipc.checkForUpdate();
 		if (u) {
@@ -57,7 +48,6 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 	}
 }
 
-/** Download + install with overlay progress, then relaunch into the new version. */
 export async function installUpdate(): Promise<void> {
 	if (!pending) return;
 	try {

@@ -37,7 +37,7 @@ pub fn download_with_progress(
     message_callback: Option<&(dyn Fn(String) + Send)>,
 ) -> Result<(), YomineError> {
     let mut attempts: usize = 0;
-    loop {
+    'attempt: loop {
         attempts += 1;
 
         let resp = client
@@ -63,15 +63,13 @@ pub fn download_with_progress(
             YomineError::Custom(format!("Create download file {:?} failed: {}", path, e))
         })?);
 
-        // Get content length for progress reporting
         let total_size = resp.content_length();
         let mut downloaded = 0u64;
 
-        // Read in chunks and report progress
-        let mut buffer = [0; 8192]; // 8KB chunks
+        let mut buffer = [0; 8192];
         loop {
             match resp.read(&mut buffer) {
-                Ok(0) => break, // EOF
+                Ok(0) => break,
                 Ok(bytes_read) => {
                     writer.write_all(&buffer[..bytes_read]).map_err(|e| {
                         YomineError::Custom(format!("Failed to write to file: {}", e))
@@ -79,7 +77,6 @@ pub fn download_with_progress(
 
                     downloaded += bytes_read as u64;
 
-                    // Report progress if callback is provided
                     if let Some(ref callback) = message_callback {
                         let progress_msg = if let Some(total_bytes) = total_size {
                             format!(
@@ -102,7 +99,7 @@ pub fn download_with_progress(
                 Err(e) => {
                     if attempts < 3 {
                         std::thread::sleep(Duration::from_secs(2 * attempts as u64));
-                        break;
+                        continue 'attempt;
                     }
                     return Err(YomineError::Custom(format!("Failed to read response: {}", e)));
                 }
@@ -123,7 +120,6 @@ pub fn download_with_progress(
     }
 }
 
-/// GET a small text resource (a manifest or a dictionary's update index).
 pub fn fetch_text(url: &str) -> Result<String, YomineError> {
     let client = http_client()?;
     let resp = client

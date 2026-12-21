@@ -1,9 +1,4 @@
 <script lang="ts">
-	// State machine: selecting → analyzing → results → exporting → complete|error.
-	// Survives closing the dialog, and an analysis keeps running; the full result for export
-	// lives backend-side.
-	// The flow is driven off the command promises — the analysis/export events
-	// are intentionally NOT subscribed, handling both would double-fire.
 	import { open as openDialog } from '@tauri-apps/plugin-dialog';
 	import Modal from './Modal.svelte';
 	import * as ipc from '$lib/ipc';
@@ -14,9 +9,6 @@
 
 	let phase = $state<Phase>('selecting');
 
-	// --- Selection ------------------------------------------------------------
-	// The accumulated set of file paths (dedup across multiple Add actions), and
-	// the per-path checked flag (default everything selected).
 	let selectedPaths = $state<string[]>([]);
 	let checked = $state<Record<string, boolean>>({});
 	let collapsed = $state<Record<string, boolean>>({});
@@ -56,7 +48,6 @@
 	}
 
 	function toggleNode(node: TreeNode, value: boolean) {
-		// Cascade the checkbox to every file under a node (and itself if a file).
 		const next = { ...checked };
 		const apply = (n: TreeNode) => {
 			if (n.path) next[n.path] = value;
@@ -66,7 +57,6 @@
 		checked = next;
 	}
 
-	/** A node is checked when all its files are checked; indeterminate handled in template. */
 	function nodeChecked(node: TreeNode): boolean {
 		const files = collectChecked(node, () => true);
 		return files.length > 0 && files.every((p) => checked[p] !== false);
@@ -77,19 +67,13 @@
 		return some && !files.every((p) => checked[p] !== false);
 	}
 
-	// --- Analysis -------------------------------------------------------------
-	// Balance corpus by source: trimmed-mean (10%) down-sampling so no single
-	// source dominates.
 	let balanceCorpus = $state(false);
 	let progress = $state<ipc.AnalysisProgressDto | null>(null);
 	let preview = $state<ipc.AnalysisPreview | null>(null);
-	// Top 250 / Bottom 250 toggle for the results table.
 	let showTop = $state(true);
 	let errorMessage = $state<string | null>(null);
 	let exportMessage = $state<string | null>(null);
 
-	// Which slice the results table renders: Top 250 (`entries`) or Bottom 250
-	// (`bottom`, lowest-frequency terms). Mirrors egui's `show_top` radio.
 	const displayedEntries = $derived(showTop ? (preview?.entries ?? []) : (preview?.bottom ?? []));
 
 	const progressFraction = $derived(
@@ -120,7 +104,6 @@
 		} catch (err) {
 			const msg = String(err);
 			if (msg.includes('cancelled')) {
-				// Cancel is not an error — return to selection (egui parity).
 				phase = 'selecting';
 			} else {
 				errorMessage = `Analysis failed: ${msg}`;
@@ -131,11 +114,8 @@
 
 	async function cancel() {
 		await ipc.cancelAnalysis();
-		// The rejected `start_analysis` promise drives the transition back to
-		// `selecting` (see the catch above) — no state change here.
 	}
 
-	// --- Export ---------------------------------------------------------------
 	let opts = $state<ipc.ExportOptions>(ipc.defaultExportOptions());
 
 	const canExport = $derived(opts.export_yomitan || opts.export_csv);
@@ -153,7 +133,6 @@
 		}
 	}
 
-	// --- Navigation -----------------------------------------------------------
 	function close() {
 		analyzerModalOpen.set(false);
 	}

@@ -14,10 +14,8 @@ export const playerStatus = writable<ipc.PlayerStatus>({
 	confirmed_timestamps: []
 });
 
-/** Gates the clickable timestamp seek. */
 export const playerConnected = derived(playerStatus, ($p) => $p.mpv_connected || $p.ws_clients > 0);
 
-/** Ambient asbplayer active-tab awareness (asbplayer-context event). */
 export const asbContext = writable<ipc.AsbplayerContext>({
 	has_active_tab: false,
 	active_title: null,
@@ -42,7 +40,6 @@ export async function seekTimestamp(seconds: number, label: string): Promise<voi
 	}
 }
 
-/** Video (and subtitles) awaiting an mpv executable — drives the panel's "Locate mpv…" row. */
 export const mpvLocatePrompt = writable<{ video: string; subtitles: string | null } | null>(null);
 
 async function tryLaunchMpv(video: string, subtitles: string | null = null): Promise<boolean> {
@@ -56,8 +53,6 @@ async function tryLaunchMpv(video: string, subtitles: string | null = null): Pro
 	}
 }
 
-/** Launch mpv on the loaded file's video with the subtitles Yomine loaded; returns true
- * when mpv launched. */
 export async function launchMpvVideo(): Promise<boolean> {
 	const file = get(fileResult);
 	if (!file?.local_video) return false;
@@ -65,12 +60,9 @@ export async function launchMpvVideo(): Promise<boolean> {
 	return tryLaunchMpv(file.local_video, timed ? file.source_file.original_file : null);
 }
 
-/** Persist a user-located mpv executable, then retry the pending launch. */
 export async function locateMpvAndRetry(): Promise<boolean> {
 	const exe = await ipc.openExecutableDialog();
 	if (!exe) return false;
-	// Dynamic: a static './settings' import closes a module cycle that hits
-	// controls.ts's top-level fileResult.subscribe before file.ts initializes.
 	const { setMpvPath } = await import('./settings');
 	await setMpvPath(exe);
 	const pending = get(mpvLocatePrompt);
@@ -78,8 +70,6 @@ export async function locateMpvAndRetry(): Promise<boolean> {
 	return tryLaunchMpv(pending.video, pending.subtitles);
 }
 
-/** Returns success so the picker can close. Cue timestamps come through, so
- * seek/👁 work immediately on the loaded table. */
 export async function loadFromAsbplayer(
 	media: ipc.BoundMedia,
 	trackNumbers: number[] | null

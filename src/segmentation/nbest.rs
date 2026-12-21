@@ -1,8 +1,3 @@
-//! Targeted N-best rescue: when the 1-best path yields a content word whose
-//! (form, reading) no frequency dictionary corroborates, alternate
-//! tokenizations of that span are tried and one whose words all validate is
-//! spliced in. Worst case is always "1-best unchanged".
-
 use vibrato::tokenizer::worker::Worker;
 use wana_kana::{
     ConvertJapanese,
@@ -55,8 +50,6 @@ pub fn rescue_words(
     let paths = collect_paths(worker, 0);
 
     for span in flagged_spans {
-        // Splices shift indices, so re-locate the word by byte span each pass;
-        // a span consumed by an earlier rescue no longer flags.
         let Some(idx) = (0..words.len())
             .find(|&i| word_span(&words[i]) == span && is_suspicious(&words, i, frequency_manager))
         else {
@@ -65,9 +58,6 @@ pub fn rescue_words(
         let mut rescued = paths
             .iter()
             .any(|(_, tokens)| try_rescue_at(&mut words, idx, span, tokens, frequency_manager));
-        // Whole-sentence paths may not vary at the flagged span; retry on the
-        // span alone, then with one word of left context (つけた|けれ can only
-        // re-fuse across the boundary).
         let mut fragments = vec![span];
         if idx > 0 {
             fragments.push((word_span(&words[idx - 1]).0, span.1));
@@ -170,8 +160,6 @@ fn needs_rescue(word: &Word, frequency_manager: &FrequencyManager) -> bool {
     rescue_eligible(word) && !validates(word, frequency_manager)
 }
 
-/// Content words a frequency dictionary is expected to back: kanji forms, or
-/// kana forms of 3+ chars. Proper nouns and short kana words legitimately lack data.
 fn rescue_eligible(word: &Word) -> bool {
     if !is_content(&word.part_of_speech)
         || word.tokens.iter().any(|t| t.pos2 == UnidicTag::Koyuumeishi)
@@ -182,8 +170,6 @@ fn rescue_eligible(word: &Word) -> bool {
     contains_kanji(surface) || (surface.is_kana() && surface.chars().count() >= 3)
 }
 
-/// Attempt to replace the word at `idx` (flagged span `(s, e)`) with words
-/// parsed from the alternate path's tokens. Returns true when spliced.
 fn try_rescue_at(
     words: &mut Vec<Word>,
     idx: usize,
@@ -201,8 +187,6 @@ fn try_rescue_at(
     }
     let cover = (path_tokens[i0].start_byte, path_tokens[j0].end_byte);
 
-    // The replaced range must line up with 1-best word boundaries, allowing at
-    // most one extra word on each side of the flagged one.
     let (mut a, mut b) = (idx, idx);
     while cover.0 < word_span(&words[a]).0 {
         if a == 0 || idx - a >= 1 {
@@ -218,8 +202,6 @@ fn try_rescue_at(
     }
     let target = (word_span(&words[a]).0, word_span(&words[b]).1);
 
-    // Widen the token range out to those word boundaries; if it still doesn't
-    // tile exactly (a token crosses the boundary), reject this path.
     let mut i = i0;
     while i > 0 && path_tokens[i - 1].end_byte > target.0 {
         i -= 1;
@@ -287,7 +269,6 @@ fn is_content(pos: &POS) -> bool {
     )
 }
 
-/// The surface the pipeline will mine from this word (mirrors `Term::from`).
 fn effective_surface(word: &Word) -> &str {
     match &word.main_word {
         Some(main) => &main.surface,
@@ -295,8 +276,6 @@ fn effective_surface(word: &Word) -> &str {
     }
 }
 
-/// True when some frequency dictionary corroborates the word's (form, reading)
-/// — via any deinflection candidate or the UniDic lemma pair.
 fn validates(word: &Word, frequency_manager: &FrequencyManager) -> bool {
     let (surface, reading, lemma, lemma_reading) = match &word.main_word {
         Some(m) => (&m.surface, &m.surface_hatsuon, &m.lemma_form, &m.lemma_hatsuon),

@@ -18,26 +18,22 @@ static LONG_VOWEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"([おこそとのほもよろごぞどぼぽ])お|([えけせてねへめれげぜでべぺ])え").unwrap()
 });
 
-//とおい -> とうい AND  けいたい -> けいたい
 impl NormalizeLongVowel for str {
     fn normalize_long_vowel(&self) -> Cow<'_, str> {
-        // Check if the string is hiragana
         if self.is_hiragana() {
             let re = &*LONG_VOWEL;
 
-            // Check if any replacement is needed
             if re.is_match(self) {
-                // Perform replacement only if a match is found
                 let replaced = re.replace_all(self, |captures: &regex::Captures| {
                     if let Some(o_row) = captures.get(1) {
                         format!("{}う", o_row.as_str())
                     } else if let Some(e_row) = captures.get(2) {
                         format!("{}い", e_row.as_str())
                     } else {
-                        captures[0].to_string() // Fallback (shouldn't be reached)
+                        captures[0].to_string()
                     }
                 });
-                Cow::Owned(replaced.to_string()) // Return owned string with changes
+                Cow::Owned(replaced.to_string())
             } else {
                 Cow::Borrowed(self)
             }
@@ -47,7 +43,6 @@ impl NormalizeLongVowel for str {
     }
 }
 
-/// Implement the trait for `String` by forwarding the method to `str`
 impl NormalizeLongVowel for String {
     fn normalize_long_vowel(&self) -> Cow<'_, str> {
         self.as_str().normalize_long_vowel()
@@ -78,18 +73,14 @@ pub fn harmonic_frequency(nums: &[u32]) -> Option<u32> {
     }
 }
 
-/// Normalize Japanese text for comparison
 pub fn is_kanji_char(c: char) -> bool {
     matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '々')
 }
 
 pub fn normalize_japanese_text(text: &str) -> String {
-    // Only convert to hiragana for consistent kana comparison, preserve actual characters
     text.to_hiragana().normalize_long_vowel().to_string()
 }
 
-/// The reading in the surface's script, spelled as written (おねえさん, not おねいさん);
-/// comparisons normalize long vowels themselves.
 pub fn normalize_reading(surface: &str, reading: &str) -> String {
     if surface.is_katakana() {
         reading.to_katakana()
@@ -103,7 +94,6 @@ pub fn text_matches_search(text: &str, query: &str) -> bool {
         return true;
     }
 
-    // First try normalized Japanese matching (handles romaji → hiragana, katakana → hiragana, etc.)
     let normalized_text = normalize_japanese_text(text);
     let normalized_query = normalize_japanese_text(query);
 
@@ -111,7 +101,6 @@ pub fn text_matches_search(text: &str, query: &str) -> bool {
         return true;
     }
 
-    // Also try case-insensitive ASCII matching for English text (e.g., POS names)
     let text_lower = text.to_lowercase();
     let query_lower = query.to_lowercase();
 
@@ -156,7 +145,6 @@ pub fn pairwise_deinflection(word: &str, reading: &str) -> Vec<(String, String)>
 
     let deinflections = deinflect(word);
 
-    // Early return if no further deinflection is needed
     if deinflections.is_empty() {
         return results;
     }
@@ -175,7 +163,6 @@ pub fn deserialize_number_or_numeric_string<'de, D>(deserializer: D) -> Result<u
 where
     D: Deserializer<'de>,
 {
-    // Use serde_json::Value as an intermediate type to handle both numbers and strings
     let value = serde_json::Value::deserialize(deserializer)?;
 
     match value {
@@ -190,14 +177,12 @@ where
                 Err(serde::de::Error::custom("number cannot be converted to u32"))
             }
         }
-        // Handle JSON strings (e.g., "123")
         serde_json::Value::String(s) => match s.parse::<u32>() {
             Ok(num) => Ok(num),
             Err(_) => {
                 Err(serde::de::Error::custom(format!("string '{}' is not a valid number", s)))
             }
         },
-        // Reject anything else (e.g., objects, arrays, booleans)
         _ => Err(serde::de::Error::custom(format!(
             "expected a number or numeric string, got: {}",
             value
@@ -211,8 +196,6 @@ mod tests {
 
     #[test]
     fn test_pairwise_deinflection_non_japanese_bytes() {
-        // Subtitle debris (ASCII dash + full-width paren) and 4-byte kanji used
-        // to panic inside jp-deinflector's byte-stepping suffix scan.
         for (word, reading) in [("-（御", "-（ご"), ("𠮟った", "しかった")] {
             let result = pairwise_deinflection(word, reading);
             assert_eq!(result, vec![(word.to_string(), reading.to_string())]);
@@ -227,7 +210,7 @@ mod tests {
         let expected = vec![
             ("行った".to_string(), "いった".to_string()),
             ("行く".to_string(), "いく".to_string()),
-            ("行う".to_string(), "いう".to_string()), // We filter out weird results later
+            ("行う".to_string(), "いう".to_string()),
             ("行つ".to_string(), "いつ".to_string()),
             ("行る".to_string(), "いる".to_string()),
             ("行っる".to_string(), "いっる".to_string()),

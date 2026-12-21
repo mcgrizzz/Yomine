@@ -13,9 +13,6 @@ use super::{
     word::POS,
 };
 
-/**
- * These rules are not necessarily how an online parser would parse like ichi.moe. We want to prioritize minable terms and what we will be adding and checking against in our dictionary
- * */
 pub fn create_default_rules() -> Vec<Rule> {
     vec![
         Rule {
@@ -188,7 +185,6 @@ pub fn create_default_rules() -> Vec<Rule> {
             },
         },
         Rule {
-            // Unlike honorifics, the prefix is part of the word (新学期, not 学期).
             name: "Prefix Noun",
             current: TokenMatcher {
                 pos1: Matcher::Any(vec![UnidicTag::Settouji]),
@@ -287,9 +283,6 @@ pub fn create_default_rules() -> Vec<Rule> {
                 main_word_policy: Some(MainWordPolicy::MineCompleteCitation),
             },
         },
-        // A verb-forming suffix (ぶる, めく) makes a verb of the noun, which is rarely a word of
-        // its own (子ぶる, from いい子ぶる): it stays a verb, and phrase promotion joins the
-        // whole word when a dictionary lists it.
         Rule {
             name: "Verbal suffix after noun",
             current: TokenMatcher {
@@ -310,8 +303,6 @@ pub fn create_default_rules() -> Vec<Rule> {
                 main_word_policy: None,
             },
         },
-        // A suffix that forms an adjective (子供っぽい) or a na-adjective (一時的, 不安げ) makes
-        // the noun one.
         Rule {
             name: "Adjectival suffix to noun",
             current: TokenMatcher {
@@ -392,8 +383,6 @@ pub fn create_default_rules() -> Vec<Rule> {
                 main_word_policy: None,
             },
         },
-        // The stem keeps its い-form lemma (悪 → 悪い), so attaching the
-        // suffix's lemma would corrupt it (悪いそう); surface only.
         Rule {
             name: "Sou(appearance) after adjective stem",
             current: TokenMatcher {
@@ -474,8 +463,6 @@ pub fn create_default_rules() -> Vec<Rule> {
                 main_word_policy: None,
             },
         },
-        // Same as the そう rule: the stem keeps its い-form lemma (楽し → 楽しい),
-        // so attaching the suffix's lemma would corrupt it; surface only.
         Rule {
             name: "Na-adj-suffix after adjective stem",
             current: TokenMatcher {
@@ -609,7 +596,7 @@ pub fn create_default_rules() -> Vec<Rule> {
                 main_word_policy: Some(MainWordPolicy::UseFirstToken),
             },
         },
-        // this is good for names that get split wrong...
+        // UniDic splits katakana names it doesn't know into pieces.
         Rule {
             name: "Consecutive Katakana Binding",
             current: TokenMatcher {
@@ -626,7 +613,6 @@ pub fn create_default_rules() -> Vec<Rule> {
                 main_word_policy: None,
             },
         },
-        //Expensive rule... But should catch a bunch of the terms that usually spam our table.
         Rule {
             name: "Repetitive Katakana Onomatopoeia",
             current: TokenMatcher {
@@ -639,10 +625,9 @@ pub fn create_default_rules() -> Vec<Rule> {
 
                     let chars: Vec<char> = token.surface.chars().collect();
                     if chars.len() < 3 {
-                        return false; // Too short
+                        return false;
                     }
 
-                    // Check for 3+ consecutive repetitions of 1-2 character patterns
                     for pattern_len in 1..=2 {
                         if chars.len() < pattern_len * 3 {
                             continue;
@@ -662,7 +647,6 @@ pub fn create_default_rules() -> Vec<Rule> {
                                 }
                             }
 
-                            // 3+ repetitions = likely sound effect
                             if consecutive_matches >= 3 {
                                 return true;
                             }

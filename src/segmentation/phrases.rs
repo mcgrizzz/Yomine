@@ -1,6 +1,3 @@
-//! Phrase promotion: which runs of a sentence's words become one term (二日酔い, やり方,
-//! しょうがない), and why the others don't.
-
 use super::{
     grammar,
     tokenizer::{
@@ -27,25 +24,16 @@ use crate::{
 };
 
 const MIN_CHARS: usize = 4;
-/// Kanji noun compounds (複合体), JMdict words UniDic splits (居+場所) and JMdict phrases with
-/// a kanji (何度も) can be this short.
 const MIN_CHARS_WORD: usize = 3;
-/// A JMdict word all in kanji (聖杖, split 聖 + 杖) can be this short.
 const MIN_CHARS_KANJI_WORD: usize = 2;
 
-/// Why a run of words isn't promoted.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Rejected {
-    /// Starts or ends with a particle, and JMdict doesn't list it.
     Endpoint,
-    /// No frequency list ranks it.
     Unranked,
     TooShort,
-    /// お + a verb stem before ください or になる.
     PoliteVerb,
-    /// お + a verb stem that starts a listed phrase (お迎えに来る is お + 迎えに来る).
     PhraseInside,
-    /// Opens with a particle (につれて), yet its verb goes on into a subsidiary verb (連れていく).
     VerbChain,
     /// JMdict doesn't list it: frequency lists carry n-grams of words that only happen to sit
     /// together (どうする, 探し続ける, 戦闘経験).
@@ -53,17 +41,14 @@ pub enum Rejected {
     /// Opens with the そう of appearance (できそうです), which belongs to the word before it;
     /// JMdict's そうです and そうですね are the adverb そう.
     AppearanceSou,
-    /// JMdict lists it as a kind of expression the user's mining options leave out.
     Expression,
 }
 
 pub(super) struct Phrase {
     pub term: Term,
-    /// The words inside it stop being terms of their own.
     pub hides_parts: bool,
 }
 
-/// One sentence's words, before any phrase is added, and what is known about each.
 pub(super) struct Context<'a> {
     pub terms: &'a [Term],
     pub facts: &'a [WordFacts],
@@ -71,17 +56,12 @@ pub(super) struct Context<'a> {
     pub options: &'a TermOptions,
 }
 
-/// What phrase promotion needs to know about a word, from its UniDic tokens.
 pub(super) struct WordFacts {
-    /// The type of a word ending in this one, where it isn't this word's own.
     ending_type: Option<POS>,
     grammatical: bool,
     rule_citation: bool,
-    /// Ends in the conjunctive て/で (連れて).
     pub(super) te_form: bool,
-    /// A subsidiary verb or adjective (いく in 連れていく).
     pub(super) subsidiary: bool,
-    /// は or も, which can come between a て-form and its subsidiary verb (教えてはくれない).
     pub(super) te_link: bool,
     appearance_sou: bool,
 }
@@ -104,7 +84,6 @@ impl WordFacts {
     }
 }
 
-/// The phrase over `terms[start..=end]`, or why there is none.
 pub(super) fn judge(ctx: &Context, start: usize, end: usize) -> Result<Phrase, Rejected> {
     let subrange = &ctx.terms[start..=end];
     let first = &subrange[0];
@@ -132,8 +111,6 @@ pub(super) fn judge(ctx: &Context, start: usize, end: usize) -> Result<Phrase, R
         .all(|t| matches!(t.part_of_speech, POS::Noun | POS::CompoundNoun | POS::ProperNoun));
     let all_content_words = subrange.iter().all(phrase_endpoint_ok);
     let kanji_noun_compound = all_nouns && phrase.lemma_form.chars().all(is_kanji_char);
-    // A JMdict phrase is no junk n-gram, and it reads as one unit even
-    // around a particle (しょうがない).
     let listed_phrase = jmdict_lexicon::is_phrase(&phrase.surface_form)
         || jmdict_lexicon::is_phrase(&phrase.lemma_form);
     let jmdict_word = jmdict_lexicon::is_word(&phrase.surface_form)
@@ -161,7 +138,6 @@ pub(super) fn judge(ctx: &Context, start: usize, end: usize) -> Result<Phrase, R
         return Err(Rejected::TooShort);
     }
 
-    // A phrase opening with a particle (につれて, について) is grammar that ends its clause.
     if first.part_of_speech == POS::Postposition
         && ctx.facts[end].te_form
         && ctx.facts.get(end + 1).is_some_and(|f| f.subsidiary)
@@ -203,10 +179,8 @@ pub(super) fn judge(ctx: &Context, start: usize, end: usize) -> Result<Phrase, R
     }
     phrase.part_of_speech =
         phrase_type(all_nouns, word, last, &ctx.facts[end].ending_type, jmdict_type);
-    // JMdict's verbs, adjectives and adverbs among them are vocabulary (ありえない, わけない).
     phrase.auto_skip.grammar = ctx.facts[start..=end].iter().all(|f| f.grammatical)
         && !matches!(phrase.part_of_speech, POS::Verb | POS::Adjective | POS::Adverb);
-    // A phrase of loanwords is as unlike English as its least English part.
     let parts: Option<Vec<_>> = subrange.iter().map(|t| t.auto_skip.loan_source()).collect();
     if let Some(source) = parts.and_then(|parts| parts.into_iter().max()) {
         phrase
@@ -220,9 +194,6 @@ pub(super) fn judge(ctx: &Context, start: usize, end: usize) -> Result<Phrase, R
     Ok(Phrase { term: phrase, hides_parts })
 }
 
-/// JMdict's type where it gives one (本当に an adverb). Otherwise a word takes the type of its
-/// last part (用心深い is an adjective), or the type that part forms (`type_as_last_piece`:
-/// やり方 is a noun); anything else is an expression.
 fn phrase_type(
     all_nouns: bool,
     word: bool,
@@ -240,9 +211,6 @@ fn phrase_type(
     }
 }
 
-/// The type of a word that ends in `word`, where it isn't `word`'s own: a suffix's is the type
-/// it forms (やり方 a noun, 嫌がる a verb), a bare verb stem names a noun (お迎え), and a
-/// number ends a noun (朝イチ).
 fn type_as_last_piece(word: &Word) -> Option<POS> {
     let first = word.tokens.first()?;
     if first.pos1 == UnidicTag::Setsubiji {

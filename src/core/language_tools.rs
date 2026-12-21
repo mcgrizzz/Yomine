@@ -14,11 +14,6 @@ use crate::{
     jlpt::JlptDatabase,
 };
 
-/// Shared, heavy language resources loaded once and reused across the app.
-///
-/// This lives in `core` (not a UI layer) so both the egui frontend and the Tauri
-/// backend can hold it. None of these fields are serialized; they are kept behind
-/// `Arc` and handed to the analysis pipeline.
 #[derive(Clone)]
 pub struct LanguageTools {
     pub tokenizer: Arc<Tokenizer>,

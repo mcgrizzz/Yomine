@@ -1,13 +1,8 @@
-// Multi-select for batch mining (issue #114), keyed by `termKey`.
-// No module-scope store access: player→mining→selection is an import cycle
-// (TDZ crash) — the fileResult prune subscription lives in hydrate.ts.
-
 import { derived, writable } from 'svelte/store';
 import type { TimeStampDto } from '$lib/ipc';
 
 export const selectedTerms = writable<Set<string>>(new Set());
 
-/** No table row, so kept out of `selectedTerms`: hydrate.ts prunes that to live keys. */
 export interface AdhocQueued {
 	key: string;
 	lemma: string;
@@ -21,7 +16,6 @@ export interface AdhocQueued {
 
 export const adhocQueue = writable<AdhocQueued[]>([]);
 
-/** Everything staged for the next batch, rows and ad-hoc entries alike. */
 export const queuedCount = derived(
 	[selectedTerms, adhocQueue],
 	([$selected, $adhoc]) => $selected.size + $adhoc.length
@@ -50,12 +44,9 @@ export interface QueuedMineOption {
 	formatName?: string;
 	scanText?: string;
 	occIdx?: number;
-	/** Pin came from a ⏮/⏭ press rather than the search jump; gates conflict auto-swap. */
 	userChosen?: boolean;
 }
 
-/** Entry/format chosen via the popover's Queue button, keyed by termKey.
- * Missing key = defaults (first entry, first format). */
 export const queuedMineOptions = writable<Record<string, QueuedMineOption>>({});
 
 function dropMineOptions(keys: string[]): void {
@@ -111,7 +102,6 @@ export function setSelected(
 		});
 }
 
-/** Select a term for batch mining with a specific Yomitan entry/format. */
 export function queueWithEntry(
 	key: string,
 	entryIndex: number,
@@ -123,7 +113,6 @@ export function queueWithEntry(
 	queuedMineOptions.update((m) => ({ ...m, [key]: { entryIndex, formatName, scanText, ...pin } }));
 }
 
-/** Change the card format of a queued term (the Details panel's selector). */
 export function setQueuedFormat(key: string, formatName: string): void {
 	queuedMineOptions.update((m) => ({ ...m, [key]: { ...m[key], formatName } }));
 }

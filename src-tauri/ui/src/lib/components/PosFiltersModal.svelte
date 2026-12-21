@@ -1,6 +1,4 @@
 <script lang="ts">
-	// Staged edits; Save both persists the defaults AND applies them to the live
-	// table. Cancel reverts but keeps the modal open (egui behavior).
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
@@ -12,7 +10,6 @@
 		savePosFilters
 	} from '$lib/stores';
 
-	// NounExpression is intentionally absent (hidden but still saved).
 	const NOUN_CHILDREN = ['ProperNoun', 'CompoundNoun', 'AdjectivalNoun', 'SuruVerb'];
 	const OTHER_CHIPS = [
 		'Interjection',
@@ -37,7 +34,6 @@
 		'Unknown'
 	];
 
-	// Seeds from the *live* table state, not the saved defaults.
 	const form = settingsDraft({
 		open: posModalOpen,
 		initial: {} as Record<string, boolean>,
@@ -59,7 +55,6 @@
 			form.commit();
 			posModalOpen.set(false);
 		}
-		// On failure the lastError banner shows; staged state stays for a retry.
 	}
 
 	function restoreDefault() {
@@ -76,7 +71,6 @@
 	oninteract={form.disarm}
 >
 	<div class="chips">
-		<!-- Parent "Noun" chip; its sub-categories grey out when it's off. -->
 		<button
 			class="chip parent"
 			class:on={nounOn}
@@ -117,8 +111,6 @@
 </Modal>
 
 <style>
-	/* egui flows chips top-to-bottom into width-based columns; CSS multi-column
-	   gives the same vertical fill. */
 	.chips {
 		columns: 10rem;
 		column-gap: 0.5rem;

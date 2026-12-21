@@ -26,19 +26,16 @@ impl WebSocketManager {
     }
 
     pub fn restart_server(&mut self, port: u16) -> Result<(), YomineError> {
-        // Shutdown existing server if it exists
         if let Some(server) = &self.server {
             println!("[WS] Shutting down existing WebSocket server...");
             server.shutdown()?;
             println!("[WS] Server shutdown completed");
         }
 
-        // Clear the old server reference
         self.server = None;
 
         println!("[WS] Starting new WebSocket server on port {}...", port);
 
-        // Start new server with new port
         self.server = WebSocketServer::start_server(port);
 
         if self.server.is_none() {
@@ -64,7 +61,7 @@ impl WebSocketManager {
         if let Some(server) = &self.server {
             server.get_server_port()
         } else {
-            8766 // Default port
+            8766
         }
     }
 
@@ -89,6 +86,6 @@ impl WebSocketManager {
 
 impl Default for WebSocketManager {
     fn default() -> Self {
-        Self::new(8766) // Default port
+        Self::new(8766)
     }
 }

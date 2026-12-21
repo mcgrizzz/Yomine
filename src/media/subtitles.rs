@@ -1,6 +1,3 @@
-//! A video's subtitles: files beside it with the same name, and text tracks embedded in it,
-//! extracted to files the loader can open.
-
 use std::{
     cmp::Ordering,
     collections::HashSet,
@@ -48,22 +45,18 @@ const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SubtitleChoice {
-    /// Unique within one video: `file:<name>` or `stream:<index>`.
     pub id: String,
     pub label: String,
     pub language: Option<String>,
     pub lines: usize,
-    /// `None` for a track that can't be loaded, with the reason in `unusable`.
     pub path: Option<PathBuf>,
     pub unusable: Option<String>,
 }
 
-/// Japanese or untagged: what can be mined. Other languages are left out.
 pub fn is_candidate(choice: &SubtitleChoice) -> bool {
     choice.language.is_none() || is_japanese(choice.language.as_deref())
 }
 
-/// The languages of subtitles that aren't candidates, to say what a video does have.
 pub fn other_languages(choices: &[SubtitleChoice]) -> Vec<String> {
     let mut names: Vec<String> = choices
         .iter()
@@ -84,7 +77,6 @@ fn extension(path: &Path) -> Option<String> {
 
 const TAG_FLAGS: &[&str] = &["forced", "sdh", "cc", "hi", "signs", "songs", "full", "default"];
 
-/// ffmpeg's three-letter code for a language as subtitle names write it.
 fn language_code(part: &str) -> Option<&'static str> {
     Some(match part {
         "ja" | "jp" | "jpn" | "jap" | "japanese" => "jpn",
@@ -101,7 +93,6 @@ fn language_code(part: &str) -> Option<&'static str> {
     })
 }
 
-/// Whether one dotted part of a name is a language tag: `ja`, `ja-JP`, `ja[cc]`, `forced`.
 fn is_language_tag(part: &str) -> bool {
     let part = part.to_ascii_lowercase();
     let (part, bracketed) = match part.strip_suffix(']').and_then(|p| p.split_once('[')) {
@@ -115,7 +106,6 @@ fn is_language_tag(part: &str) -> bool {
         && bracketed.is_none_or(|f| TAG_FLAGS.contains(&f.as_str()))
 }
 
-/// A subtitle file's stem without its language tag: `ep01` for `ep01.jpn.forced`.
 pub fn strip_language_tag(stem: &str) -> &str {
     let mut base = stem;
     while let Some((rest, part)) = base.rsplit_once('.') {
@@ -127,8 +117,6 @@ pub fn strip_language_tag(stem: &str) -> &str {
     base
 }
 
-/// The language tag in `ep01.ja.srt`, normalised to ffmpeg's three-letter codes.
-/// Tags can carry flags too: `jpn.forced`, `ja-JP`, `en.sdh`.
 fn tag_language(tag: &str) -> (Option<String>, Vec<String>) {
     let mut language = None;
     let mut flags = Vec::new();
@@ -137,7 +125,6 @@ fn tag_language(tag: &str) -> (Option<String>, Vec<String>) {
             Some(code) if language.is_none() => language = Some(code.to_string()),
             Some(_) => {}
             None if TAG_FLAGS.contains(&part.as_str()) => flags.push(part),
-            // A region after the language, as in ja-JP.
             None if language.is_some() => {}
             None => language = Some(part),
         }
@@ -145,7 +132,6 @@ fn tag_language(tag: &str) -> (Option<String>, Vec<String>) {
     (language, flags)
 }
 
-/// `ep01.srt` and `ep01.ja.ass` for `ep01.mkv`.
 pub fn sidecars(video: &Path) -> Vec<SubtitleChoice> {
     let (Some(dir), Some(stem)) = (video.parent(), video.file_stem().and_then(|s| s.to_str()))
     else {
@@ -181,8 +167,6 @@ pub fn sidecars(video: &Path) -> Vec<SubtitleChoice> {
     found
 }
 
-/// The language tag of a subtitle file named for the video `stem`: `ja` for `ep01.ja.srt`,
-/// empty for `ep01.srt`.
 fn sidecar_tag<'a>(stem: &str, path: &'a Path) -> Option<&'a str> {
     if !extension(path).is_some_and(|e| SUBTITLE_EXTENSIONS.contains(&e.as_str())) {
         return None;
@@ -201,7 +185,6 @@ fn sidecar_tag<'a>(stem: &str, path: &'a Path) -> Option<&'a str> {
     }
 }
 
-/// The video beside a subtitle file whose name it starts with, the longest where several do.
 pub fn sibling_video(subtitle: &Path) -> Option<PathBuf> {
     std::fs::read_dir(subtitle.parent()?)
         .ok()?
@@ -215,8 +198,6 @@ pub fn sibling_video(subtitle: &Path) -> Option<PathBuf> {
         .map(|(_, path)| path)
 }
 
-/// A folder's videos, and its Japanese or untagged subtitle files that no video there pairs
-/// with: what opening one of its episodes would load.
 pub fn episodes_in(dir: &Path) -> Vec<(PathBuf, Metadata)> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     // A directory listing on Windows carries each file's metadata, so this asks for nothing
@@ -243,7 +224,6 @@ pub fn episodes_in(dir: &Path) -> Vec<(PathBuf, Metadata)> {
     files.iter().filter(|(path, _)| is_video(path) || unpaired_japanese(path)).cloned().collect()
 }
 
-/// Whether a Japanese or untagged subtitle file sits beside the video.
 pub fn has_minable_beside(video: &Path) -> bool {
     let (Some(dir), Some(stem)) = (video.parent(), video.file_stem().and_then(|s| s.to_str()))
     else {
@@ -254,7 +234,6 @@ pub fn has_minable_beside(video: &Path) -> bool {
     minable_among(stem, &files)
 }
 
-/// Whether one of `files` is a Japanese or untagged subtitle file for the video `stem`.
 fn minable_among(stem: &str, files: &[PathBuf]) -> bool {
     files.iter().any(|path| {
         sidecar_tag(stem, path).is_some_and(|tag| {
@@ -264,14 +243,11 @@ fn minable_among(stem: &str, files: &[PathBuf]) -> bool {
     })
 }
 
-/// Whether the video holds a Japanese or untagged text track.
 pub fn has_minable_track(video: &Path, ffmpeg: &Ffmpeg) -> Result<bool, YomineError> {
     let tracks = embedded(video, &ffmpeg.probe(video)?)?;
     Ok(tracks.iter().any(|t| is_candidate(t) && t.path.is_some()))
 }
 
-/// The videos among `paths`, each folder standing for the videos at its top level, in
-/// natural order ("ep2" before "ep10").
 pub fn videos_in(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut videos: Vec<PathBuf> = paths
         .iter()
@@ -289,9 +265,6 @@ pub fn videos_in(paths: &[PathBuf]) -> Vec<PathBuf> {
     videos
 }
 
-/// Calls `found` with each folder under `root` (itself included) that holds videos, and
-/// them in the order `videos_in` gives, each with whether a Japanese or untagged subtitle
-/// file sits beside it. Reads each folder once, parents before children.
 pub fn video_folders(root: &Path, found: &mut impl FnMut(&Path, Vec<(PathBuf, bool)>)) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -324,9 +297,6 @@ pub fn video_folders(root: &Path, found: &mut impl FnMut(&Path, Vec<(PathBuf, bo
     }
 }
 
-/// Orders a folder's videos by episode when each is a different one, so a season stays in
-/// order when its files are named in different patterns. A folder of several shows repeats
-/// episode numbers, and keeps name order.
 fn order_by_episode(videos: &mut [PathBuf]) {
     let episode = |video: &PathBuf| match parse_filename(&video.to_string_lossy()) {
         MediaType::TvShow { season, episode: Some(episode), .. } => Some((season, episode)),
@@ -397,9 +367,6 @@ fn language_name(code: Option<&str>) -> String {
     }
 }
 
-/// The video's embedded subtitles as the probe lists them, without extracting any. `lines`
-/// is the cue count the muxer recorded, 0 when it didn't, or the real count once a track is
-/// extracted. Extracted files are cached by the video's path, size and modification time.
 pub fn embedded(video: &Path, info: &MediaInfo) -> Result<Vec<SubtitleChoice>, YomineError> {
     let dir = get_shared_file_path("local_subtitles");
     let key = cache_key(video)?;
@@ -443,7 +410,6 @@ pub fn extract(
     video: &Path,
     choices: &mut [SubtitleChoice],
 ) -> Result<(), YomineError> {
-    // Stream index, output file, and whether the codec can be copied as is.
     let missing: Vec<(usize, PathBuf, bool)> = choices
         .iter()
         .filter_map(|c| {
@@ -491,8 +457,6 @@ fn count_cues(text: &str) -> usize {
     text.lines().filter(|l| l.contains("-->") || l.starts_with("Dialogue:")).count()
 }
 
-/// A Japanese track, otherwise an untagged one. Among several, the one with the most cues:
-/// a signs track has far fewer than the dialogue. Ties go to the earlier choice.
 pub fn default_choice(choices: &[SubtitleChoice]) -> Option<&SubtitleChoice> {
     let best = |keep: &dyn Fn(&SubtitleChoice) -> bool| {
         choices

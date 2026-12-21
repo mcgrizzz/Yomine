@@ -1,6 +1,3 @@
-//! A pinned ffmpeg build for systems without one, from the release the "Mirror ffmpeg"
-//! workflow publishes. That release is never replaced, so each file keeps its hash.
-
 use std::{
     fs::File,
     io::BufReader,
@@ -28,7 +25,6 @@ use crate::{
 
 const MIRROR: &str = "https://github.com/mcgrizzz/Yomine/releases/download/ffmpeg-9.0.2";
 
-/// OS, architecture, file in the mirror, and its SHA-256.
 const BUILDS: &[(&str, &str, &str, &str)] = &[
     (
         "windows",
@@ -77,7 +73,6 @@ fn build() -> Option<(&'static str, &'static str)> {
         .map(|(.., file, sha256)| (*file, *sha256))
 }
 
-/// Blocking.
 pub fn install(progress: Option<&(dyn Fn(String) + Send)>) -> Result<PathBuf, YomineError> {
     let (file, sha256) = build().ok_or_else(|| {
         YomineError::Custom("No ffmpeg download is available for this system".into())

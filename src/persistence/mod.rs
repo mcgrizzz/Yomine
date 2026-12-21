@@ -51,7 +51,6 @@ pub fn get_shared_file_path(filename: &str) -> PathBuf {
     get_app_data_dir().join(filename)
 }
 
-/// Write via a temp file and rename, so a crash leaves the previous contents intact.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

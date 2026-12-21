@@ -1,6 +1,4 @@
 <script lang="ts">
-	// Create/edit user themes with live preview: edits apply to :root while the
-	// modal is open and revert to the saved theme on close.
 	import { untrack } from 'svelte';
 	import { emit } from '@tauri-apps/api/event';
 	import Modal from './Modal.svelte';
@@ -25,7 +23,6 @@
 		initial
 	}: {
 		open: boolean;
-		/** User theme name to edit; null = create a new theme. */
 		initial: string | null;
 	} = $props();
 
@@ -71,7 +68,6 @@
 		colors = { ...from.colors };
 	}
 
-	// Preview locally AND broadcast so the main window shows the edit too.
 	$effect(() => {
 		if (!open) return;
 		const preview = { id: 'preview', label: name, dark, colors: { ...colors } };
@@ -148,7 +144,6 @@
 			? library.map((t) => (t.name === originalName ? theme : t))
 			: [...library, theme];
 		if (!(await saveUserThemes(list))) return;
-		// A rename must follow the theme into any preferred slot referencing it.
 		const slots: { theme_dark?: string; theme_light?: string } = {};
 		if (originalName && originalName !== trimmed) {
 			const oldId = userThemeId(originalName);
@@ -236,7 +231,6 @@
 	{#snippet footer()}
 		<footer>
 			<button class="primary" disabled={invalid} onclick={save}>Save Theme</button>
-			<!-- Without stopPropagation the dialog's oninteract disarms the guard this just armed. -->
 			<button
 				onclick={(e) => {
 					e.stopPropagation();

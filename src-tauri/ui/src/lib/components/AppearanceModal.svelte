@@ -1,7 +1,4 @@
 <script lang="ts">
-	// Staged, but live-previews while adjusting so the user can judge readability;
-	// Discard Changes/✕/backdrop revert the preview to the saved value. Themes are picked
-	// in their own window and apply at once, so they stay out of the draft.
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
@@ -56,7 +53,6 @@
 	});
 	const draft = $derived(form.value);
 
-	// Closing without saving drops the preview.
 	$effect(() => {
 		zoomPreview.set($appearanceModalOpen ? draft.pct / 100 : null);
 	});

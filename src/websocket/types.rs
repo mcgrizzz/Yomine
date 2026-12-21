@@ -26,16 +26,8 @@ impl Default for ServerState {
 
 #[derive(Debug, Clone)]
 pub enum ServerCommand {
-    SendToClients {
-        json: String,
-        clients: Vec<mpsc::Sender<String>>,
-    },
-    /// An inbound `"response"` message: routed to a pending request by
-    /// `messageId`, else treated as a seek confirmation (the original protocol).
-    ProcessResponse {
-        message_id: String,
-        body: Option<serde_json::Value>,
-    },
+    SendToClients { json: String, clients: Vec<mpsc::Sender<String>> },
+    ProcessResponse { message_id: String, body: Option<serde_json::Value> },
     Shutdown,
 }
 
@@ -65,7 +57,6 @@ pub(crate) struct CommandResponse {
     pub body: Option<serde_json::Value>,
 }
 
-/// Outbound request in asbplayer's external-API shape (docs/reference/external-api.md).
 #[derive(Debug, Serialize)]
 pub(crate) struct RequestCommand {
     pub command: String,
@@ -74,7 +65,6 @@ pub(crate) struct RequestCommand {
     pub body: serde_json::Value,
 }
 
-/// One subtitle track loaded for a bound media (`get-bound-media`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubtitleTrack {
@@ -82,7 +72,6 @@ pub struct SubtitleTrack {
     pub file_name: String,
 }
 
-/// Media asbplayer is currently tracking (`get-bound-media`, extension v1.20+).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoundMedia {
@@ -121,9 +110,6 @@ fn deserialize_millis<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Resu
 }
 
 impl RemoteSubtitle {
-    /// Convert a cue into a pipeline `Sentence` — the same text cleaning as the
-    /// SRT parser, with the cue timing as the seekable timestamp. `None` when
-    /// nothing minable is left after cleanup.
     pub fn to_sentence(&self, id: usize, source_id: u32) -> Option<Sentence> {
         let text = crate::parser::clean_subtitle_text(&self.text);
         if text.is_empty() {
@@ -140,9 +126,6 @@ impl RemoteSubtitle {
     }
 }
 
-/// Serialize cues as an `.srt` document (raw cue text — the parsers do their own
-/// cleaning on read, matching what the live pipeline applied). Lets an asbplayer
-/// session be saved to disk and reopened like any subtitle file (issue #105).
 pub fn subtitles_to_srt(subtitles: &[RemoteSubtitle]) -> String {
     let mut out = String::new();
     for (i, cue) in subtitles.iter().enumerate() {
@@ -166,7 +149,7 @@ pub fn subtitles_to_srt(subtitles: &[RemoteSubtitle]) -> String {
     out
 }
 
-/// Milliseconds-from-start → `time::Time` (wraps at 24h, like subtitle formats).
+/// Milliseconds-from-start → `time::Time`, wrapping at 24h: rsubs-lib timestamps are `time::Time`.
 fn ms_to_time(ms: u64) -> Time {
     let h = ((ms / 3_600_000) % 24) as u8;
     let m = ((ms / 60_000) % 60) as u8;
@@ -179,7 +162,7 @@ fn ms_to_time(ms: u64) -> Time {
 pub struct SeekStatus {
     pub message_id: String,
     pub timestamp: f32,
-    pub timestamp_str: String, // Original timestamp string for display
+    pub timestamp_str: String,
     pub confirmed: bool,
     pub sent_time: std::time::Instant,
 }

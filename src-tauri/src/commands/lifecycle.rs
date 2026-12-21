@@ -1,5 +1,3 @@
-//! Lifecycle / tools commands (contracts/commands.md "Lifecycle / tools").
-
 use std::sync::{
     atomic::Ordering,
     Arc,
@@ -46,36 +44,28 @@ use crate::{
     state::AppState,
 };
 
-/// Build a boxed progress callback (the engine loaders take `Fn(String)`) that
-/// streams each message to the command's `Channel`.
 fn progress_callback(channel: Channel<LoadingMessage>) -> Box<dyn Fn(String) + Send> {
     Box::new(move |message: String| {
         let _ = channel.send(LoadingMessage::new(message));
     })
 }
 
-/// Idempotent: a second call after success just re-emits `ready`.
 #[tauri::command]
 pub async fn load_language_tools(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,
     progress: Channel<LoadingMessage>,
 ) -> Result<(), String> {
-    // Already loaded? Re-emit `ready` so a reloaded UI rehydrates its status.
     if state.lock().unwrap().language_tools.is_some() {
         let _ = app.emit(names::LANGUAGE_TOOLS_STATUS, LanguageToolsStatus::Ready);
         return Ok(());
     }
 
-    // `known_interval` and `term_options` come from settings; set on the tools once built
-    // (egui parity).
     let (known_interval, term_options) = {
         let guard = state.lock().unwrap();
         (guard.settings.anki_interval, guard.settings.term_options.clone())
     };
 
-    // The loaders block (dictionary download + parse), so run them off the async
-    // runtime; the `Channel` is `Send`/`Sync` and carries progress out.
     let progress_for_blocking = progress.clone();
     let loaded = tauri::async_runtime::spawn_blocking(move || -> Result<LanguageTools, String> {
         let _ = progress_for_blocking.send(LoadingMessage::new("Loading tokenizer..."));
@@ -133,8 +123,7 @@ pub async fn load_language_tools(
     }
 }
 
-/// The engine's `get_app_data_dir()` creates the dir if missing. Opening from
-/// Rust via the opener plugin bypasses JS scope — no extra capability needed.
+/// Opening from Rust via the opener plugin bypasses JS scope — no extra capability needed.
 #[tauri::command]
 pub fn open_data_folder(app: AppHandle) -> Result<(), String> {
     let dir = persistence::get_app_data_dir();
@@ -143,7 +132,6 @@ pub fn open_data_folder(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Save-dialog + write for theme export; `Ok(false)` = user cancelled.
 #[tauri::command]
 pub async fn export_theme_file(app: AppHandle, name: String, json: String) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -165,8 +153,6 @@ pub async fn export_theme_file(app: AppHandle, name: String, json: String) -> Re
     }
 }
 
-/// Open-dialog + read for theme import; `Ok(None)` = user cancelled. The
-/// frontend validates the JSON (lib/themes.ts token contract).
 #[tauri::command]
 pub async fn import_theme_file(app: AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -201,19 +187,16 @@ pub async fn open_themes_window(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Static POS key/label list for filter UIs (keys match `settings.pos_filters`).
 #[tauri::command]
 pub fn get_pos_catalog() -> Vec<PosInfo> {
     POS::all().iter().copied().map(PosInfo::from_pos).collect()
 }
 
-/// Every setting's default, for the dialogs' Restore Default.
 #[tauri::command]
 pub fn get_default_settings() -> SettingsData {
     SettingsData::default()
 }
 
-/// The backend-owned settings (loaded at startup). One source of truth.
 #[tauri::command]
 pub fn get_settings(state: State<'_, Mutex<AppState>>) -> SettingsData {
     state.lock().unwrap().settings.clone()
@@ -258,7 +241,6 @@ pub fn get_user_themes() -> Vec<UserTheme> {
     user_themes::load()
 }
 
-/// Emits `user-themes-changed` so every window (main + themes) sees the update.
 #[tauri::command]
 pub fn save_user_themes(app: AppHandle, themes: Vec<UserTheme>) -> Result<(), String> {
     user_themes::save(&themes).map_err(|e| e.to_string())?;
@@ -266,9 +248,6 @@ pub fn save_user_themes(app: AppHandle, themes: Vec<UserTheme>) -> Result<(), St
     Ok(())
 }
 
-/// Persist + replace the in-memory copy, propagating the bits that affect the
-/// live tools (known-interval, frequency weights). Emits `settings-changed` so
-/// every window (main + themes) sees the update.
 #[tauri::command]
 pub fn save_settings(
     app: AppHandle,
@@ -277,8 +256,6 @@ pub fn save_settings(
     mut settings: SettingsData,
 ) -> Result<(), String> {
     let mut guard = state.lock().unwrap();
-    // Dictionary settings belong to the atomic batch command. A preference save
-    // may have been started before that command returned its updated settings.
     settings.frequency_weights = guard.settings.frequency_weights.clone();
     let summary_changed = guard.settings.anki_interval != settings.anki_interval;
     let terms_changed = guard.settings.term_options != settings.term_options;

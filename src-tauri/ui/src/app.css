@@ -1,11 +1,3 @@
-/* Global shell + the semantic token fallback. The values below are the
- * `dracula` theme; +layout.svelte overwrites every token inline from the
- * active theme (lib/themes.ts) once settings hydrate — keep this block in
- * sync with lib/themes/dracula.json. */
-
-/* Bundled Japanese faces (assets/fonts/Noto{Sans,Serif}JP-Regular.ttf, copied
- * to static/fonts so adapter-static serves them at /fonts/*). The `body` /
- * `body.font-serif` rules below switch between these two families. */
 @font-face {
 	font-family: 'Noto Sans JP';
 	src: url('/fonts/NotoSansJP-Regular.ttf') format('truetype');
@@ -23,7 +15,6 @@
 }
 
 :root {
-	/* layered surfaces (lowest → highest elevation) */
 	--bg-deep: #191a21;
 	--bg-panel: #212335;
 	--bg: #282a36;
@@ -34,7 +25,6 @@
 	--text-muted: #929ec9;
 	--selection: #44475a;
 	--border: #424550;
-	/* A control's fill clears its surface by only ~1.05:1, so its border carries the whole 3:1. */
 	--border-control: #7c7f8b;
 
 	--accent: #8be9fd;
@@ -45,21 +35,17 @@
 	--warning: #f1fa8c;
 	--danger: #ff5555;
 
-	/* Connection status dots — must read as green/yellow/red/blue/grey at dot
-	 * size even when a theme's semantic accents drift (e.g. chartreuse greens) */
 	--status-ok: #50fa7b;
 	--status-warn: #f1fa8c;
 	--status-error: #ff5555;
 	--status-busy: #62a0ea;
 	--status-off: #7f818c;
 
-	/* Anki knowledge states (sentence underlines, state colors) */
 	--know-unknown: #ff5555;
 	--know-new: #62a0ea;
 	--know-young: #ffb86c;
 	--know-mature: #50fa7b;
 
-	/* Comprehension ramp stops (lib/comprehension.ts mixes between them) */
 	--comp-low: #ff5555;
 	--comp-mid: #ffb86c;
 	--comp-high: #50fa7b;
@@ -71,8 +57,6 @@
 	--shadow-overlay: 0 4px 16px rgba(0, 0, 0, 0.4);
 	--shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.5);
 
-	/* Popover and toast outrank modals deliberately: Escape peels the popover
-	 * first (TermTable.svelte), and a failed save must show over its own modal. */
 	--z-sticky: 1;
 	--z-drop: 20;
 	--z-menu: 30;
@@ -92,8 +76,6 @@ html,
 body {
 	margin: 0;
 	height: 100%;
-	/* The shell owns all scrolling; never let the window itself scroll (under
-	 * root zoom, any accidental overflow would scroll the whole app away). */
 	overflow: hidden;
 }
 
@@ -106,7 +88,6 @@ body {
 	-webkit-font-smoothing: antialiased;
 }
 
-/* Serif toggle (the faces are bundled above; this class is the switch). */
 body.font-serif {
 	font-family: 'Noto Serif JP', Georgia, serif;
 }
@@ -130,8 +111,6 @@ button:disabled {
 	cursor: default;
 }
 
-/* Labels stay --text: neither accent nor danger reaches 4.5:1 under one across
- * all 14 themes, and 12% is the strongest tint --text survives. */
 .primary {
 	background: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
 	border-color: var(--accent);
@@ -147,8 +126,6 @@ button:disabled {
 	background: color-mix(in srgb, var(--danger) 12%, var(--bg-raised));
 }
 
-/* Text-like inputs share the themed surface everywhere (checkbox/radio/range
- * keep their native rendering). Component styles may tighten padding/width. */
 input:not([type='checkbox']):not([type='radio']):not([type='range']),
 select,
 textarea {
@@ -160,7 +137,6 @@ textarea {
 	padding: 0.3rem 0.5rem;
 }
 
-/* Keyboard-focus affordance (mouse clicks don't trigger :focus-visible). */
 :focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 1px;
@@ -195,8 +171,6 @@ a {
 	overflow: hidden;
 }
 
-/* The main region never scrolls itself — each view scopes its own scroll
- * region (the term rows, the recents list) so headers/controls stay put. */
 .app-main {
 	display: flex;
 	flex-direction: column;

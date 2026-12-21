@@ -40,11 +40,8 @@
 
 	type View = 'folders' | 'picks' | 'results';
 	let view = $state<View>('folders');
-	/** Mine as soon as the picks are checked, without stopping to review them. */
 	let mineAfterReading = $state(false);
-	/** Picks left out of the run, as `file:key`. */
 	let unticked = $state(new Set<string>());
-	/** Set by the first click of Read while picks exist, which a read replaces. */
 	let rereadArmed = $state(false);
 
 	const pool = $derived($settings?.pool);
@@ -61,7 +58,6 @@
 		try {
 			const path = await ipc.openFolderDialog();
 			if (!path || !pool) return;
-			// A folder inside another would be scanned, read and mined twice.
 			const overlap = pool.roots.find((r) => within(path, r) || within(r, path));
 			if (overlap) {
 				showNotice(`Already in the pool through ${overlap}`);
@@ -83,7 +79,6 @@
 		poolFolders.update((f) => f.filter((folder) => !within(folder.path, root)));
 	}
 
-	/** Under an excluded folder, so its own box can't bring it back. */
 	const underExcluded = (path: string) =>
 		pool?.excluded.some((e) => e !== path && within(path, e)) ?? false;
 	const included = (path: string) => !(pool?.excluded.some((e) => within(path, e)) ?? false);
@@ -99,12 +94,10 @@
 
 	const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
-	/** A folder's path below its show's folder; the show's own name for the show's folder. */
 	function seasonLabel(path: string, root: string): string {
 		return path.slice(root.replace(/[\\/]$/, '').length).replace(/^[\\/]/, '') || baseName(root);
 	}
 
-	/** A folder's path from its show's name down. */
 	function folderLabel(path: string): string {
 		const root = pool?.roots.find((r) => within(path, r));
 		if (!root) return path;
@@ -112,7 +105,6 @@
 		return season === baseName(root) ? season : `${baseName(root)} › ${season}`;
 	}
 
-	/** The pool's added folders, each with the scanned folders under it. */
 	const shows = $derived(
 		(pool?.roots ?? []).map((root) => ({
 			root,
@@ -121,8 +113,6 @@
 		}))
 	);
 
-	/** Where a folder's videos have their Japanese subtitles: beside them in files (quick to
-	 * read), inside them (each read whole the first time), or nowhere. */
 	function subtitleBadge(videos: ipc.PoolVideo[]): {
 		text: string;
 		tone: 'ok' | 'slow' | 'none';
@@ -165,7 +155,6 @@
 		}
 	});
 
-	/** The pool's videos by folder, as read so far. */
 	const readGroups = $derived.by(() => {
 		const groups = new Map<string, PoolEntry[]>();
 		for (const entry of $poolEntries) {
@@ -198,9 +187,7 @@
 	const episodeLabel = (video: ipc.PoolVideo) =>
 		video.episode ?? video.path.split(/[\\/]/).pop() ?? video.path;
 
-	/** Bumped by each read, so an earlier one neither picks nor mines. */
 	let readRun = 0;
-	/** The read that mines once its picks are checked, if any: stopping it early doesn't. */
 	let minesAfter = 0;
 
 	async function read() {
@@ -231,7 +218,6 @@
 		unticked = next;
 	}
 
-	/** The picks grouped by file, in pool order, each file's in the order they play. */
 	const groups = $derived.by(() => {
 		const picks = $poolPicks;
 		if (!picks) return [];
@@ -279,7 +265,6 @@
 		const all = $poolEntries;
 		const read = all.filter((e) => e.status === 'read');
 		const left = pool ? read.filter((e) => skippedFor(e.file, pool) !== null).length : 0;
-		// Videos known to have no subtitles are never read; they're failed from the start.
 		const noSubtitles = all.filter((e) => e.status === 'failed' && e.noSubtitles).length;
 		return {
 			beside: all.filter((e) => e.video.subtitles_beside).length,
@@ -295,7 +280,6 @@
 	const created = (batch: ipc.BatchRecord | null) =>
 		batch?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
 
-	// Reading can't be dismissed, and closing keeps the picks for when the dialog reopens.
 	function close() {
 		poolModalOpen.set(false);
 	}

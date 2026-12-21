@@ -1,15 +1,10 @@
-//! A subtitle text's MinHash signature: two signatures estimate how much of the text the two
-//! files share, whatever their timing, formatting, line breaks or extra lines.
-
 use std::collections::HashSet;
 
 use unicode_normalization::UnicodeNormalization;
 
 const PERMUTATIONS: usize = 128;
 const SHINGLE_CHARS: usize = 5;
-/// Too little text to tell episodes apart, such as a signs track.
 const MIN_SHINGLES: usize = 200;
-/// Stored signatures only compare with ones made the same way.
 const FORMAT: u8 = 1;
 /// The share of the smaller text found in the other above which two files are the same
 /// episode. In testing, the same episode from different sources shared at least 0.69 and
@@ -23,7 +18,6 @@ pub struct Signature {
 }
 
 impl Signature {
-    /// `None` for too little text.
     pub fn of<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Self> {
         let chars: Vec<char> = lines
             .into_iter()
@@ -42,7 +36,6 @@ impl Signature {
         Some(Self { mins, shingles: shingles.len() as u32 })
     }
 
-    /// The estimated share of the smaller text's shingles that the other text also has.
     pub fn containment(&self, other: &Signature) -> f64 {
         let agree = self.mins.iter().zip(&other.mins).filter(|(a, b)| a == b).count();
         let jaccard = agree as f64 / PERMUTATIONS as f64;
@@ -87,7 +80,6 @@ fn mix(mut x: u64) -> u64 {
 mod tests {
     use super::*;
 
-    /// Kana lines from a seeded generator, standing in for an episode's dialogue.
     fn episode(seed: u64, lines: usize) -> Vec<String> {
         let mut state = seed;
         (0..lines)
@@ -105,7 +97,6 @@ mod tests {
     #[test]
     fn another_source_of_an_episode_matches_and_another_episode_does_not() {
         let a = episode(1, 300);
-        // Another source: every fifth line missing, the rest punctuated and split differently.
         let a_again: Vec<String> = a
             .iter()
             .enumerate()

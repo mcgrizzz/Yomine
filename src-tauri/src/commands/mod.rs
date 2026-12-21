@@ -1,9 +1,3 @@
-//! The Tauri command layer — the stable IPC boundary (contracts/commands.md).
-//!
-//! Locking discipline (see `state.rs`): commands lock `Mutex<AppState>` only
-//! briefly — lock → clone the cheap `Arc` handles → unlock → do async/blocking
-//! work → lock again to store. The lock is **never** held across an `.await`.
-
 pub mod analysis;
 pub mod anki;
 pub mod dictionary;
@@ -27,9 +21,6 @@ use yomine::{
     dictionary::frequency_manager::FrequencyManager,
 };
 
-/// Push persisted weights/enabled flags into the live frequency manager, mirroring
-/// egui's `apply_frequency_settings`. Dictionaries with no saved setting keep the
-/// manager's own default; failures are logged per-dict (non-fatal) as in egui.
 pub fn apply_frequency_weights(
     manager: &FrequencyManager,
     weights: &HashMap<String, FrequencyDictionarySetting>,

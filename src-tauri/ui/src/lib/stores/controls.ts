@@ -14,13 +14,10 @@ export const tableSort = writable<{ field: SortField; dir: SortDir }>({
 	dir: 'asc'
 });
 
-/** POS-key → enabled; a missing key means enabled. */
 export const posEnabled = writable<Record<string, boolean>>({});
 
-/** JLPT chip key (N5..N1, 'none') → enabled; hydrated from `jlpt_filters`. */
 export const jlptEnabled = writable<Record<string, boolean>>({});
 
-/** `lo`/`hi` are the data bounds (slider extent), `min`/`max` the selection. */
 export interface FreqFilterState {
 	lo: number;
 	hi: number;
@@ -30,8 +27,6 @@ export interface FreqFilterState {
 }
 export const freqFilter = writable<FreqFilterState | null>(null);
 
-// New term set → new bounds; persisted narrowing re-applies, clamped into them.
-// `settings` must only be dereferenced inside the callback (import cycle, cf. player.ts).
 fileResult.subscribe((r) => {
 	if (!r) {
 		freqFilter.set(null);
@@ -51,7 +46,6 @@ fileResult.subscribe((r) => {
 	});
 });
 
-/** The filtered + sorted term list the table renders. */
 export const visibleTerms = derived(
 	[
 		fileResult,
@@ -75,7 +69,6 @@ export const visibleTerms = derived(
 			: []
 );
 
-/** Clears the inline toolbar controls. POS lives in its own modal and is left alone. */
 export function clearTableFilters(): void {
 	tableSearch.set('');
 	jlptEnabled.set({});

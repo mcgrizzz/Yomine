@@ -45,16 +45,16 @@ impl SourceFileType {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SourceFile {
-    pub id: u32,                   // Unique identifier
-    pub source: Option<String>,    // Source type (e.g., "YouTube", "Jimaku", "TXT")
-    pub file_type: SourceFileType, // File type (e.g., SRT, TXT)
-    pub title: String,             // File name or descriptive title
-    pub creator: Option<String>,   // Optional creator information
-    pub original_file: String,     // Path to the file
+    pub id: u32,
+    pub source: Option<String>,
+    pub file_type: SourceFileType,
+    pub title: String,
+    pub creator: Option<String>,
+    pub original_file: String,
     #[serde(default)]
-    pub epub_chapters: Option<Vec<usize>>, // Selected epub part ids; None = whole book
+    pub epub_chapters: Option<Vec<usize>>,
     #[serde(default)]
-    pub epub_label: Option<String>, // Picker-built selection summary, shown beside the title
+    pub epub_label: Option<String>,
 }
 
 impl Default for SourceFile {
@@ -110,12 +110,12 @@ impl TimeStamp {
 
 #[derive(Debug, Clone)]
 pub struct Sentence {
-    pub id: usize,                                  // Unique identifier
-    pub source_id: u32,                             // Reference to a SourceFile
-    pub text: String,                               // Sentence content
-    pub segments: Vec<(String, POS, usize, usize)>, // List of segments (reading, POS, start, end) for the sentence
+    pub id: usize,
+    pub source_id: u32,
+    pub text: String,
+    pub segments: Vec<(String, POS, usize, usize)>,
     pub timestamp: Option<TimeStamp>,
-    pub comprehension: f32, // 0.0 to 1.0, average of term comprehensions
+    pub comprehension: f32,
 }
 
 #[derive(serde::Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
@@ -145,30 +145,19 @@ impl PartOfSpeech {
     }
 }
 
-/// Why auto mode passes over a term; the table still lists it.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AutoSkip {
     /// An Anki card has this spelling under another reading, and Anki refuses a second note
     /// with the same first field.
     pub spelling_in_anki: bool,
-    /// Every occurrence sits inside a name the file's speaker labels use (善 of 善逸).
     pub speaker_name: bool,
-    /// A phrase of grammatical words only (ことになる, ありそう), a bound verb after a verb
-    /// stem (きれる of 覚えきれる), a subsidiary verb after a て-form (下さい of 横になって下さい),
-    /// or a lone prefix or suffix (たち, さん), in most of its occurrences: grammar rather than
-    /// vocabulary.
     pub grammar: bool,
-    /// A single kanji that only appears inside a longer kanji run (氏 of 壬氏).
     pub kanji_fragment: bool,
-    /// A katakana loanword from English (ゲーム).
     pub english_loanword: bool,
-    /// A katakana loanword in made-in-Japan English (サラリーマン).
     pub made_in_japan_loanword: bool,
-    /// A katakana loanword from another language (アルバイト, パン).
     pub other_loanword: bool,
 }
 
-/// Where a loanword comes from, ordered by how unlike English it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LoanSource {
     English,
@@ -205,23 +194,22 @@ pub struct Term {
     #[serde(default)]
     pub lexeme: Option<String>,
     pub id: u32,
-    pub lemma_form: String, // Base form of the term aka lemma form.. what is found in a dictionary
-    pub lemma_reading: String, // Lemma form reading in hiragana (we will have convert from katakana)
-    pub surface_form: String,  // How it is found in the sentence
+    pub lemma_form: String,
+    pub lemma_reading: String,
+    pub surface_form: String,
     pub surface_reading: String,
     pub is_kana: bool,
-    pub part_of_speech: POS,                      // Grammatical category
-    pub frequencies: HashMap<String, u32>,        // <(dictionary_id, frequency)>
-    pub full_segment: String, //If we have main word, this includes the non-main part of the segment, in surface form
-    pub full_segment_reading: String, //If we have main word, this includes the non-main part of the segment, in surface form
-    pub sentence_references: Vec<(usize, usize)>, // Vec<(sentence_id, start_index)>
-    pub comprehension: f32,           // 0.0 to 1.0, calculated from Anki interval and ignore list
+    pub part_of_speech: POS,
+    pub frequencies: HashMap<String, u32>,
+    pub full_segment: String,
+    pub full_segment_reading: String,
+    pub sentence_references: Vec<(usize, usize)>,
+    pub comprehension: f32,
     #[serde(default)]
     pub jlpt_level: Option<crate::jlpt::JlptLevel>,
 }
 
 impl Term {
-    //Generate a phrase from a slice of terms
     pub fn from_slice(terms: &[Term]) -> Self {
         let full_segment = terms.iter().map(|t| t.full_segment.as_str()).collect::<String>();
         let full_segment_reading =

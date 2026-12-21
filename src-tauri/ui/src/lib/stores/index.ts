@@ -1,6 +1,3 @@
-// The backend is the single source of truth; these stores are a local mirror,
-// hydrated on startup and kept live by the event subscriptions in `hydrate()`.
-
 export * from './ui';
 export * from './status';
 export * from './modals';

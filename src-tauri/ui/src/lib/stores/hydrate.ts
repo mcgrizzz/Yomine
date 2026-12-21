@@ -19,20 +19,14 @@ import { refreshSetupStatus } from './setup';
 
 let hydrated = false;
 
-/** Idempotent; called once from the root page. */
 export async function hydrate(): Promise<void> {
 	if (hydrated) return;
 	hydrated = true;
 
 	const settingsPull = ipc.getSettings();
 	void ipc.getDefaultSettings().then((d) => defaultSettings.set(d));
-	// Not awaited: checking that each recent file still exists can be slow on a network share.
 	void ipc.getRecentFiles().then((r) => recentFiles.set(r));
 
-	// Events are wired before any await so early emits aren't missed. player/
-	// anki/knowledge emit only on *change*: if one fires during the pulls below,
-	// that event is fresher than the pull — a stale pull must not clobber it,
-	// since the backend won't re-emit until the next change.
 	let playerEventSeen = false;
 	let ankiEventSeen = false;
 	let knowledgeEventSeen = false;
@@ -51,8 +45,6 @@ export async function hydrate(): Promise<void> {
 		knowledgeEventSeen = true;
 		knowledge.set(s);
 	});
-	// Backend probe (5s poll, change-only) — keeps the dot fresh even when no
-	// file is loaded and nothing calls refreshMinedState.
 	ipc.onYomitanStatus((s) => yomitanReachable.set(s.reachable));
 	ipc.onTermsRefreshed((r) => {
 		fileEventSeen = true;
@@ -79,7 +71,6 @@ export async function hydrate(): Promise<void> {
 		if (get(fileResult)?.batch_source.fingerprint === u.fingerprint) matchProblem.set(u.reason);
 	});
 	ipc.onPastMediaMatched(() => void ipc.getRecentFiles().then((r) => recentFiles.set(r)));
-	// A match made before the file reached the page is read back here.
 	let matchedFor: string | null = null;
 	fileResult.subscribe((r) => {
 		const fingerprint = r?.batch_source.fingerprint ?? null;
@@ -99,8 +90,6 @@ export async function hydrate(): Promise<void> {
 		refreshSetupStatus();
 	});
 
-	// A selection belongs to the file it was made in; rows dropped by a refresh
-	// (mined/ignored) silently leave it. Wired here, not in selection.ts — see the note there.
 	let selectedIn: string | null = null;
 	fileResult.subscribe((r) => {
 		const fingerprint = r?.batch_source.fingerprint ?? null;
@@ -113,11 +102,8 @@ export async function hydrate(): Promise<void> {
 		selectedTerms.update((s) => new Set([...s].filter((k) => live.has(k))));
 	});
 
-	// Drag-drop works while the tools are still loading (loadAndStore waits for
-	// them); only a failed init disables it.
 	const toolsUsable = () => typeof get(languageToolsStatus) !== 'object';
 	ipc.onDragDrop({
-		// Any path may be a folder, which only the backend can tell.
 		onEnter: (paths) => dragHovering.set(toolsUsable() && paths.length > 0),
 		onDrop: (paths) => {
 			dragHovering.set(false);
@@ -126,8 +112,6 @@ export async function hydrate(): Promise<void> {
 		onLeave: () => dragHovering.set(false)
 	});
 
-	// player/anki must be pulled as well as subscribed: a (re)loaded webview
-	// would otherwise sit on the placeholder until the next change event.
 	const batch = Promise.all([
 		ipc.getPosCatalog(),
 		ipc.getTerms(),
@@ -157,20 +141,15 @@ export async function hydrate(): Promise<void> {
 		initProgress.set(null);
 	}
 
-	// These need the tools loaded (setup's freq-dict bit, the ignore command,
-	// the recommended catalog's install states), so they run after.
 	refreshSetupStatus();
 	refreshIgnoredLemmas();
 	refreshRecommendedDicts();
-	// Restores mined state / mine-button gating on a webview reload.
 	void refreshMinedState(true);
 	void loadLastBatch();
 	void ipc.setBatchRunning(false);
-	// Mine is never restored, so a saved auto mode comes back as Review.
 	const restored = get(settings)?.auto_review ? 'review' : 'off';
 	autoMode.set(restored);
 	void ipc.setAutoMode(restored === 'review');
 
-	// Best-effort update check; a failure just means no notice.
 	void checkForUpdate();
 }

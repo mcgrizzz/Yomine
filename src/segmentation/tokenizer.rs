@@ -220,7 +220,6 @@ fn stretched_as_long_vowels(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// Puts the sentence's own characters back in a surface read from `read`.
 fn restore_written(surface: &mut String, span: (usize, usize), text: &str, read: &str) {
     if read.get(span.0..span.1) == Some(surface.as_str()) {
         *surface = text[span.0..span.1].to_string();
@@ -316,7 +315,6 @@ fn unvoice_initial_sounds(words: &mut [Word]) {
     }
 }
 
-/// The plain sound of a voiced kana in either script (が → か, ぱ → は).
 fn plain_sound(kana: char) -> Option<char> {
     const VOICED: &str = "ガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポ";
     let katakana = match kana {
@@ -437,8 +435,6 @@ fn read_contracted_adjectives(
     }
 }
 
-/// Joins the words before the ぇ at `at` into the adjective they say, longest first, and
-/// returns how many fewer tokens there are.
 fn read_contracted_adjective(
     worker: &mut Worker,
     tokens: &mut Vec<UnidicToken>,
@@ -482,8 +478,6 @@ fn read_contracted_adjective(
     0
 }
 
-/// The adjectives `stem` + ぇ can be, each with the katakana `stem` says in place of the
-/// adjective's vowel before い, if it changed.
 fn adjectives_said_as(stem: &str) -> Vec<(String, Option<char>)> {
     const E_ROW: &[(char, char, char)] = &[
         ('え', 'あ', 'お'),
@@ -561,7 +555,6 @@ fn keep_listed_suru_verbs(words: &mut [Word]) {
     }
 }
 
-/// The verb (勉強する) instead of its noun (勉強) as the term of a noun + する.
 fn mine_suru_verbs(words: &mut [Word]) {
     for word in words.iter_mut().filter(|w| w.part_of_speech == POS::SuruVerb) {
         word.main_word = None;
@@ -576,7 +569,6 @@ enum Derivation {
     PotentialOrPassive,
 }
 
-/// The derivation a verb's ending shows, taking it as one step from another verb.
 fn derivation(form: &str) -> Option<Derivation> {
     let before = |suffix: &str| form.strip_suffix(suffix).and_then(|stem| stem.chars().last());
     let a_row = |c: char| "あかがさざただなはばぱまやらわ".contains(c);
@@ -594,9 +586,6 @@ fn derivation(form: &str) -> Option<Derivation> {
     }
 }
 
-/// The verb one derivation step from the base verb, when JMdict lists it as a verb of its own
-/// and the user mines that kind: 読めて as 読める, not 読む; 書けて stays 書く, since JMdict
-/// doesn't list 書ける.
 fn mine_derived_forms(words: &mut [Word], options: &TermOptions) {
     let wanted = |derivation| match derivation {
         Derivation::Potential => options.potential_forms,
@@ -691,7 +680,6 @@ fn read_verbs_as_commoner(
     }
 }
 
-/// Token runs the 1-best path gets wrong often enough that another path is worth taking.
 fn misparsed(tokens: &[UnidicToken]) -> bool {
     final_particle_mid_clause(tokens)
         || noun_after_verb_stem(tokens)
@@ -757,7 +745,6 @@ fn katakana_as_hiragana(
     manager: &FrequencyManager,
 ) -> Option<Vec<Word>> {
     let surface = word.surface_form.as_str();
-    // An unknown token's lexeme falls back to its own surface.
     let all_unknown = word.tokens.iter().all(|t| t.lexeme == t.surface);
     if !surface.is_katakana()
         || surface.chars().count() < 3
@@ -793,7 +780,6 @@ fn katakana_as_hiragana(
     if tokens.len() < 2 || !ends_as_speech || !has_predicate {
         return None;
     }
-    // Parsed with hiragana surfaces so the katakana binding rule can't re-merge them.
     let mut reread = parse_into_words(tokens).ok()?;
     let original = |t: &UnidicToken| surface[t.start_byte - start..t.end_byte - start].to_string();
     for w in &mut reread {
@@ -862,8 +848,6 @@ fn keep_listed_words(words: &mut [Word], manager: &FrequencyManager) {
         if main.start_byte == first.start_byte {
             continue;
         }
-        // The lexicon holds kana spellings only for words usually written in kana, so a kana
-        // word (ごちそう) is left to the frequency lists.
         if !word.surface_form.as_str().is_kana() && !jmdict_lexicon::is_word(&word.surface_form) {
             continue;
         }
@@ -896,7 +880,6 @@ impl PhraseMode {
     fn readings(self, terms: &[Term]) -> Vec<String> {
         match self {
             Self::Production => phrase_reading_candidates(terms),
-            // Corpus analysis keeps surface-first candidates and deinflects later.
             Self::Corpus => vec![terms.iter().map(|t| t.full_segment_reading.as_str()).collect()],
         }
     }
@@ -920,8 +903,6 @@ fn phrase_frequency(manager: &FrequencyManager, form: &str, reading: &str) -> Op
     )
 }
 
-/// Dictionaries store long-vowel-normalized readings (おねいさん); keep the text's own
-/// spelling when it is the same reading.
 fn as_written(ours: &str, dictionary: String) -> String {
     if ours.normalize_long_vowel() == dictionary.normalize_long_vowel() {
         ours.to_string()
@@ -930,7 +911,6 @@ fn as_written(ours: &str, dictionary: String) -> String {
     }
 }
 
-/// Construct candidates independently of the caller's acceptance and suppression policy.
 pub(super) fn phrase_candidate(
     subrange: &[Term],
     manager: &FrequencyManager,
@@ -987,7 +967,6 @@ pub(super) fn phrase_candidate(
             }
         }
     }
-    // The full surface remains the highlight; only the citation takes the lemma.
     for citation in citation_form_subranges(subrange) {
         if frequency.is_some() {
             break;
@@ -1019,8 +998,6 @@ pub fn extract_words_with(
     extract(worker, sentences, frequency_manager, options, None)
 }
 
-/// Every phrase candidate that a frequency list ranks, as (sentence index, its words,
-/// verdict), for `examples/review.rs --why`.
 pub fn explain_phrases(
     worker: Worker,
     sentences: &mut [Sentence],
@@ -1050,7 +1027,6 @@ fn extract(
 ) -> Vec<Term> {
     let mut terms = Vec::<Term>::new();
     let mut speaker_names = HashSet::new();
-    // Per term: occurrences tagged grammar, and all occurrences.
     let mut grammar_counts = HashMap::<(String, String), (usize, usize)>::new();
 
     for (ord, sentence) in sentences.iter_mut().enumerate() {
@@ -1063,7 +1039,6 @@ fn extract(
         for word in words {
             let span = word.byte_span();
             facts.push(phrases::WordFacts::of(&word));
-            // A bound verb right after a verb stem adds grammar to it (覚えきれる, 食べすぎる).
             let bound_to_stem = after_stem
                 && word.tokens.first().is_some_and(|t| {
                     t.pos1 == UnidicTag::Doushi && t.pos2 == UnidicTag::Hijiritsukanou
@@ -1076,7 +1051,6 @@ fn extract(
                 [.., te, this] => te.te_form && this.subsidiary,
                 _ => false,
             };
-            // A prefix or suffix alone only adds to the word beside it (たち, さん, 全).
             let lone_affix = matches!(
                 word.tokens.as_slice(),
                 [t] if matches!(t.pos1, UnidicTag::Settouji | UnidicTag::Setsubiji)
@@ -1085,8 +1059,6 @@ fn extract(
             // written in katakana (ゴッツイ) or names.
             let loanword =
                 word.surface_form.as_str().is_katakana() && word.tokens.iter().all(|t| t.foreign);
-            // The highlight span ends at start + surface_form.len(), so the
-            // reference must point at the main word, not the segment.
             let ref_start = word.mining_span().0;
             let mut term: Term = word.into();
             term.auto_skip.grammar = bound_to_stem || subsidiary_after_te || lone_affix;
@@ -1107,7 +1079,6 @@ fn extract(
 
         sentence.segments.extend(sentence_terms.iter().zip(&term_spans).map(
             |(term, &(start_index, end_index))| {
-                // Furigana needs the full segment reading, including attached auxiliaries.
                 (
                     term.full_segment_reading.clone(),
                     term.part_of_speech.clone(),
@@ -1153,8 +1124,6 @@ fn extract(
                     .get(i + 1)
                     .is_some_and(|n| n.surface_form.starts_with(['…', '‥', '.', '．']))
         };
-        // Whitespace, speaker labels and cut-off words keep their display segments but are
-        // never terms.
         let mut suppressed: Vec<bool> = (0..base_len)
             .map(|i| labelled[i] || cut_off(i) || sentence_terms[i].surface_form.trim().is_empty())
             .collect();
@@ -1165,7 +1134,6 @@ fn extract(
             options,
         };
         let mut promoted = Vec::new();
-        // A phrase that hides its words also hides phrases inside it (にかけて in 気にかける).
         let mut hidden_through = None;
         for start in 0..base_len {
             if hidden_through.is_some_and(|last| start <= last) {
@@ -1189,7 +1157,6 @@ fn extract(
                     }
                     hidden_through = Some(end);
                 }
-                // Largest phrase at this start position is accepted; move to next start.
                 break;
             }
         }
@@ -1231,8 +1198,6 @@ fn extract(
         terms.append(&mut sentence_terms);
     }
 
-    // Grammar where most occurrences are: 来る after a て-form is still a verb to learn where it
-    // mostly comes on its own, and さん misread as 三 now and then stays an honorific.
     for term in &mut terms {
         let (grammar, all) = grammar_counts[&(term.lemma_form.clone(), term.lemma_reading.clone())];
         term.auto_skip.grammar = grammar * 2 > all;
@@ -1244,8 +1209,6 @@ fn extract(
     terms
 }
 
-/// A single kanji written against another kanji wherever it occurs is part of a name or of a
-/// compound no dictionary lists (氏 of 壬氏, 梅 of 梅梅, 商 of 交易商).
 fn mark_kanji_fragments(terms: &mut [Term], sentences: &[Sentence]) {
     for term in terms {
         let mut chars = term.surface_form.chars();
@@ -1290,7 +1253,6 @@ pub fn extract_words_for_frequency(
         .map_init(
             || tokenizer.new_worker(),
             |worker, sentence| {
-                // Corpus statistics stay independent of a user's mining options.
                 let words = analyze_sentence(
                     worker,
                     &sentence.text,
@@ -1303,13 +1265,10 @@ pub fn extract_words_for_frequency(
                     .filter_map(|word| {
                         let mut term: Term = word.into();
 
-                        // Filter out blank/whitespace tokens
                         if term.surface_form.trim().is_empty() {
                             return None;
                         }
 
-                        // For frequency analysis, use surface forms as lemma forms initially
-                        // Deinflection will be applied in batch later
                         term.lemma_form = term.surface_form.clone();
                         term.lemma_reading = term.surface_reading.clone();
 
@@ -1317,8 +1276,6 @@ pub fn extract_words_for_frequency(
                     })
                     .collect();
 
-                // Phrase detection - check if phrase exists in loaded dictionaries
-                // Adds the largest matching phrase at each starting position.
                 let base_len = sentence_terms.len();
                 for start in 0..base_len {
                     for end in (start + 1..base_len).rev() {
@@ -1354,13 +1311,11 @@ pub fn extract_words_for_frequency(
                                 if all_nouns { POS::NounExpression } else { POS::Expression };
 
                             sentence_terms.push(phrase);
-                            // Move to the next start position.
                             break;
                         }
                     }
                 }
 
-                // Update progress counter (phase = true)
                 let current = processed_count.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Some(ref callback) = progress_callback {
                     if current % report_interval == 0 || current == total_sentences {
@@ -1386,7 +1341,6 @@ pub fn batch_deinflect_terms(
 
     use rayon::prelude::*;
 
-    // Collect unique (surface_form, surface_reading, POS) tuples
     let mut unique_surfaces: HashSet<(String, String, POS)> = HashSet::new();
     for term in terms {
         if term.surface_form.as_str().is_japanese() {
@@ -1398,7 +1352,6 @@ pub fn batch_deinflect_terms(
         }
     }
 
-    // Deinflect unique surfaces
     let deinflection_map: HashMap<(String, String), (String, String)> = unique_surfaces
         .par_iter()
         .map(|(surface_form, surface_reading, pos)| {
@@ -1433,14 +1386,10 @@ pub fn batch_deinflect_terms(
                     if !sorted_deinflections.is_empty() {
                         sorted_deinflections[0].clone()
                     } else {
-                        // No valid deinflection found, use surface form
                         (surface_form.clone(), surface_reading.clone())
                     }
                 }
-                _ => {
-                    // Other POS types don't need deinflection
-                    (surface_form.clone(), surface_reading.clone())
-                }
+                _ => (surface_form.clone(), surface_reading.clone()),
             };
 
             ((surface_form.clone(), surface_reading.clone()), (lemma_form, lemma_reading))
@@ -1470,10 +1419,6 @@ pub(super) fn phrase_endpoint_ok(term: &Term) -> bool {
     !matches!(term.part_of_speech, POS::Postposition | POS::Copula | POS::Symbol)
 }
 
-/// Split rule-merged proper+common compounds back apart (夏子おばさん →
-/// 夏子 + おばさん) unless JMdict lists the compound or a frequency dictionary corroborates
-/// the merged pair. A listed compound takes a JMdict reading when UniDic's pieces don't give
-/// one (甘納豆 as あまなっとう, not かんなっとう).
 fn split_unvalidated_compounds(
     words: Vec<Word>,
     frequency_manager: &FrequencyManager,
@@ -1489,7 +1434,6 @@ fn split_unvalidated_compounds(
             let plain = |reading: &str| fold_katakana(reading).normalize_long_vowel().into_owned();
             let reading =
                 if listed.iter().any(|reading| plain(reading) == plain(&word.surface_hatsuon)) {
-                    // Each piece in its own script, as JMdict writes them (マルクスけいざいがく).
                     word.tokens
                         .iter()
                         .map(|token| normalize_reading(&token.surface, &token.surface_hatsuon))
@@ -1532,11 +1476,6 @@ fn split_unvalidated_compounds(
     out
 }
 
-/// A noun with a prefix or suffix JMdict doesn't list as one word (者たち, 全マップ,
-/// 寝室らしき) is the noun plus its affixes, so the card is the noun. Counters stay on their
-/// numbers (五枚). The lexicon lists few kana spellings, so a kana word a frequency list ranks
-/// stays whole (わたしたち). With `keep_affixed_nouns`, only a name loses its honorific
-/// (白羽さん → 白羽).
 fn split_unlisted_affixes(
     words: Vec<Word>,
     manager: &FrequencyManager,
@@ -1593,9 +1532,6 @@ fn split_unlisted_affixes(
     out
 }
 
-/// A noun cut from its prefix loses the voicing the prefix gave it (大ガエル → カエル, whose
-/// lexeme reading has the plain sound). A kana spelling shows the voicing, so the card's
-/// spelling loses it too; the surface stays as written.
 fn drop_prefix_voicing(word: &mut Word) {
     let Some(first) = word.tokens.first_mut() else {
         return;
@@ -1611,8 +1547,6 @@ fn drop_prefix_voicing(word: &mut Word) {
     unvoice_first(&mut word.lemma_form);
 }
 
-/// Dakuten/handakuten variants of a leading kana — the sequential-voicing
-/// (rendaku) alternations a non-initial compound component can take.
 fn rendaku_variants(c: char) -> &'static [char] {
     match c {
         'か' => &['が'],
@@ -1674,9 +1608,6 @@ fn citation_form_subranges(subrange: &[Term]) -> Vec<Vec<Term>> {
         .collect()
 }
 
-/// Candidate readings for a compound: the plain component concat first, then —
-/// one boundary at a time — the same reading with an interior component's first
-/// kana voiced (土曜+日 → [どようひ, どようび, どようぴ]).
 fn phrase_reading_candidates(subrange: &[Term]) -> Vec<String> {
     let base: String = subrange.iter().map(|t| t.full_segment_reading.as_str()).collect();
     let base_chars: Vec<char> = base.chars().collect();
@@ -1779,7 +1710,6 @@ mod tests {
         assert_eq!(source("ゲーム"), Some(Some(LoanSource::English)));
         assert_eq!(source("アルバイト"), Some(Some(LoanSource::Other)));
         assert_eq!(source("サラリーマン"), Some(Some(LoanSource::MadeInJapan)));
-        // Native in katakana, and a word UniDic doesn't know.
         assert_eq!(source("ダメ"), Some(None));
         assert_eq!(source("ゴッツイ"), Some(None));
     }

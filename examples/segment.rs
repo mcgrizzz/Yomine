@@ -1,10 +1,10 @@
-//! Segmentation debug dumper (mission objective #3): print every pipeline stage
+//! Segmentation debug dumper: print every pipeline stage
 //! for one sentence — raw UniDic features → parsed tokens → rule-matched words →
 //! extracted terms + display segments. The interactive companion to the
 //! expected-vs-actual suite in `tests/segmentation.rs`.
 //!
 //! Usage: cargo run --example segment -- "8月22日に行きます。"
-//! Needs UniDic (auto-downloads on first run, or set UNIDIC_PATH). Runs with an
+//! Needs UniDic (auto-downloads on first run). Runs with an
 //! empty frequency manager, so deinflection keeps the UniDic lemma and no
 //! phrases are promoted — pass real sentences through the app for those.
 

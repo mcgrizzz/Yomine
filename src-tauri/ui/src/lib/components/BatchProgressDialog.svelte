@@ -48,7 +48,6 @@
 	});
 	const counts = $derived.by(() => {
 		const outcomes = batch?.items.map((i) => i.outcome) ?? [];
-		// Only what the "card N of M" heading doesn't already say.
 		const parts = creating
 			? [
 					[outcomes.filter((o) => o.status === 'duplicate').length, 'already in Anki'],
@@ -117,7 +116,6 @@
 			</span>
 		</div>
 
-		<!-- Local mode cuts clips while creating each card; asbplayer's arrive only while recording. -->
 		{#if latest && $miningMode !== 'local'}
 			<figure class="single">
 				<img src={latest.src} alt="Screenshot recorded for {latest.lemma}" />
@@ -259,7 +257,6 @@
 		grid-template-rows: repeat(3, minmax(0, 1fr));
 		gap: 0.3rem;
 		margin-top: 0.6rem;
-		/* Full size when the window has room; shorter rows instead of a scrollbar when not. */
 		aspect-ratio: 16 / 9;
 		min-height: 6rem;
 	}

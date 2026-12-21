@@ -124,7 +124,6 @@ fn main() {
     println!();
 }
 
-/// The mining options from an app settings file.
 fn term_options(path: &str) -> TermOptions {
     let settings: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).expect("read --settings"))
@@ -132,7 +131,6 @@ fn term_options(path: &str) -> TermOptions {
     serde_json::from_value(settings["term_options"].clone()).unwrap_or_default()
 }
 
-/// Weights and enabled flags from an app settings file, for the dictionaries installed here.
 fn apply_weights(manager: &FrequencyManager, path: &str) {
     let settings: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).expect("read --settings"))
@@ -173,8 +171,6 @@ fn fetch_tatoeba(count: usize) -> Vec<String> {
     texts
 }
 
-/// Append fetched sentences to the corpus (skipping ones already in it) and
-/// return only the new ones for review.
 fn save_to_corpus(fetched: Vec<String>) -> Vec<String> {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/review_corpus.txt");

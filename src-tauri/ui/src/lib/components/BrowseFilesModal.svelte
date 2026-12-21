@@ -22,7 +22,6 @@
 	let filter = $state<Filter>('all');
 	let search = $state('');
 
-	// Books count as Local: they're files on disk, though opening one keeps the mode.
 	const inFilter = (entry: RecentFileEntry, f: Filter) =>
 		f === 'all' || (entry.mode ?? 'local') === f;
 	const filters: [Filter, string][] = [
@@ -54,9 +53,7 @@
 
 	const grouped = $derived(groupShows(shown));
 
-	// Kept between openings, and shown while the folders are checked again.
 	let found = $state<Record<string, FoundEpisode>>({});
-	/** The shows whose folders are being looked in. */
 	let checking = $state<Set<number>>(new Set());
 	let scans = 0;
 	async function scan(rescan = false) {
@@ -74,7 +71,6 @@
 				for (const path of Object.keys(found)) if (!seen.has(path)) delete found[path];
 			}
 		} catch {
-			// Keeps what was found before.
 		} finally {
 			if (scanId === scans) checking = new Set();
 		}
@@ -87,7 +83,6 @@
 			.catch(() => {});
 	$effect(() => {
 		if (!$browseModalOpen || view !== 'shows') return;
-		// Again after the scan, which records notes opened episodes were mined in before.
 		void scan().then(readMined);
 		void readMined();
 	});
@@ -97,7 +92,6 @@
 	const showKey = (show: Show) => `${show.work.kind}:${show.work.tmdb_id}`;
 	const series = $derived(grouped.shows.filter((s) => s.work.kind === 'tv'));
 	const films = $derived(grouped.shows.filter((s) => s.work.kind !== 'tv'));
-	// Starts on the show opened last.
 	let selectedKey = $state<string | null>(null);
 	const selected = $derived(
 		grouped.shows.find((s) => showKey(s) === selectedKey) ?? grouped.shows[0] ?? null
@@ -270,7 +264,6 @@
 		gap: 0.4rem;
 		padding: 0 1rem 1rem;
 		overflow-y: auto;
-		/* Fades over the bottom padding, so a card is only faded while more follow. */
 		mask-image: linear-gradient(to bottom, black calc(100% - 1rem), transparent);
 	}
 	.tiles {
@@ -294,7 +287,6 @@
 		flex-direction: column;
 		gap: 0.3rem;
 		overflow-y: auto;
-		/* Fades over the bottom padding, so a card is only faded while more follow. */
 		mask-image: linear-gradient(to bottom, black calc(100% - 1rem), transparent);
 	}
 </style>

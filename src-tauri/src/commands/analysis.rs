@@ -1,7 +1,3 @@
-//! Frequency-analyzer commands (contracts/commands.md "Frequency analysis").
-//! The engine calls are CPU-heavy and blocking, so they run on `spawn_blocking`
-//! with the state lock held only to clone handles and store results.
-
 use std::{
     path::PathBuf,
     sync::{
@@ -44,11 +40,8 @@ use crate::{
     state::AppState,
 };
 
-/// How many preview rows cross the IPC boundary. The full result for export stays in `AppState`.
 const PREVIEW_LIMIT: usize = 250;
 
-/// Expand a picked folder to the supported files under it (recursive); the
-/// frontend builds its selection tree from this list.
 #[tauri::command]
 pub fn find_analysis_files(dir: String) -> Vec<String> {
     find_supported_files_recursive(std::path::Path::new(&dir))
@@ -57,8 +50,6 @@ pub fn find_analysis_files(dir: String) -> Vec<String> {
         .collect()
 }
 
-/// Build the lightweight preview (top `PREVIEW_LIMIT` lemmas by frequency) the UI
-/// renders. `total` is the full unique-lemma count before the cap.
 fn build_preview(result: &FrequencyAnalysisResult) -> AnalysisPreview {
     let mut entries: Vec<AnalysisPreviewEntry> = result
         .frequencies
@@ -76,16 +67,11 @@ fn build_preview(result: &FrequencyAnalysisResult) -> AnalysisPreview {
             .then_with(|| (&a.term, &a.reading).cmp(&(&b.term, &b.reading)))
     });
     let total = entries.len();
-    // Bottom slice: the last ≤PREVIEW_LIMIT entries of the same freq-desc list
-    // (lowest-frequency terms, still desc order).]` for the Bottom 250 radio.
     let bottom = entries[entries.len().saturating_sub(PREVIEW_LIMIT)..].to_vec();
     entries.truncate(PREVIEW_LIMIT);
     AnalysisPreview { entries, bottom, total }
 }
 
-/// Tokenize the corpus and count lemma frequencies. The full result stays in
-/// `AppState.last_analysis` for export; only the preview crosses the boundary.
-/// User cancel returns `Err` (and emits `analysis-cancelled`).
 #[tauri::command]
 pub async fn start_analysis(
     app: AppHandle,
@@ -94,7 +80,6 @@ pub async fn start_analysis(
     balance_corpus: bool,
     progress: Channel<AnalysisProgressDto>,
 ) -> Result<AnalysisPreview, String> {
-    // Brief lock: clone the cheap Arc-backed tools, grab + reset the cancel flag.
     let (tools, cancel_flag) = {
         let guard = state.lock().unwrap();
         let tools = guard
@@ -106,24 +91,15 @@ pub async fn start_analysis(
     };
 
     let mut file_paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-    // Counting keeps the first part of speech seen for each surface form, so file order
-    // changes the results.
     file_paths.sort();
-    // Balance first, then pre-sum `total_bytes` so progress/ETA reflect the
-    // balanced set.
     if balance_corpus {
         file_paths = CorpusBalancer::new(file_paths).balance();
     }
     let total_files = file_paths.len();
 
-    // Sum file sizes up front so the per-file ETA is computable (egui pre-sums
-    // `total_bytes` before starting; the callback only reports per-file sizes).
     let total_bytes: u64 =
         file_paths.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
 
-    // The blocking engine call calls `progress_callback(file_index_1based,
-    // message, file_size)` once per file. We accumulate `bytes_processed`, derive
-    // the smoothed ETA from elapsed time, and push an `AnalysisProgressDto`.
     let progress_channel = progress.clone();
     let start_time = Instant::now();
     let bytes_processed = Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -151,7 +127,6 @@ pub async fn start_analysis(
         }) as Box<dyn Fn(usize, String, u64) + Send + Sync>
     };
 
-    // CPU-heavy + synchronous → run off the async runtime on a blocking thread.
     let result = tauri::async_runtime::spawn_blocking(move || {
         analyze_files(file_paths, &tools, Some(callback), Some(cancel_flag))
     })
@@ -161,10 +136,7 @@ pub async fn start_analysis(
     match result {
         Ok(result) => {
             let preview = build_preview(&result);
-            // Brief lock to store the full result for `export_analysis`.
             state.lock().unwrap().last_analysis = Some(result);
-            // Contract lists both the return value and the event — emit for store
-            // consistency (other listeners), then return for the caller.
             let _ = app.emit(names::ANALYSIS_COMPLETE, &preview);
             Ok(preview)
         }
@@ -178,16 +150,11 @@ pub async fn start_analysis(
     }
 }
 
-/// Request cancellation of a running `start_analysis`. Flips the shared
-/// flag; `analyze_files` checks it per file and returns the cancel `Err`, which
-/// emits `analysis-cancelled`.
 #[tauri::command]
 pub fn cancel_analysis(state: State<'_, Mutex<AppState>>) {
     state.lock().unwrap().analysis_cancel.store(true, Ordering::Relaxed);
 }
 
-/// Export the last analysis as a Yomitan zip and/or CSV. Empty option strings
-/// map to `None`.
 #[tauri::command]
 pub async fn export_analysis(
     app: AppHandle,
@@ -195,7 +162,6 @@ pub async fn export_analysis(
     output_dir: String,
     options: ExportOptions,
 ) -> Result<String, String> {
-    // Brief lock: clone the result out so the blocking export holds no lock.
     let result = state
         .lock()
         .unwrap()
@@ -209,7 +175,6 @@ pub async fn export_analysis(
         let mut errors: Vec<String> = Vec::new();
 
         if options.export_yomitan {
-            // Empty strings → None for the optional metadata fields.
             let opt = |s: &str| if s.is_empty() { None } else { Some(s.to_string()) };
             let author = opt(&options.dict_author);
             let url = opt(&options.dict_url);

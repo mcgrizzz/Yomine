@@ -42,54 +42,43 @@ export type PoolEntry = PoolVideo &
 		| { status: 'failed'; message: string; noSubtitles: boolean }
 	);
 
-/** The videos being read for the pool, in pool order. */
 export const poolEntries = writable<PoolEntry[]>([]);
 export const poolReading = writable(false);
 
 export interface PoolPicks {
-	/** The files picked from, by index in `picks`. */
 	files: ipc.PoolFile[];
 	picks: PoolPick[];
 	next: NextInLine[];
 }
 export const poolPicks = writable<PoolPicks | null>(null);
-/** Set while the picks are worked out from the videos read. */
 export const poolPicking = writable(false);
 export const poolChecking = writable(false);
-/** How many picks Yomitan has answered for, while they're checked. */
 export const poolCheckProgress = writable<{ done: number; total: number } | null>(null);
-/** Set once reading was asked to stop, until the video being read is done. */
 export const poolStopping = writable(false);
 
 export interface PoolResult {
 	title: string;
 	picked: number;
 	batch: ipc.BatchRecord | null;
-	/** Why nothing was mined from it. */
 	problem: string | null;
 }
 export const poolResults = writable<PoolResult[]>([]);
-/** The video a pool is mining, counted from 1, while it runs. */
 export const poolProgress = writable<{
 	video: number;
 	videos: number;
 	title: string;
-	/** The pool's cards in the videos before this one, and in all. */
 	cardsBefore: number;
 	cards: number;
 } | null>(null);
 let stopping = false;
-/** Terms pools mined this session, by `termKey`. */
 const minedThisSession = new Set<string>();
 
-/** Whether `path` is `folder` or inside it. */
 export function within(path: string, folder: string): boolean {
 	return path === folder || path.startsWith(folder.replace(/[\\/]$/, '') + sepOf(folder));
 }
 
 const sepOf = (path: string) => (path.includes('\\') ? '\\' : '/');
 
-/** The scanned videos left in once excluded folders are taken out. */
 export const poolVideos = derived([poolFolders, settings], ([$folders, $settings]): PoolVideo[] => {
 	const { roots, excluded } = $settings?.pool ?? { roots: [], excluded: [] };
 	return $folders
@@ -98,8 +87,6 @@ export const poolVideos = derived([poolFolders, settings], ([$folders, $settings
 		.flatMap((f) => f.videos.map((video) => ({ folder: f.path, video })));
 });
 
-/** Whether a scanned video can give subtitles: a file beside it, or a track inside it that
- * the probe found or hasn't ruled out. */
 export const readable = (v: ipc.PoolVideo): boolean =>
 	v.subtitles_beside || v.subtitles_inside !== false;
 
@@ -151,7 +138,6 @@ export function skippedFor(file: ipc.PoolFile, pool: ipc.PoolMine): number | nul
 	return pool.skip_mined_cards !== null && cards >= pool.skip_mined_cards ? cards : null;
 }
 
-/** Reads each video, then picks across those not left out, unless `cancelled` by then. */
 export async function readPool(cancelled: () => boolean): Promise<void> {
 	const pooled = get(poolVideos);
 	poolEntries.set(
@@ -172,8 +158,6 @@ export async function readPool(cancelled: () => boolean): Promise<void> {
 		});
 	try {
 		await ipc.analyzePool(
-			// A video without a subtitle file beside it is read whole to extract its own, so the
-			// quick ones go first and stopping early still has them.
 			[...videos]
 				.sort((a, b) => Number(b.video.subtitles_beside) - Number(a.video.subtitles_beside))
 				.map((v) => v.video.path),
@@ -200,20 +184,17 @@ export async function readPool(cancelled: () => boolean): Promise<void> {
 	if (!cancelled()) await pickPool();
 }
 
-/** Stops after the video being read. */
 export function stopReading(): void {
 	if (get(poolReading)) poolStopping.set(true);
 	void ipc.stopPoolAnalysis();
 }
 
-/** The files the pool picks from: read, and not left out for their cards in Anki. */
 export function poolFiles(entries: PoolEntry[], pool: ipc.PoolMine): ipc.PoolFile[] {
 	return entries.flatMap((e) =>
 		e.status === 'read' && skippedFor(e.file, pool) === null ? [e.file] : []
 	);
 }
 
-/** The pool's added folder a video is under: its show, for spreading the cards. */
 function showOf(file: ipc.PoolFile, roots: string[]): string {
 	return roots.find((r) => within(file.path, r)) ?? file.path;
 }
@@ -224,8 +205,6 @@ function pick(pool: PreparedPool, s: ipc.SettingsData) {
 	return poolPick(pool, {
 		prefs,
 		horizon: get(knowledge)?.horizon ?? DEFAULT_HORIZON,
-		// Anki's cards are filtered out when a file is read, but that snapshot can predate
-		// what this session mined.
 		isMined: (t) => minedThisSession.has(termKey(t)),
 		isPartOnly: (t) => partOnly.has(termKey(t)),
 		minedSentences: new Set([...get(minedSentences), ...get(sessionMinedSentences)]),
@@ -238,13 +217,10 @@ function pick(pool: PreparedPool, s: ipc.SettingsData) {
 	});
 }
 
-/** How long the last picking and its Yomitan check took, for the run's timings. */
 let pickTimings = { pick_ms: 0, check_ms: 0 };
 
-/** Lets the dialog show what's next before work holds the window. */
 const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
-/** Picks across the pool. Picks Yomitan can't define whole give way to the next in line. */
 export async function pickPool(): Promise<void> {
 	const s = get(settings);
 	if (!s) return;
@@ -263,8 +239,6 @@ export async function pickPool(): Promise<void> {
 			files,
 			leftOut,
 			(file) => showOf(file, s.pool.roots),
-			// The table's frequency bounds are the open file's, so only its type and JLPT
-			// filters apply.
 			(merged) =>
 				applyControls(merged.terms, merged.sentences, {
 					search: '',
@@ -311,13 +285,11 @@ export async function pickPool(): Promise<void> {
 	}
 }
 
-/** The pick's default entry, looked up once: the check before mining asks first. */
 function pickEntry(file: ipc.PoolFile, pick: PoolPick): Promise<ipc.DefaultEntry | null> {
 	const term = file.terms.find((t) => termKey(t) === pick.item.key);
 	return defaultEntry(pick.item.key, pick.item.lemma, null, term?.lexeme ?? null);
 }
 
-/** The queue item a pick mines, from its own file's occurrence. */
 function queueItem(file: ipc.PoolFile, pick: PoolPick): QueueItem {
 	const term = file.terms.find((t) => termKey(t) === pick.item.key)!;
 	const [index, start] = term.sentence_references[pick.occIdx];
@@ -331,8 +303,6 @@ function queueItem(file: ipc.PoolFile, pick: PoolPick): QueueItem {
 	};
 }
 
-/** Mines `picks` file by file, each an ordinary batch of what reading it found, without
- * opening it, and marks it processed once a card was made from it. */
 export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void> {
 	const byFile = files
 		.map((file, f) => ({ file, picks: picks.filter((p) => p.file === f) }))
@@ -385,7 +355,6 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 			for (const item of made) minedThisSession.add(item.key);
 			if (made.length > 0) await ipc.markMediaProcessed(file.batch_source.fingerprint);
 			record({ ...base, batch: ran, problem: ran ? null : 'Mining didn’t start' });
-			// Stopped, or failed in a way the next video would too (Anki closed).
 			if (!finished) break;
 		}
 	} catch (err) {
@@ -407,13 +376,11 @@ export async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promis
 
 interface VideoTimings {
 	title: string;
-	/** Reading it for the pool, before the run. */
 	read: ipc.Steps;
 	batch_ms: number;
 	items: { lemma: string; phase: string; ms: number; steps: ipc.Steps }[];
 }
 
-/** Each step's time summed across the run, with the rest of each batch. */
 function stepTotals(videos: VideoTimings[]): Record<string, number> {
 	const totals: Record<string, number> = {};
 	const add = (step: string, ms: number) => (totals[step] = (totals[step] ?? 0) + ms);
@@ -428,7 +395,6 @@ function stepTotals(videos: VideoTimings[]): Record<string, number> {
 	return totals;
 }
 
-/** Stops the pool once the batch running stops. */
 export function stopPool(): void {
 	stopping = true;
 }

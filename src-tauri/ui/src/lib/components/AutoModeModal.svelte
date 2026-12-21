@@ -42,7 +42,6 @@
 		warn_mined_cards: a.warn_mined_cards
 	});
 
-	// Replaced from the saved settings each time the dialog opens.
 	const form = settingsDraft<AutoMine>({
 		open: autoModalOpen,
 		initial: {
@@ -138,8 +137,6 @@
 
 		<section>
 			<h3>Cards per video</h3>
-			<!-- Each card's radio carries keyboard selection; clicks and typing anywhere in the
-			     card select it too. -->
 			<div class="choices" role="radiogroup" aria-label="Cards per video">
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 				<div
@@ -503,7 +500,6 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		column-gap: 1rem;
 	}
-	/* Name, points and remove share one track set, so inputs align across every column. */
 	.point-row {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 4.25rem 1.75rem;

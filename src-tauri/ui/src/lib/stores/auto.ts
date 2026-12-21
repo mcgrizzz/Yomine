@@ -29,7 +29,6 @@ import { ankiStatus, knowledge } from './status';
 import { miningMode, setAutoReview, settings } from './settings';
 import { lastError, showNotice } from './ui';
 
-/** What happens when a new video loads: nothing, a review of the picks, or mining them. */
 export type AutoMode = 'off' | 'review' | 'mine';
 
 export const autoMode = writable<AutoMode>('off');
@@ -42,16 +41,12 @@ export const autoAvailable = derived(
 
 export const autoCountdown = writable<number | null>(null);
 
-/** Fingerprint of the loaded video auto mode skipped as already mined. */
 export const autoSkipped = writable<string | null>(null);
 
-/** Fingerprint of the loaded video auto mode held back as mined before. */
 export const autoMinedBefore = writable<string | null>(null);
 
-/** What auto mode does with videos mined before, for the rest of the session. */
 const minedBeforeChoice = writable<'ask' | 'mine' | 'skip'>('ask');
 
-/** Picks waiting for review, selected in the table until mined or skipped. */
 export interface AutoReview {
 	fingerprint: string;
 	title: string;
@@ -61,7 +56,6 @@ export interface AutoReview {
 
 const review = writable<AutoReview | null>(null);
 
-/** The review for the loaded video, if one is waiting. */
 export const autoReview = derived([review, fileResult], ([$review, $file]) =>
 	$review && $review.fingerprint === $file?.batch_source.fingerprint ? $review : null
 );
@@ -81,15 +75,12 @@ poolRunning.subscribe((running) => {
 	if (running) cancelAutoCountdown();
 });
 
-/** The file's cards already in Anki, when there are enough to ask or tell about. */
 export function minedWarning(file: ipc.FileLoadResult): ipc.MinedBefore | null {
 	const at = get(settings)?.auto_mine.warn_mined_cards;
 	const found = file.mined_before;
 	return found && at != null && found.notes >= at ? found : null;
 }
 
-/** Holds back a video mined before, unless the session's answer is to mine them. One the
- * session skips moves the queue on, and the user is asked about the rest. */
 function heldMinedBefore(file: ipc.FileLoadResult): boolean {
 	const choice = get(minedBeforeChoice);
 	if (!minedWarning(file) || choice === 'mine') return false;
@@ -162,18 +153,14 @@ export function onNewVideo(): void {
 	if (mode === 'review') void reviewVideo();
 }
 
-/** In asbplayer mode, asbplayer's loads count as new videos instead. */
 export function onLocalVideo(): void {
 	if (get(miningMode) === 'local') onNewVideo();
 }
 
-/** Runs the video again although it was already processed ("Mine anyway"). */
 export function processAnyway(): Promise<void> {
 	return get(autoMode) === 'review' ? reviewVideo(true) : autoMine(true);
 }
 
-/** Mines (or reviews) the video held back as mined before, or skips to the queue's next;
- * `always` does the same with the rest of the session's. */
 export function answerMinedBefore(mine: boolean, always: boolean): Promise<void> {
 	const fingerprint = get(autoMinedBefore);
 	autoMinedBefore.set(null);
@@ -205,9 +192,6 @@ function pick(file: ipc.FileLoadResult, prefs: ipc.AutoMine) {
 
 type Picked = ReturnType<typeof pick>;
 
-/** Looks each pick up in Yomitan; one it has no entry for all of gives way to the next in
- * line, and `swap` hears each change. The final picks, or `null` once another file loads.
- * A failed lookup lets the pick through: mining reports it if it's wrong. */
 async function checkPicks(
 	file: ipc.FileLoadResult,
 	prefs: ipc.AutoMine,
@@ -237,12 +221,9 @@ function select(picks: AutoPick[]): void {
 	}));
 }
 
-/** Set while selected picks are looked up in Yomitan; mining and review wait for it. */
 export const checkingPicks = writable(false);
 let checksRunning = 0;
 
-/** Selects auto mode's picks, each on its chosen sentence. Picks Yomitan can't define whole
- * are swapped for the next in line as the lookups come back. */
 export async function selectPicks(): Promise<Picked | null> {
 	const prefs = get(settings)?.auto_mine;
 	if (!prefs || !get(fileResult)) return null;
@@ -255,7 +236,6 @@ export async function selectPicks(): Promise<Picked | null> {
 	checkingPicks.set(true);
 	void checkPicks(file, prefs, result, (dropped, added, next) => {
 		if (get(miningTerm) !== null) return;
-		// Only as many as were still selected: the user may have cleared some meanwhile.
 		const selected = get(selectedTerms);
 		const replaced = added.slice(0, dropped.filter((k) => selected.has(k)).length);
 		setSelected(dropped, false);
@@ -276,7 +256,6 @@ export async function selectPicks(): Promise<Picked | null> {
 	return result;
 }
 
-/** Skips `run` while a pick is running; a video loaded meanwhile is picked after. */
 async function exclusive(run: () => Promise<void>): Promise<void> {
 	if (picking) {
 		loadedWhilePicking = true;
@@ -296,7 +275,6 @@ async function exclusive(run: () => Promise<void>): Promise<void> {
 	}
 }
 
-/** Selects the loaded video's picks and opens the review dialog, unless it was processed. */
 function reviewVideo(force = false): Promise<void> {
 	return exclusive(async () => {
 		const loaded = await claimVideo('review', force);
@@ -321,12 +299,10 @@ function reviewVideo(force = false): Promise<void> {
 	});
 }
 
-/** A term added to a waiting review counts as one of its picks. */
 export function addReviewPick(key: string): void {
 	review.update((r) => (r && !r.keys.includes(key) ? { ...r, keys: [...r.keys, key] } : r));
 }
 
-/** Drops the review and the picks it selected, without marking the video processed. */
 export function skipReview(): void {
 	const pending = get(autoReview);
 	if (pending) setSelected(pending.keys, false);
@@ -335,8 +311,6 @@ export function skipReview(): void {
 	if (pending) void advanceQueue(pending.fingerprint);
 }
 
-/** The loaded video, if `mode` is on, nothing is mining, and it wasn't processed or mined
- * before outside Yomine (unless `force`d). */
 async function claimVideo(mode: AutoMode, force: boolean): Promise<ipc.FileLoadResult | null> {
 	const loaded = get(fileResult);
 	if (get(autoMode) !== mode || !loaded || get(poolRunning)) return null;
@@ -362,7 +336,6 @@ async function recordProcessed(fingerprint: string, title: string, batch: ipc.Ba
 	autoLedger.update((l) => [...l, { title, batchId: batch?.id ?? null, created, undone: false }]);
 }
 
-/** Mining a waiting review's picks marks its video processed. */
 export async function mineSelection(items: QueueItem[]): Promise<void> {
 	const pending = get(autoReview);
 	const batch = await mineQueue(items, pending !== null);
@@ -371,7 +344,6 @@ export async function mineSelection(items: QueueItem[]): Promise<void> {
 	await recordProcessed(pending.fingerprint, pending.title, batch).catch((err) =>
 		lastError.set({ title: 'Auto mode', message: String(err), detail: null })
 	);
-	// The next video's review would open over this batch's summary.
 	await new Promise<void>((resolve) => {
 		const stop = batchSummaryOpen.subscribe((open) => {
 			if (open) return;
@@ -382,7 +354,6 @@ export async function mineSelection(items: QueueItem[]): Promise<void> {
 	void advanceQueue(pending.fingerprint);
 }
 
-/** Mines the loaded video once, unless it was already processed and not `force`d. */
 export function autoMine(force = false): Promise<void> {
 	return exclusive(async () => {
 		const prefs = get(settings)?.auto_mine;
@@ -409,8 +380,6 @@ export function autoMine(force = false): Promise<void> {
 	});
 }
 
-/** A stopped or failed auto-mine leaves the picks it didn't mine waiting for review, so the
- * video stays until the user mines or skips them. */
 function holdForReview(file: ipc.FileLoadResult, result: Picked): void {
 	const { fingerprint } = file.batch_source;
 	if (get(autoMode) === 'off' || get(fileResult)?.batch_source.fingerprint !== fingerprint) return;

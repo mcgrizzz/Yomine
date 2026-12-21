@@ -16,7 +16,7 @@ pub enum MediaType {
         episode: Option<u32>,
         /// An episode between two numbered ones (`11.5`), which TMDB doesn't number.
         fractional_episode: Option<String>,
-        source: Option<String>, // e.g., "Netflix", "Crunchyroll"
+        source: Option<String>,
     },
     Movie {
         title: String,
@@ -35,8 +35,6 @@ static TRACK_LABEL: LazyLock<Regex> = LazyLock::new(|| {
 });
 static BRACKETED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[[^\]]*\]").unwrap());
 
-/// Parses a file name or a path. A path's folders can give the title (`Show/03.mkv`) and
-/// the season (`Season 2/`).
 pub fn parse_filename(path: &str) -> MediaType {
     let path = fold_fullwidth(path);
     let name_start = path.rfind(['/', '\\']).map_or(0, |i| i + 1);
@@ -141,7 +139,6 @@ impl MediaType {
         }
     }
 
-    /// `S01E02`, `Episode 2` or `Episode 11.5`.
     pub fn episode_label(&self) -> Option<String> {
         let MediaType::TvShow { season, episode, fractional_episode, .. } = self else {
             return None;
@@ -185,7 +182,6 @@ mod tests {
             source: None,
         };
         let cases = [
-            // A checksum's `E4` isn't an episode.
             (
                 "[SubsPlease] Mushoku Tensei - 01v2 (1080p) [F76E4E71].ja.srt",
                 show("Mushoku Tensei", None, Some(1)),
@@ -223,7 +219,6 @@ mod tests {
 
     #[test]
     fn test_media_type_methods() {
-        // Test display_title method
         let tv_show = MediaType::TvShow {
             title: "Attack On Titan".to_string(),
             season: Some(1),
@@ -237,11 +232,10 @@ mod tests {
             MediaType::Movie { title: "Spirited Away".to_string(), year: Some(2001), source: None };
         assert_eq!(movie.display_title(), "Spirited Away (2001)");
 
-        // Test database_matchable method
-        assert!(tv_show.is_database_matchable()); // Has season and episode
-        assert!(movie.is_database_matchable()); // Has year
+        assert!(tv_show.is_database_matchable());
+        assert!(movie.is_database_matchable());
 
         let generic = MediaType::Generic { title: "Generic".to_string(), source: None };
-        assert!(!generic.is_database_matchable()); // Generic types are never matchable
+        assert!(!generic.is_database_matchable());
     }
 }

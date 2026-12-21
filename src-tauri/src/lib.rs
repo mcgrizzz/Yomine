@@ -168,12 +168,9 @@ pub fn run() {
 
             tauri::async_runtime::spawn_blocking(yomine::media::ffmpeg::remove_leftovers);
 
-            // The player runs in its own task that solely owns `PlayerManager`;
-            // commands reach it through this handle (no shared lock).
             let player = player_task::spawn(app.handle().clone(), websocket_port, mining_mode);
             app.manage(player);
 
-            // Ambient Anki/knowledge polling (player connectivity is handled above).
             background::spawn(app.handle().clone());
             media_match::spawn_past(app.handle().clone());
             Ok(())

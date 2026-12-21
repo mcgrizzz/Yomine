@@ -2,33 +2,23 @@
 	import type { Term, TimeStampDto } from '$lib/ipc';
 
 	export interface OccurrenceAlt {
-		/** Index into the row's occurrence list (syncs `occIdx` on reassign). */
 		idx: number;
 		sentence: string;
 		timestamp: TimeStampDto | null;
-		/** The occurrence text the table highlighted (cloze/bold). */
 		surface: string;
 	}
 
-	/** One queued term with what's needed to resolve sentence conflicts. */
 	export interface BatchEntry {
-		/** Absent for an ad-hoc entry: no table row backs it. */
 		term?: Term;
 		lemma: string;
 		key: string;
-		/** The occurrence text the table highlighted (cloze/bold). */
 		surface: string;
 		sentence: string;
 		timestamp: TimeStampDto | null;
-		/** Yomitan entry chosen via the popover's Queue (default first). */
 		entryIndex?: number;
-		/** Yomitan card format chosen via the popover's Queue (default first). */
 		formatName?: string;
-		/** The text the popover scanned — entryIndex is only valid against it. */
 		scanText?: string;
-		/** The user explicitly navigated to this occurrence. */
 		explicit: boolean;
-		/** Occurrences with a different sentence than the chosen one. */
 		alternatives: OccurrenceAlt[];
 	}
 </script>
@@ -125,7 +115,6 @@
 	const freeAltOf = (e: BatchEntry, usedNow: Set<string>) =>
 		e.alternatives.find((a) => !usedNow.has(skey(a.sentence)));
 
-	/** The unused sentence each term moves to in the automatic step. Your own picks never move. */
 	const moves = $derived.by(() => {
 		const usedNow = new Set(used);
 		const out = new Map<string, OccurrenceAlt>();
@@ -149,8 +138,6 @@
 			: groups
 	);
 
-	/** What `rule` leaves of the whole batch. A sentence two of your own picks share is always
-	 * left for you to pick, and its terms count as neither mined nor skipped yet. */
 	const outcome = $derived.by(() => {
 		const selected = work.filter((e) => !skipped.has(e.key)).length;
 		let skippedTerms = 0;
@@ -172,7 +159,6 @@
 	const COLORS = ['var(--accent)', 'var(--know-young)', 'var(--success)', 'var(--warning)'];
 	const colorOf = (i: number) => COLORS[i % COLORS.length];
 
-	// Must match `freqLabel` in TermTable.svelte.
 	const freqOf = (e: BatchEntry) => {
 		const v = e.term ? harmonic(e.term) : Infinity;
 		return v === Infinity ? '？' : String(v);
@@ -219,7 +205,6 @@
 		return out;
 	});
 
-	// Shift+Hover definition lookup, mirroring SentenceView's segment hovers.
 	function hoverTerm(e: MouseEvent, entry: BatchEntry) {
 		if (!onlookup) return;
 		const el = e.currentTarget as HTMLElement;
@@ -267,7 +252,6 @@
 		return pickPoints(rankOf(e), e.term.part_of_speech, e.term.jlpt_level, horizon, prefs);
 	};
 
-	// Best first. A term no frequency list ranks is likely a misparse, so it goes last either way.
 	function compare(by: Rule, a: BatchEntry, b: BatchEntry): number {
 		const [ra, rb] = [rankOf(a), rankOf(b)];
 		if ((ra === Infinity) !== (rb === Infinity)) return ra === Infinity ? 1 : -1;
@@ -275,12 +259,9 @@
 		return by === 'common' ? ra - rb : rb - ra;
 	}
 
-	/** Applies `rule` to every shared sentence. Your own sentence picks are kept; a sentence two
-	 * of them share is left to pick by hand. */
 	function resolve() {
 		intro = false;
 		if (swapFirst) {
-			// `moves` is derived from `work`, which each reassign changes.
 			const planned = new Map(moves);
 			for (const e of work) {
 				const alt = planned.get(e.key);
@@ -321,7 +302,6 @@
 	}
 </script>
 
-<!-- Not dismissible: a stray click or Escape must not discard the picks made here. -->
 <Modal title="Sentence conflicts" width="min(460px, 92%)" dismissible={false} onclose={oncancel}>
 	{#if intro && group}
 		<div class="summary">
@@ -514,7 +494,6 @@
 		text-transform: uppercase;
 		color: var(--text-muted);
 	}
-	/* The whole row is the radio's label. */
 	.opt {
 		display: grid;
 		grid-template-columns: auto 1.2rem auto 1fr;

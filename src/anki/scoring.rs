@@ -1,4 +1,3 @@
-//! Explicit Anki match outcomes; comprehension is computed only for Known.
 use super::types::Vocab;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchEvidence {

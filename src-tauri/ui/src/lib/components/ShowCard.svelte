@@ -14,11 +14,8 @@
 
 	interface Props {
 		show: Show;
-		/** This show's episodes found beside opened files. */
 		found: FoundEpisode[];
-		/** Whether its folders are still being looked in. */
 		checking: boolean;
-		/** Its episodes with mined notes, as `season:episode`. */
 		mined: Set<string>;
 		onopen: (entry: RecentFileEntry) => void;
 		onopenepisode: (episode: Openable) => void;
@@ -30,11 +27,8 @@
 		season: number | null;
 		number: number;
 		name: string | null;
-		/** The reopenable ones, most recent first. */
 		files: RecentFileEntry[] | undefined;
-		/** Every opened one, most recent first; none for an episode that hasn't been opened. */
 		opened: RecentFileEntry[] | undefined;
-		/** A file of it beside opened ones, one with subtitles where there is one. */
 		found: FoundEpisode | undefined;
 		mined: boolean;
 		state: 'opened' | 'found' | 'checking' | 'asbplayer' | 'unavailable';
@@ -108,7 +102,6 @@
 
 	const unmined = $derived(firstUnmined(show, found, mined));
 
-	// The season being watched starts expanded and the others collapsed.
 	const current = $derived(latest.media?.season ?? seasons[0]);
 	let toggled = $state<Record<string, boolean>>({});
 	const expanded = (season: number | null) => toggled[`${season}`] ?? season === current;
@@ -143,7 +136,6 @@
 		return [
 			episodeLabel(season, number),
 			name,
-			// A found file can be mined from another file of the episode, or outside Yomine.
 			hovered.state === 'found' && hovered.mined ? 'Mined from another file' : status(hovered),
 			hovered.mined && hovered.state !== 'found' ? 'Mined' : null,
 			files && files.length > 1 ? `${files.length} files, opens the latest` : null

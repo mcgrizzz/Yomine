@@ -58,7 +58,8 @@ pub struct DictionaryIndex {
     pub title: String,
     pub revision: String,
 
-    pub format: Option<u8>, //Must have one
+    /// Yomitan's key; older dictionaries write `version` instead.
+    pub format: Option<u8>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<u8>,
@@ -78,10 +79,10 @@ pub struct DictionaryIndex {
 
 #[derive(Deserialize, Debug)]
 pub struct TermMetaBankV3 {
-    pub term: String, // The text for the term
+    pub term: String,
     #[serde(rename = "type")]
     pub data_type: String, // "freq", "pitch", or "ipa"
-    pub data: Option<JsonFrequencyData>, // Only populated for "freq" types
+    pub data: Option<JsonFrequencyData>,
 }
 
 impl CacheFrequency {

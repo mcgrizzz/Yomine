@@ -1,5 +1,3 @@
-// Dictionary HTML from Yomitan, made safe to insert with {@html}.
-
 /** Anki-media refs can never resolve here (and every DOM insert re-requests
  * them, spamming 404s), so anything that isn't a data: URI becomes `none`. */
 function scrubCssUrls(css: string): string {

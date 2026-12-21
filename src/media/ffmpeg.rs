@@ -1,5 +1,3 @@
-//! Locating and running ffmpeg.
-
 use std::{
     collections::HashSet,
     ffi::OsStr,
@@ -33,7 +31,6 @@ pub struct Ffmpeg {
     encoders: OnceLock<HashSet<String>>,
 }
 
-/// A file in the temp folder, removed when dropped.
 pub struct Encoded {
     pub path: PathBuf,
     pub extension: &'static str,
@@ -167,7 +164,6 @@ fn temp_output(extension: &'static str) -> Encoded {
     Encoded { path: std::env::temp_dir().join(name), extension }
 }
 
-/// Deletes clips a quit or crash left in the temp folder; normally they go when dropped.
 pub fn remove_leftovers() {
     let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) else { return };
     for entry in dir.flatten() {
@@ -177,7 +173,6 @@ pub fn remove_leftovers() {
     }
 }
 
-/// Only the names `temp_output` makes.
 fn is_clip_name(name: &str) -> bool {
     let Some((id, extension)) = name.strip_prefix("yomine-").and_then(|n| n.split_once('.')) else {
         return false;

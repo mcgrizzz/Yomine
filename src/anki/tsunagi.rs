@@ -99,7 +99,6 @@ pub(super) async fn health(anki: &Anki) -> Option<Health> {
         .then_some(Health { version: response.versions.addon, caller: response.caller })
 }
 
-/// The operations Yomine uses, by what the user can't do without them.
 const FEATURES: [(&str, &[&str]); 7] = [
     ("Read your cards", &["POST /v1/notes/query", "GET /v1/note-types"]),
     ("See changes in Anki as they happen", &["GET /v1/events"]),
@@ -158,7 +157,6 @@ pub(super) async fn missing_permissions(anki: &Anki) -> Option<MissingPermission
     })
 }
 
-/// The open profile, which health reports along with the collection's state.
 pub(super) async fn profile(anki: &Anki) -> Result<String, AnkiError> {
     #[derive(Deserialize)]
     struct Response {
@@ -201,7 +199,6 @@ async fn send<T: DeserializeOwned>(anki: &Anki, request: RequestBuilder) -> Resu
     response.json().await.map_err(|e| transport(anki, e))
 }
 
-/// The response, or Tsunagi's reason for refusing the request.
 async fn accepted(anki: &Anki, request: RequestBuilder) -> Result<reqwest::Response, AnkiError> {
     let response = request.send().await.map_err(|e| transport(anki, e))?;
     success(anki, response).await
@@ -307,7 +304,6 @@ pub(super) async fn notes(anki: &Anki, ids: &[u64]) -> Result<Vec<NoteInfo>, Ank
     Ok(notes.into_iter().map(NoteInfo::from).collect())
 }
 
-/// Only the mapped note types, and only the fields the mapping reads.
 pub(super) async fn vocab_notes(
     anki: &Anki,
     ids: &[u64],
@@ -514,7 +510,6 @@ pub(super) async fn follow_notes(
     anki: &Anki,
     mut on: impl FnMut(NoteEvent),
 ) -> Result<Option<String>, AnkiError> {
-    // Only notes: card events would keep intervals current, which mining doesn't need.
     let request = request(anki, Method::GET, "/v1/events")
         .query(&[("resources", "notes")])
         .header(reqwest::header::ACCEPT, "text/event-stream");
@@ -628,7 +623,6 @@ mod tests {
         chunks.iter().flat_map(|c| stream.feed(c)).map(|m| (m.event, m.data)).collect()
     }
 
-    /// Answers one request with `status` and a JSON `body`.
     async fn server(status: &'static str, body: &'static str) -> Anki {
         use tokio::io::{
             AsyncBufReadExt,
@@ -689,13 +683,11 @@ mod tests {
             let text = format!(": ping{ending}{ending}event: notes.updated{ending}data: {{\"ids\":[1]}}{ending}{ending}");
             assert_eq!(feed(&[text.as_bytes()]), expected, "{ending:?}");
         }
-        // A CRLF split across chunks is one line ending, not two.
         assert_eq!(feed(&[b"event: notes.updated\r", b"\ndata: {\"ids\":[1]}\r\n\r\n"]), expected);
         assert_eq!(
             feed(&[b"data:a\ndata:  b\n\n"]),
             [("message".to_string(), "a\n b".to_string())]
         );
-        // A character split across chunks decodes once its line is complete.
         let bytes = "data: 漢\n\n".as_bytes();
         assert_eq!(feed(&[&bytes[..7], &bytes[7..]]), [("message".to_string(), "漢".to_string())]);
     }

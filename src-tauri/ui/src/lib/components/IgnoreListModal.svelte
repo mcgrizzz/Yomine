@@ -1,6 +1,4 @@
 <script lang="ts">
-	// Staged edits, discarded on close/Cancel. The row right-click "Add to
-	// ignore list" stays immediate (the stores' toggleIgnore), unlike this modal.
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
@@ -21,7 +19,6 @@
 			exportMessage = null;
 			return await ipc.getIgnoreListFull();
 		},
-		// Only a file's path and enabled flag are saved, like egui.
 		compared: ({ terms, files }) => [terms, files.map((f) => [f.path, f.enabled])]
 	});
 	const draft = $derived(form.value);
@@ -30,7 +27,6 @@
 	const filteredTerms = $derived(
 		search === '' ? draft.terms : draft.terms.filter((t) => textMatches(t, search))
 	);
-	// "From Files" count = terms across enabled files (egui's file_term_counts sum).
 	const fileTermCount = $derived(
 		draft.files.filter((f) => f.enabled).reduce((n, f) => n + f.term_count, 0)
 	);
@@ -57,7 +53,6 @@
 
 	async function refreshFile(i: number) {
 		const v = await ipc.refreshIgnoreFile(draft.files[i].path);
-		// Preserve the staged enabled; only the display metadata is refreshed.
 		draft.files[i] = { ...draft.files[i], exists: v.exists, term_count: v.term_count };
 	}
 
@@ -102,7 +97,6 @@
 	onclose={form.request}
 	oninteract={form.disarm}
 >
-	<!-- Controls: add new term + search. -->
 	<div class="controls">
 		<div class="field">
 			<label for="ignore-new-term">Add New Term</label>
@@ -123,7 +117,6 @@
 		</div>
 	</div>
 
-	<!-- Current terms: file pills + term pills. -->
 	<div class="list">
 		<div class="list-head">
 			<span>Current Terms</span>

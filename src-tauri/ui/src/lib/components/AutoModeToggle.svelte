@@ -40,7 +40,6 @@
 		mine: `When ${newVideo}, mine ${amount} after a short countdown, without asking.`
 	});
 
-	// The start screen lines the toggle up with its buttons, so it gets no status line.
 	const waiting = $derived(
 		$autoMode !== 'off' &&
 			$autoCountdown === null &&
@@ -139,7 +138,7 @@
 				<span class="track" aria-hidden="true"><span class="thumb"></span></span>
 			</button>
 			{#if menuOpen}
-				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --
+				<!-- svelte-ignore a11y_click_events_have_key_events --
 				     the handler only fences the window's close-on-outside-click listener. -->
 				<div class="card menu" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()}>
 					{#each ['off', 'review', 'mine'] as const as mode (mode)}
@@ -232,7 +231,6 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.55rem;
-		/* Fits "Review", so the width never changes. */
 		width: 15.5rem;
 		height: 2.4rem;
 		padding: 0 0.85rem;

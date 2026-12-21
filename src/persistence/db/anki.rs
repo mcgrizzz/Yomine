@@ -1,5 +1,3 @@
-//! Anki's notes, cards and sentence fields, per collection, as harvests saw them.
-
 use std::collections::{
     HashMap,
     HashSet,
@@ -16,10 +14,8 @@ use crate::anki::{
     types::Vocab,
 };
 
-/// Rows imported from the JSON caches, before any harvest named their collection.
 pub(super) const UNKNOWN: &str = "";
 
-/// The collection the latest harvest came from, so an offline start reads its rows.
 pub fn active_collection(conn: &Connection) -> rusqlite::Result<String> {
     meta(conn, "anki_collection").map(|c| c.unwrap_or_else(|| UNKNOWN.to_string()))
 }
@@ -37,12 +33,9 @@ fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
     .map(|_| ())
 }
 
-/// What the next harvest of a collection compares against.
 pub struct HarvestState {
-    /// Notes the collection had at its last harvest.
     pub notes: HashSet<u64>,
     pub harvested_at: Option<i64>,
-    /// The note-type mapping that harvest read fields with.
     pub mapping: Option<String>,
 }
 
@@ -58,22 +51,15 @@ pub fn harvest_state(conn: &Connection, collection: &str) -> rusqlite::Result<Ha
     })
 }
 
-/// One harvest's view of a collection.
 pub struct Harvest<'a> {
-    /// Every note the collection has now.
     pub note_ids: &'a [u64],
-    /// Notes read in full this time; the others are unchanged since the last harvest.
     pub fetched: &'a [u64],
-    /// Vocab cards of the fetched notes, by note id.
     pub cards: &'a [(u64, Vocab)],
-    /// Sentence fields of the fetched notes.
     pub sentences: &'a [MinedSentence],
-    /// Every note was fetched; rows the JSON import left without a note id settle then.
     pub full: bool,
     pub mapping: &'a str,
 }
 
-/// Hands the imported rows to the first collection harvested.
 fn claim_unknown(conn: &Connection, collection: &str) -> rusqlite::Result<()> {
     for table in ["anki_notes", "anki_cards", "anki_card_history", "anki_sentences"] {
         conn.execute(
@@ -87,8 +73,6 @@ fn claim_unknown(conn: &Connection, collection: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Brings the collection in line with a harvest: new rows are added and dated, changed
-/// ones updated (a changed card state also logged), and missing ones marked gone.
 pub fn apply_harvest(
     conn: &mut Connection,
     collection: &str,
@@ -135,7 +119,6 @@ pub fn apply_harvest(
     }
 
     let fetched: HashSet<u64> = harvest.fetched.iter().copied().collect();
-    // A row is settled by this harvest when its note was read or deleted.
     let settled = |note: Option<u64>| match note {
         Some(note) => fetched.contains(&note) || removed.contains(&note),
         None => harvest.full,
@@ -300,7 +283,6 @@ fn record_history(
     .map(|_| ())
 }
 
-/// The collection's cards still in Anki, as the latest harvest saw them.
 pub fn live_cards(conn: &Connection, collection: &str) -> rusqlite::Result<Vec<Vocab>> {
     conn.prepare(
         "SELECT term, reading, card_id, interval FROM anki_cards
@@ -398,7 +380,6 @@ mod tests {
         let cards = [(10, card(1, "猫", 1.0)), (20, card(2, "犬", 3.0)), (30, card(3, "鳥", 2.0))];
         apply_harvest(&mut conn, "Main", &harvest(&all, &all, &cards), 1).unwrap();
 
-        // Note 20 was deleted and 30 edited into a non-vocab note; 10 wasn't fetched.
         apply_harvest(&mut conn, "Main", &harvest(&[10, 30, 40], &[30], &[]), 2).unwrap();
 
         let live = live_cards(&conn, "Main").unwrap();
@@ -408,7 +389,6 @@ mod tests {
         assert_eq!(count(&conn, "SELECT gone_at FROM anki_cards WHERE card_id = 3"), 2);
         assert_eq!(count(&conn, "SELECT gone_at FROM anki_notes WHERE note_id = 20"), 2);
 
-        // A full harvest picks up the review the incremental one skipped.
         let now = [10, 30, 40];
         apply_harvest(&mut conn, "Main", &harvest(&now, &now, &[(10, card(1, "猫", 9.0))]), 3)
             .unwrap();

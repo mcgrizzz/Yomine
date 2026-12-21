@@ -1,4 +1,3 @@
-//! Generated JMdict phrase forms, spellings with their readings, and per-entry readings (research/lexical/compile_lexicon.py).
 use super::{
     frequency_manager::fold_katakana,
     kana_preference::SortedIndex,
@@ -21,20 +20,16 @@ fn lookup(key: String) -> Option<&'static [u8]> {
     bundled().lookup(key.as_bytes())
 }
 
-/// JMdict lists `form` as an expression, adverb, conjunction or particle (ついでに, に取って).
 pub(crate) fn is_phrase(form: &str) -> bool {
     lookup(format!("p\t{}", form.normalize_long_vowel())).is_some()
 }
 
-/// JMdict lists `form` as a word spelled with kanji, of any part of speech (二日酔い), or as a
-/// word usually written in kana (もったいない), whose readings the lexicon keeps in hiragana.
 pub(crate) fn is_word(form: &str) -> bool {
     let form = &ascii_width(form);
     let word = |form: &str| lookup(format!("w\t{}", form.normalize_long_vowel())).is_some();
     word(form) || word(&fold_katakana(form))
 }
 
-/// The readings JMdict gives a spelling with kanji, in JMdict's order (明日: あした, あす).
 pub(crate) fn readings(form: &str) -> Vec<&'static str> {
     let form = ascii_width(form);
     lookup(format!("w\t{}", form.normalize_long_vowel()))
@@ -44,8 +39,6 @@ pub(crate) fn readings(form: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// The type JMdict's first sense gives `form` (本当に an adverb, お迎え a noun), when the
-/// lexicon lists it as a word or phrase.
 pub(crate) fn word_type(form: &str) -> Option<POS> {
     Some(match type_code(form)? {
         b'v' => POS::Verb,
@@ -62,8 +55,6 @@ pub(crate) fn word_type(form: &str) -> Option<POS> {
     })
 }
 
-/// JMdict lists `form` as an expression that conjugates like a verb or adjective (気が引ける,
-/// ほうがいい), rather than one used as a fixed phrase (これから, 目の前).
 pub(crate) fn is_verb_expression(form: &str) -> bool {
     type_code(form) == Some(b'e')
 }
@@ -77,8 +68,6 @@ fn type_code(form: &str) -> Option<u8> {
         .copied()
 }
 
-/// The lexicon keys spellings in NFKC, which writes full-width letters and digits as ASCII
-/// (１度 as 1度).
 fn ascii_width(form: &str) -> String {
     form.chars()
         .map(|c| match c {
@@ -100,12 +89,10 @@ pub(crate) fn loan_source(form: &str) -> LoanSource {
     }
 }
 
-/// JMdict lists `reading` as an i-adjective ending in ない (つまらない, くだらない).
 pub(crate) fn is_nai_adjective(reading: &str) -> bool {
     lookup(format!("a\t{}", reading.normalize_long_vowel())).is_some()
 }
 
-/// One JMdict entry lists `spelling` under both readings (明日 as あした and あす).
 pub(crate) fn same_entry(spelling: &str, reading: &str, other: &str) -> bool {
     let entries = |reading: &str| {
         lookup(format!("e\t{spelling}\t{}", fold_katakana(reading).normalize_long_vowel()))

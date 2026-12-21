@@ -98,12 +98,8 @@ pub enum Fallback {
 #[serde(rename_all = "snake_case")]
 pub enum FailureKind {
     MediaUnverified,
-    /// Local mining has nowhere to put media for `note_type`.
     MediaFieldsUnset,
-    /// A Yomitan request for this item failed while Yomitan still answers, so it may pass
-    /// on a later attempt.
     Transient,
-    /// Yomitan has entries only for part of the term, so no attempt can mine this item.
     PartOnly,
 }
 
@@ -151,13 +147,11 @@ pub enum Part {
 }
 
 impl Part {
-    /// Still to add; a skipped part is added when the user asks.
     pub fn missing(self) -> bool {
         matches!(self, Part::Skipped | Part::Pending | Part::Failed)
     }
 }
 
-/// A created note's sentence audio and screenshot.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(from = "StoredMedia")]
 pub struct Media {
@@ -180,7 +174,6 @@ impl Media {
     }
 }
 
-/// Older records hold one state for both parts.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum StoredMedia {
@@ -219,7 +212,6 @@ pub enum Outcome {
     #[default]
     Unattempted,
     Attempting {
-        /// The create request's key; `None` in older records.
         #[serde(default)]
         key: Option<String>,
     },
@@ -259,16 +251,12 @@ pub struct BatchRecord {
     pub id: String,
     pub started_at: i64,
     pub finished_at: Option<i64>,
-    /// Time spent mining across its runs, excluding pauses; empty for batches from
-    /// before it was kept.
     #[serde(default)]
     pub run_ms: Option<i64>,
     pub source: BatchSource,
     pub items: Vec<BatchItem>,
     #[serde(default)]
     pub auto: bool,
-    /// The Anki profile the batch mines into; empty for batches from before profiles
-    /// were recorded.
     #[serde(default)]
     pub collection: Option<String>,
 }
@@ -317,7 +305,6 @@ impl BatchRecord {
     }
 }
 
-/// The batch, if it's still the newest in its Anki profile.
 pub fn load(id: &str) -> Result<BatchRecord, String> {
     db::with(|conn| {
         let Some(batch) = db::batches::read(conn, id)? else { return Ok(None) };
@@ -329,8 +316,6 @@ pub fn load(id: &str) -> Result<BatchRecord, String> {
     .ok_or_else(|| "This batch is no longer available".into())
 }
 
-/// Refuses to touch a batch's notes from another Anki profile, where its note ids
-/// don't exist.
 pub async fn require_profile(batch: &BatchRecord, action: &str) -> Result<(), String> {
     let Some(profile) = &batch.collection else { return Ok(()) };
     let open = anki::current().profile().await.map_err(|e| format!("Anki is unreachable: {e}"))?;
@@ -342,9 +327,6 @@ pub async fn require_profile(batch: &BatchRecord, action: &str) -> Result<(), St
     Ok(())
 }
 
-/// Lemmas the collection's newest batch from `fingerprint` is creating notes for, or has
-/// created them for without recording them yet: Anki can announce a note before `mine`
-/// records it.
 pub fn unrecorded_lemmas(collection: &str, fingerprint: &str) -> Vec<String> {
     let batch = db::with(|conn| {
         db::batches::latest_id(conn, Some(collection))?
@@ -379,7 +361,6 @@ pub fn unrecorded_lemmas(collection: &str, fingerprint: &str) -> Vec<String> {
         .collect()
 }
 
-/// The open Anki profile, or the last one harvested while Anki is unreachable.
 async fn open_profile() -> Result<String, String> {
     match anki::current().profile().await {
         Ok(profile) => Ok(profile),
@@ -429,7 +410,6 @@ pub async fn mark_media_processed(fingerprint: String) -> Result<(), String> {
     })
 }
 
-/// The open Anki profile's newest batch.
 #[tauri::command]
 pub async fn get_last_batch() -> Result<Option<BatchRecord>, String> {
     let profile = open_profile().await?;
@@ -449,7 +429,6 @@ pub async fn get_last_batch() -> Result<Option<BatchRecord>, String> {
     })
 }
 
-/// The open Anki profile's batches, newest first.
 #[tauri::command]
 pub async fn list_batches() -> Result<Vec<BatchRecord>, String> {
     let profile = open_profile().await?;
@@ -468,7 +447,6 @@ pub async fn list_batches() -> Result<Vec<BatchRecord>, String> {
     })
 }
 
-/// Shows the notes Yomine has seen deleted, in Anki as well as by Undo, as undone.
 fn mark_gone(batches: &mut [BatchRecord]) {
     let created: Vec<u64> = batches
         .iter()
@@ -543,7 +521,6 @@ pub async fn finish_batch(batch_id: String, run_ms: i64) -> Result<BatchRecord, 
     let _operation = OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
     let mut batch = load(&batch_id)?;
     batch.finished_at = Some(chrono::Utc::now().timestamp_millis());
-    // An older batch stays unknown rather than showing only this run.
     batch.run_ms = batch.run_ms.map(|ms| ms + run_ms);
     save(&batch).map_err(|e| e.message)?;
     Ok(batch)
@@ -555,7 +532,6 @@ pub struct UndoResult {
     pub deleted: usize,
     pub already_gone: usize,
     pub remaining: usize,
-    /// Auto mode can mine the source again.
     pub reopened: bool,
 }
 

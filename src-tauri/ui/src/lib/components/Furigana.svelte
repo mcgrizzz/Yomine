@@ -1,6 +1,4 @@
 <script lang="ts">
-	// One <ruby> per word with alternating base/<rt> pairs (empty <rt> over kana)
-	// so per-kanji readings align; okurigana stays bare.
 	import { furiganaParts } from '$lib/furigana';
 
 	let { surface, reading }: { surface: string; reading: string } = $props();
@@ -16,16 +14,11 @@
 >
 
 <style>
-	/* Atomic box per word → its furigana centers over the word and never
-	   overhangs into the neighbor. Lines still break between words. */
 	.word {
 		display: inline-block;
 		vertical-align: baseline;
 	}
 	ruby {
-		/* Distribute the reading across the width it covers (spec default) rather
-		   than bunching it in the centre — matters for jukugo like 警戒→けいかい
-		   and for any whole-word fallback reading over a wider base. */
 		ruby-align: space-around;
 	}
 	rt {

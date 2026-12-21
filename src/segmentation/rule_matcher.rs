@@ -121,8 +121,8 @@ pub enum RuleAction {
 #[derive(Clone)]
 pub enum MainWordPolicy {
     MineCompleteCitation,
-    UseFirstToken,  // Use first token's lemma as main word
-    UseSecondToken, // Use second token's lemma as main word
+    UseFirstToken,
+    UseSecondToken,
 }
 
 pub struct Rule {
@@ -135,9 +135,6 @@ pub struct Rule {
 }
 
 pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Word>, YomineError> {
-    // UniDic emits multi-digit numbers one digit at a time; fold each digit run
-    // into a single token with a synthesized reading (22 → ニジュウニ) before
-    // any rule sees it (the "8月22日 → がつにち" reading bug).
     let tokens = crate::segmentation::numbers::merge_digit_runs(tokens);
 
     let mut words: Vec<Word> = Vec::new();
@@ -182,24 +179,18 @@ pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Wo
                             main_word: None,
                         };
 
-                        // Set main word based on policy if this is a single-token word
                         if let Some(MainWordPolicy::UseFirstToken) = main_word_policy {
                             word.main_word = Some(current_token.clone());
                         }
 
                         if *eat_next && next_token.is_some() {
                             if let Some(next) = tokens_iter.next() {
-                                // Handle main word policy for multi-token words
                                 match main_word_policy {
-                                    Some(MainWordPolicy::UseFirstToken) => {
-                                        // Already set above
-                                    }
+                                    Some(MainWordPolicy::UseFirstToken) => {}
                                     Some(MainWordPolicy::UseSecondToken) => {
                                         word.main_word = Some(next.clone());
                                     }
-                                    Some(MainWordPolicy::MineCompleteCitation) | None => {
-                                        // No main word policy
-                                    }
+                                    Some(MainWordPolicy::MineCompleteCitation) | None => {}
                                 }
 
                                 word.surface_form.push_str(&next.surface);
@@ -233,11 +224,9 @@ pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Wo
                         main_word_policy,
                     } => {
                         if let Some(prev_word) = words.last_mut() {
-                            // Apply main word policy if specified
                             if let Some(policy) = main_word_policy {
                                 match policy {
                                     MainWordPolicy::UseFirstToken => {
-                                        // In a merge, the first token is from the previous word
                                         if prev_word.citation.is_none()
                                             && prev_word.main_word.is_none()
                                             && !prev_word.tokens.is_empty()
@@ -247,7 +236,6 @@ pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Wo
                                     }
                                     MainWordPolicy::MineCompleteCitation => {}
                                     MainWordPolicy::UseSecondToken => {
-                                        // In a merge, the second token is the current token
                                         prev_word.main_word = Some(current_token.clone());
                                     }
                                 }
@@ -309,7 +297,6 @@ pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Wo
         }
     }
 
-    // Normalize readings for all words
     for word in &mut words {
         word.surface_hatsuon = normalize_reading(&word.surface_form, &word.surface_hatsuon);
         word.lemma_hatsuon = normalize_reading(&word.surface_form, &word.lemma_hatsuon);
@@ -325,7 +312,6 @@ pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Wo
     Ok(words)
 }
 
-/// Process tokens into words using the default ruleset
 pub fn parse_into_words(tokens: Vec<UnidicToken>) -> Result<Vec<Word>, YomineError> {
     let rules = create_default_rules();
     process_tokens(tokens, &rules)

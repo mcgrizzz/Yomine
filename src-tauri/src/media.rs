@@ -1,6 +1,3 @@
-//! Sentence audio and a screenshot for a note: cut from a local video, or recorded by
-//! asbplayer.
-
 use std::{
     collections::{
         HashMap,
@@ -90,7 +87,6 @@ pub enum MediaSource {
     },
 }
 
-/// The fields a note type's media go in; `None` when neither is chosen.
 pub fn media_fields(mapping: Option<&FieldMapping>) -> Option<(Option<&str>, Option<&str>)> {
     fn field(f: &Option<String>) -> Option<&str> {
         f.as_deref().filter(|f| !f.is_empty())
@@ -101,8 +97,6 @@ pub fn media_fields(mapping: Option<&FieldMapping>) -> Option<(Option<&str>, Opt
 }
 
 impl MediaSource {
-    /// The source the mining mode setting picks for the loaded file. `asbplayer_target` is
-    /// the tab to record from when the file didn't come from asbplayer.
     pub fn for_file(state: &AppState, asbplayer_target: Option<String>) -> Result<Self, String> {
         match state.settings.mining_mode {
             MiningMode::Asbplayer => Ok(Self::Asbplayer {
@@ -119,7 +113,6 @@ impl MediaSource {
         }
     }
 
-    /// Cuts from `video`, whichever file is loaded.
     pub fn local(state: &AppState, video: PathBuf) -> Self {
         Self::LocalFile {
             video,
@@ -129,8 +122,6 @@ impl MediaSource {
         }
     }
 
-    /// The field `note_type` keeps a card's source in, and what the local video at
-    /// `timestamp` puts there.
     pub fn source_field(
         &self,
         note_type: &str,
@@ -152,7 +143,6 @@ impl MediaSource {
         Some((field, source_text(video, shown.as_ref(), page.as_deref(), at)))
     }
 
-    /// Checked before a batch records an item, so it pauses instead of failing each one.
     pub async fn validate(&self, player: &PlayerHandle) -> Result<(), Failure> {
         let media_id = match self {
             Self::Asbplayer { media_id } => media_id,
@@ -193,8 +183,6 @@ impl MediaSource {
         Ok(())
     }
 
-    /// Cuts `note_type`'s missing parts from `timestamp` to attach to the note; asbplayer
-    /// records its media into the note later, so it cuts nothing.
     pub async fn cut(
         &self,
         note_type: &str,
@@ -254,7 +242,6 @@ impl MediaSource {
         Ok(cut)
     }
 
-    /// Adds the missing parts of `media` to a note that exists.
     pub async fn attach(
         &self,
         player: &PlayerHandle,
@@ -310,13 +297,10 @@ impl MediaSource {
     }
 }
 
-/// Clips cut for a note, as attachments.
 pub struct Cut {
     pub attachments: Vec<Attachment>,
-    /// The parts once the attachments are in the note.
     pub media: Media,
     pub preview: Option<Preview>,
-    /// Why a part couldn't be cut.
     pub error: Option<String>,
 }
 
@@ -349,7 +333,6 @@ fn part_mut(media: &mut Media, kind: AttachmentKind) -> &mut Part {
     }
 }
 
-/// Named by content, so a clip attached twice is one file and one reference.
 fn clip_name(bytes: &[u8], extension: &str) -> String {
     let hash: String = Sha256::digest(bytes)[..8].iter().map(|b| format!("{b:02x}")).collect();
     format!("yomine-{hash}.{extension}")
@@ -380,7 +363,6 @@ fn find_ffmpeg(configured: &str) -> Option<ffmpeg::Ffmpeg> {
     ffmpeg::find(Some(configured.trim()).filter(|p| !p.is_empty()).map(Path::new))
 }
 
-/// The running batch's clips, cut ahead of its record phase.
 static PREPARED: Mutex<Option<Prepared>> = Mutex::new(None);
 
 struct Prepared {
@@ -388,8 +370,6 @@ struct Prepared {
     worker: JoinHandle<()>,
 }
 
-/// Clips cut ahead for every video a pool mines, while it opens and mines them one by one.
-/// Each batch's `prepare` and `stop_preparing` leave them be.
 static POOL: Mutex<Option<Prefetch>> = Mutex::new(None);
 
 struct Prefetch {
@@ -397,7 +377,6 @@ struct Prefetch {
     worker: JoinHandle<()>,
 }
 
-/// Cuts every cue of `videos` in the background, in order.
 pub fn prefetch(
     videos: Vec<(PathBuf, Vec<TimeStampDto>)>,
     ffmpeg_path: &str,
@@ -420,7 +399,6 @@ pub fn prefetch(
     }
 }
 
-/// Stops the pool's worker and drops its clips.
 pub fn stop_prefetch() {
     if let Some(prefetch) = POOL.lock().unwrap().take() {
         prefetch.worker.abort();
@@ -433,7 +411,6 @@ pub fn stop_prefetch() {
 async fn cut_adaptively(mut jobs: VecDeque<(Arc<Cutter>, TimeStampDto)>) {
     const WINDOW: usize = 6;
     const GAIN: f64 = 1.15;
-    // Each cue runs two ffmpeg processes.
     let max = std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).max(1));
     let mut running = tokio::task::JoinSet::new();
     let (mut limit, mut settled, mut before) = (1, max == 1, None::<f64>);
@@ -469,8 +446,6 @@ async fn cut_adaptively(mut jobs: VecDeque<(Arc<Cutter>, TimeStampDto)>) {
     }
 }
 
-/// Cuts every cue's media in the background, in order, keeping clips already cut for the
-/// same video and format.
 pub fn prepare(source: &MediaSource, cues: Vec<TimeStampDto>) {
     let MediaSource::LocalFile { video, ffmpeg_path, format, .. } = source else { return };
     if pooled(video, ffmpeg_path, format).is_some() {
@@ -502,7 +477,6 @@ pub enum LineMedia {
     Audio,
 }
 
-/// As a `data:` URI, from the prepared cutter's clips when it has the line.
 pub async fn line_media(
     source: &MediaSource,
     cue: &TimeStampDto,
@@ -520,7 +494,6 @@ pub async fn line_media(
     Ok(Some(data_uri(file.extension, &data)))
 }
 
-/// Like asbplayer's source, the episode and when in it, then its TMDB page and the file.
 fn source_text(
     video: &Path,
     shown: Option<&Match>,
@@ -548,7 +521,6 @@ fn source_text(
     }
 }
 
-/// In TMDB's numbering, which a split season's display doesn't use.
 fn tmdb_page(found: &Match) -> String {
     let id = found.work.tmdb_id;
     match (found.work.kind, found.season, found.episode) {
@@ -582,7 +554,6 @@ fn data_uri(extension: &str, base64: &str) -> String {
     format!("data:{mime};base64,{base64}")
 }
 
-/// Stops the worker and deletes clips no one is using.
 pub fn stop_preparing() {
     if let Some(prepared) = PREPARED.lock().unwrap().take() {
         prepared.worker.abort();
@@ -603,8 +574,6 @@ fn pooled(video: &Path, ffmpeg_path: &str, format: &MediaFormat) -> Option<Arc<C
 
 type CueKey = (u32, u32);
 
-/// Cuts each cue of one video once. The worker and the record step share it, so a cue the
-/// worker is still encoding is waited for rather than encoded twice.
 struct Cutter {
     video: PathBuf,
     ffmpeg_path: String,
@@ -613,7 +582,6 @@ struct Cutter {
     clips: Mutex<HashMap<CueKey, Arc<OnceCell<Arc<Clips>>>>>,
 }
 
-/// Both are cut whatever the note type needs, since the worker runs before notes exist.
 struct Clips {
     audio: Result<Encoded, String>,
     picture: Result<Encoded, String>,
@@ -677,17 +645,13 @@ impl Cutter {
         .cloned()
     }
 
-    /// Drops a cue's clips so the next attempt cuts them again.
     fn forget(&self, cue: &TimeStampDto) {
         self.clips.lock().unwrap().remove(&Self::key(cue));
     }
 }
 
-/// The screenshot a record step added, for the batch preview.
 pub enum Preview {
-    /// A file in Anki's media folder.
     AnkiFile(String),
-    /// The image just cut, so showing it needs no Anki request.
     DataUri(String),
 }
 
@@ -732,7 +696,6 @@ impl EnrichError {
     }
 }
 
-/// The note's current field values, or `None` when Anki can't serve it.
 async fn snapshot_fields(note_id: u64) -> Option<HashMap<String, String>> {
     let notes = anki::current().notes(&[note_id]).await.ok()?;
     Some(notes.into_iter().next()?.fields)
@@ -802,8 +765,6 @@ fn image_sources(html: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Best-effort seek-ack wait so asbplayer records the right cue; proceeds on
-/// timeout rather than failing.
 async fn wait_for_seek_confirmation(player: &PlayerHandle, secs: f32) {
     let deadline = std::time::Instant::now() + SEEK_CONFIRM_TIMEOUT;
     while std::time::Instant::now() < deadline {
