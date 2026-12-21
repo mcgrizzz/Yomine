@@ -50,9 +50,11 @@
 	const readableCount = $derived($poolVideos.filter((v) => readable(v.video)).length);
 	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 
-	function save(patch: Partial<ipc.PoolMine>) {
-		if (pool) void setPoolMine({ ...pool, ...patch });
+	async function save(patch: Partial<ipc.PoolMine>): Promise<boolean> {
+		return pool ? setPoolMine({ ...pool, ...patch }) : false;
 	}
+
+	let scanned = false;
 
 	async function addFolder() {
 		try {
@@ -63,8 +65,8 @@
 				showNotice(`Already in the pool through ${overlap}`);
 				return;
 			}
-			save({ roots: [...pool.roots, path] });
-			void scanPool([path]);
+			scanned = true;
+			if (await save({ roots: [...pool.roots, path] })) void scanPool([path]);
 		} catch (err) {
 			lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 		}
@@ -147,7 +149,6 @@
 		};
 	}
 
-	let scanned = false;
 	$effect(() => {
 		if ($poolModalOpen && !scanned && (pool?.roots.length ?? 0) > 0) {
 			scanned = true;

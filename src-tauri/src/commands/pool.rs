@@ -18,6 +18,8 @@ use std::{
 use serde::Serialize;
 use tauri::{
     ipc::Channel,
+    AppHandle,
+    Manager,
     State,
 };
 use yomine::{
@@ -112,7 +114,7 @@ pub enum ScanEvent {
 
 #[tauri::command]
 pub async fn scan_pool_folders(
-    state: State<'_, Mutex<AppState>>,
+    app: AppHandle,
     roots: Vec<String>,
     excluded: Vec<String>,
     rescan: bool,
@@ -121,8 +123,12 @@ pub async fn scan_pool_folders(
     let scan =
         if rescan { SCAN.fetch_add(1, Ordering::SeqCst) + 1 } else { SCAN.load(Ordering::SeqCst) };
     let superseded = move || SCAN.load(Ordering::SeqCst) != scan;
-    let ffmpeg_path = state.lock().unwrap().settings.ffmpeg_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Mutex<AppState>>();
+        let ffmpeg_path = state.lock().unwrap().settings.ffmpeg_path.clone();
+        let in_pool = |video: &Path| {
+            state.lock().unwrap().settings.pool.roots.iter().any(|root| video.starts_with(root))
+        };
         let mut unprobed = Vec::new();
         for root in roots {
             subtitles::video_folders(&PathBuf::from(root), &mut |folder, videos| {
@@ -149,6 +155,9 @@ pub async fn scan_pool_folders(
         for video in unprobed {
             if superseded() {
                 break;
+            }
+            if !in_pool(&video) {
+                continue;
             }
             let inside = ffmpeg.as_ref().and_then(|f| subtitles::has_minable_track(&video, f).ok());
             let _ = folders.send(ScanEvent::Probed { path: video.display().to_string(), inside });
