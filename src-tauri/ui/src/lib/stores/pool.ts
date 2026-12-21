@@ -91,8 +91,9 @@ const sepOf = (path: string) => (path.includes('\\') ? '\\' : '/');
 
 /** The scanned videos left in once excluded folders are taken out. */
 export const poolVideos = derived([poolFolders, settings], ([$folders, $settings]): PoolVideo[] => {
-	const excluded = $settings?.pool.excluded ?? [];
+	const { roots, excluded } = $settings?.pool ?? { roots: [], excluded: [] };
 	return $folders
+		.filter((f) => roots.some((r) => within(f.path, r)))
 		.filter((f) => !excluded.some((e) => within(f.path, e)))
 		.flatMap((f) => f.videos.map((video) => ({ folder: f.path, video })));
 });
