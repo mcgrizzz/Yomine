@@ -63,7 +63,6 @@
 		onpick,
 		onclose
 	}: {
-		/** What Yomitan scans (a lemma, or a sentence remainder to longest-match). */
 		text: string;
 		label?: string;
 		anchor: DOMRect;
@@ -71,11 +70,9 @@
 		canMine?: boolean;
 		canQueue?: (entry: DefinitionEntry) => boolean;
 		isDuplicate?: (entry: DefinitionEntry) => boolean;
-		/** Yomitan term card formats; >1 renders per-format buttons. */
 		formats?: CardFormat[];
 		pickedIndex?: number;
 		onqueue?: (entry: DefinitionEntry, formatName?: string) => void;
-		/** Set to pick an entry for an already-queued term instead of mining. */
 		onpick?: (entry: DefinitionEntry) => void;
 		onclose: () => void;
 	} = $props();
@@ -90,9 +87,7 @@
 		chosenFormat = name;
 		try {
 			localStorage.setItem(FORMAT_KEY, name);
-		} catch {
-			// Best-effort: losing the remembered format is fine.
-		}
+		} catch {}
 	}
 
 	let root = $state<HTMLElement | null>(null);
@@ -130,7 +125,6 @@
 		const left = Math.min(Math.max(a.left, 8), vw - width - 8);
 		const spaceBelow = vh - a.bottom;
 		const above = spaceBelow < (size?.h ?? 348) + 12 && a.top > spaceBelow;
-		// Cap height to the anchored side so a tall popover scrolls instead of leaving the viewport.
 		const space = (above ? a.top : spaceBelow) - 14;
 		const height = size ? Math.min(size.h, space) : null;
 		const anchored =
@@ -158,9 +152,7 @@
 		size = next;
 		try {
 			localStorage.setItem(SIZE_KEY, JSON.stringify(next));
-		} catch {
-			// Best-effort: losing the remembered size is fine.
-		}
+		} catch {}
 	}
 
 	function scrolled(e: Event) {
@@ -169,7 +161,7 @@
 	}
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events --
+<!-- svelte-ignore a11y_click_events_have_key_events --
      the click handler only fences the window's close-on-outside-click listener. -->
 <div
 	class="popover"
@@ -294,8 +286,6 @@
 		max-width: calc(100% - 1rem);
 		max-height: calc(100% - 1rem);
 	}
-	/* Scale the content, not .popover itself: the position math and remembered
-	 * size (script above) work in unscaled px. */
 	.body,
 	.format-row {
 		zoom: var(--def-scale, 1);
@@ -316,7 +306,6 @@
 	}
 	.body {
 		flex: 1 1 auto;
-		/* A flex child won't shrink below its content without this — the capped popover would clip, not scroll. */
 		min-height: 0;
 		max-height: 20rem;
 		overflow-y: auto;

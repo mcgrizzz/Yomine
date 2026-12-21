@@ -27,20 +27,16 @@ use crate::core::{
     YomineError,
 };
 
-// Regex now handles any parathesis (full or half width) that contains only hiragana. Not sure if we should include Katakana
-// but that would easy to add, just add '\p{scx=Katakana}'
 static KANA_READING_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:\(|（)[\p{scx=Hiragana}・･\s]+(?:\)|）)")
         .expect("Failed to compile kana-reading regex")
 });
 
 static STRIP_INLINE_TAGS: LazyLock<Regex> = LazyLock::new(|| {
-    // Any HTML/WebVTT-style tag (a whitelist kept leaking) + ASS {\...} overrides.
     Regex::new(r"(?i)</?[a-z][^<>]*>|\{\\[^}]*\}")
         .expect("Failed to compile inline_strip_tags regex")
 });
 
-// Single pass so &amp;lt; yields the literal &lt; instead of double-decoding.
 fn decode_html_entities(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -81,9 +77,6 @@ fn decode_html_entities(text: &str) -> String {
     out
 }
 
-/// Shared subtitle-text cleanup: decode HTML entities, collapse whitespace,
-/// strip kana-reading parentheses and inline styling tags. Used by the
-/// subtitle parsers and the asbplayer subtitle importer (issue #105).
 pub fn clean_subtitle_text(raw: &str) -> String {
     // Entity-encoded tags (&lt;i&gt; from asbplayer/YouTube) must decode before the tag strip sees them.
     let text = decode_html_entities(raw);
@@ -129,11 +122,11 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
 
             Some(Ok(Sentence {
                 id: id,
-                source_id: source_file.id, // Reference to the SourceFile ID
-                segments: vec![],          // segments are generated after tokenization
+                source_id: source_file.id,
+                segments: vec![],
                 text: text,
                 timestamp: Some(timestamp),
-                comprehension: 0.0, // Will be calculated after term matching
+                comprehension: 0.0,
             }))
         })
         .collect::<Result<Vec<_>, YomineError>>()?;
@@ -146,7 +139,6 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
     Ok(sentences)
 }
 
-/// Joins such cues, then numbers sentences by position, which terms refer to them by.
 fn merge_split_cues(sentences: Vec<Sentence>) -> Vec<Sentence> {
     let mut merged: Vec<Sentence> = Vec::with_capacity(sentences.len());
     for sentence in sentences {
@@ -167,9 +159,6 @@ fn merge_split_cues(sentences: Vec<Sentence>) -> Vec<Sentence> {
 }
 
 pub fn read_srt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
-    //So far we only know netflix uses this formatting as per (https://partnerhelp.netflixstudios.com/hc/en-us/articles/215767517-Japanese-Timed-Text-Style-Guide)
-    // let delete_readings = source_file.creator.as_deref() == Some("Netflix");
-
     let raw_srt = fs::read_to_string(&source_file.original_file)?;
     let srt = SRT::parse(raw_srt)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SRT File: {}", err)))?;
@@ -199,8 +188,6 @@ fn prepare_ssa(ssa: &mut SSA) {
     }
 }
 
-/// Drops the style a file sets readings above kanji in: named so (Furigana, Ruby), or kana
-/// alone in every line, each shown at the same moment as another style's line.
 fn drop_ruby_styles(ssa: &mut SSA) {
     static RUBY_NAME: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)furigana|ruby|rubi|ルビ").expect("ruby style regex"));
@@ -225,8 +212,6 @@ fn drop_ruby_styles(ssa: &mut SSA) {
     ssa.events.retain(|e| !ruby.contains(&e.style));
 }
 
-/// Joins the pieces a file places one by one (`\pos`), all of a style with the same times,
-/// into the line they spell: rows from the top, each from the left.
 fn join_positioned_pieces(ssa: &mut SSA) {
     static POS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\\pos\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)").expect("pos regex")
@@ -236,7 +221,6 @@ fn join_positioned_pieces(ssa: &mut SSA) {
         Some((found[1].parse::<f32>().ok()?, found[2].parse::<f32>().ok()?))
     };
     let mut events: Vec<SSAEvent> = Vec::with_capacity(ssa.events.len());
-    // Each kept event's pieces as (row, x, text).
     let mut pieces: Vec<Vec<(i64, f32, String)>> = Vec::new();
     let mut line_of: HashMap<(String, Time, Time), usize> = HashMap::new();
     for event in ssa.events.drain(..) {
@@ -272,8 +256,6 @@ fn join_positioned_pieces(ssa: &mut SSA) {
     ssa.events = events;
 }
 
-/// Drops each style with no kana or kanji in any of its lines: the English half of a merged
-/// ja-en file, or English signs. A Japanese style keeps its occasional romaji line.
 fn keep_japanese_styles(ssa: &mut SSA) {
     let japanese = |c: char| is_kanji_char(c) || matches!(c, '\u{3040}'..='\u{30FF}');
     let styles: HashSet<String> = ssa
@@ -310,7 +292,6 @@ fn sentences_from_lines<'a>(
                 continue;
             }
 
-            // Remove kana-reading parentheses and styling tags.
             let part = decode_html_entities(part);
             let text = KANA_READING_REGEX.replace_all(&part, "");
             let text = STRIP_INLINE_TAGS.replace_all(&text, "");
@@ -410,7 +391,6 @@ mod tests {
 
     #[test]
     fn merges_a_line_split_into_touching_cues() {
-        // Frieren S01E01: one spoken line split at a scene cut, then said again later.
         let srt = "146\n00:10:37,721 --> 00:10:38,096\n放り込んでおいてくれて\nよかったのに\n\n\
                    147\n00:10:38,096 --> 00:10:40,307\n放り込んでおいてくれて\nよかったのに\n\n\
                    148\n00:10:40,400 --> 00:10:41,000\n次の台詞\n\n\
@@ -422,7 +402,6 @@ mod tests {
         assert_eq!(sentences.len(), 3);
         assert_eq!(spans[0].0, 0);
         assert!((spans[0].1 .0 - 637.721).abs() < 0.01 && (spans[0].1 .1 - 640.307).abs() < 0.01);
-        // A repeat after a real pause is its own line.
         assert_eq!((spans[1].0, spans[2].0), (1, 2));
     }
 
@@ -482,7 +461,6 @@ mod tests {
 
     #[test]
     fn rejoins_a_word_wrapped_across_lines() {
-        // Frieren S01E15's broadcast subtitles wrap at a width, mid-word.
         assert_eq!(clean_subtitle_text("ミミックに引っか\nかるので｡"), "ミミックに引っかかるので｡");
         assert_eq!(clean_subtitle_text("２か月も経\r\nっていない"), "２か月も経っていない");
         assert_eq!(clean_subtitle_text("行くぞ。\n（フェルン）はい"), "行くぞ。 （フェルン）はい");

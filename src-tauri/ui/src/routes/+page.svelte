@@ -1,6 +1,4 @@
 <script lang="ts">
-	// App shell: top bar over the main region — the landing screen (recents,
-	// open actions) before a file loads, the term table + controls after.
 	import { onMount } from 'svelte';
 	import { comprehensionColor } from '$lib/comprehension';
 	import {
@@ -85,7 +83,6 @@
 		($settings?.asbplayer_follow_new_media ?? false) ||
 			($settings?.asbplayer_follow_active_tab ?? true)
 	);
-	// Unbound subtitle session: mining falls through to asbplayer's active tab.
 	const minesActiveTab = $derived(
 		$playerStatus.mode === 'asbplayer' &&
 			$playerStatus.ws_clients > 0 &&
@@ -99,7 +96,6 @@
 		typeof $languageToolsStatus === 'object' ? $languageToolsStatus.error : null
 	);
 
-	// F5 / Ctrl+R refresh terms (and block the webview's page reload).
 	function onKeydown(e: KeyboardEvent) {
 		if (e.key === 'F5' || ((e.key === 'r' || e.key === 'R') && (e.ctrlKey || e.metaKey))) {
 			e.preventDefault();
@@ -108,13 +104,10 @@
 	}
 </script>
 
-<!-- Before BatchRecovery: backdrops share --z-modal, so the batch prompts and history the pool
-     opens paint above it. -->
 <PoolModal />
 <BatchRecovery />
 <CloseGuard />
 
-<!-- Focus refresh catches cards mined outside Yomine (issue #3). -->
 <svelte:window onkeydown={onKeydown} onfocus={() => void refreshMinedState()} />
 
 <div class="app-shell">
@@ -271,8 +264,6 @@
 				</div>
 			</div>
 			<TableControls />
-			<!-- The one scroll region in the file view: title/coverage/controls above
-			     stay put, the sticky column header sticks to this container's top. -->
 			<div class="table-scroll" class:bulk-open={$queuedCount > 0}>
 				{#if $visibleTerms.length === 0}
 					{@const posNarrowed = $posCatalog.some((p) => $posEnabled[p.key] === false)}
@@ -315,7 +306,6 @@
 					<button class="landing-open" onclick={openAndProcessFile}>Open File…</button>
 					<button class="landing-open" onclick={openFolder}>Open Folder…</button>
 					{#if $miningMode === 'asbplayer' && $playerStatus.ws_clients > 0}
-						<!-- Only offered while asbplayer is actually connected (issue #105). -->
 						<button class="landing-open asb" onclick={openAsbplayerModal}
 							>▶ Load from asbplayer</button
 						>
@@ -348,8 +338,6 @@
 		{/if}
 	</main>
 
-	<!-- First: every backdrop shares --z-modal, so paint order is DOM order, and the
-	     checklist is the one modal that opens others on top of itself. -->
 	<SetupChecklistModal />
 	<ProfilesModal />
 	<IgnoreListModal />
@@ -437,7 +425,6 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	/* Centred on each other, while the group sits on the chip text's baseline in the title row. */
 	.chips {
 		display: inline-flex;
 		align-items: center;
@@ -503,7 +490,6 @@
 		min-height: 0;
 		overflow-y: auto;
 	}
-	/* Must clear `.bulk-bar` (TermTable), which is fixed and out of flow. */
 	.table-scroll.bulk-open {
 		padding-bottom: 3.5rem;
 	}
@@ -513,8 +499,6 @@
 		align-items: center;
 		text-align: center;
 		padding-top: 5rem;
-		/* Fill the (bounded) main region so only the recents list scrolls,
-		   never the whole welcome screen. */
 		height: 100%;
 		min-height: 0;
 	}
@@ -550,7 +534,6 @@
 		margin-top: 2.5rem;
 		width: min(640px, 90%);
 		text-align: left;
-		/* Grow into the remaining height; the list inside is the scroll region. */
 		flex: 1 1 auto;
 		min-height: 0;
 		display: flex;
@@ -591,7 +574,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.4rem;
-		/* The one scrollable region on the welcome screen. */
 		flex: 1 1 auto;
 		min-height: 0;
 		overflow-y: auto;
@@ -616,13 +598,11 @@
 		border-radius: var(--radius);
 		color: var(--text);
 		box-shadow: var(--shadow-overlay);
-		/* Above modal backdrops (z 50): errors from modal actions must stay visible. */
 		z-index: var(--z-toast);
 	}
 	.error-banner strong {
 		color: var(--danger);
 	}
-	/* Transient toast (e.g. follow mode swapped in a new asbplayer video). */
 	.notice {
 		position: fixed;
 		top: 3.2rem;
@@ -636,7 +616,6 @@
 		color: var(--text);
 		font-size: 0.85rem;
 		box-shadow: var(--shadow-overlay);
-		/* Above modal backdrops (z 50): follow-mode loads can land mid-modal. */
 		z-index: var(--z-toast);
 	}
 	.error-banner .detail {
@@ -656,7 +635,6 @@
 		color: var(--text);
 		font-size: 1.1rem;
 	}
-	/* Non-blocking init indicator; escalates to .overlay if a load is requested. */
 	.init-pill {
 		position: fixed;
 		right: 1rem;
@@ -680,7 +658,6 @@
 		align-items: center;
 		justify-content: center;
 		background: color-mix(in srgb, var(--bg-deep) 70%, transparent);
-		/* Don't intercept the native OS drop. */
 		pointer-events: none;
 		z-index: var(--z-drop);
 	}

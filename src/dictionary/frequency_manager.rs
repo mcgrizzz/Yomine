@@ -39,8 +39,6 @@ use crate::{
     persistence::get_app_data_dir,
 };
 
-/// Caches hold readings from `normalize_long_vowel`; a new name makes every install
-/// rebuild its caches after that normalization changes.
 const DICT_CACHE_FILE: &str = "cache-v2.bin";
 const LEGACY_DICT_CACHE_FILE: &str = "cache.bin";
 
@@ -70,7 +68,6 @@ pub struct FrequencyManager {
     dictionaries: HashMap<String, FrequencyDictionary>,
     states: RwLock<HashMap<String, DictionaryState>>,
     lexical: super::lexical_evidence::LexicalEvidence,
-    /// Built by Yomine's analyzer from its own segmentation, so never evidence for it.
     generated: HashSet<String>,
 }
 
@@ -113,7 +110,6 @@ impl FrequencyManager {
         self.lexical.for_reading(self, reading)
     }
 
-    /// UniDic's 語彙素 for a spelling at a reading, or `None` when UniDic gives no single answer.
     pub fn lexeme_of(&self, spelling: &str, reading: &str) -> Option<String> {
         self.lexical.lexeme_of(spelling, reading)
     }
@@ -137,9 +133,6 @@ impl FrequencyManager {
         states.entry(name).or_insert(DictionaryState { weight: 1.0, enabled: true });
     }
 
-    /// Build a manager directly from in-memory dictionaries — for test fixtures
-    /// and debug tooling (the app path is `process_frequency_dictionaries`).
-    /// States seed to the same defaults `add_dictionary` uses.
     pub fn from_dictionaries(dictionaries: Vec<FrequencyDictionary>) -> Self {
         let mut manager = FrequencyManager::new(None);
         for dict in dictionaries {
@@ -152,7 +145,6 @@ impl FrequencyManager {
         self.dictionaries.iter().filter(|(name, _)| !self.generated.contains(*name)).map(|(_, d)| d)
     }
 
-    /// The dictionaries that decide readings, ranks and whether a word is listed.
     fn enabled_evidence(&self) -> Vec<&FrequencyDictionary> {
         let mut dictionaries: Vec<_> = self
             .get_enabled_dictionaries()
@@ -228,7 +220,6 @@ impl FrequencyManager {
             .collect()
     }
 
-    //Return a boolean so we know whether to update the UI or not.
     pub fn set_dictionary_state(
         &self,
         name: &str,
@@ -280,20 +271,15 @@ impl FrequencyManager {
         self.dictionaries.keys().cloned().collect()
     }
 
-    /// (title → `index.json` revision) of every loaded dictionary — for UIs that
-    /// need install/update state (the Tauri dictionary manager, issue #100).
     pub fn dictionary_revisions(&self) -> HashMap<String, String> {
         self.dictionaries.iter().map(|(name, d)| (name.clone(), d.revision.clone())).collect()
     }
 
-    /// Retrieves all frequency data entries for the exact term from enabled dictionaries,
-    /// without requiring a reading. For non-kana terms, excludes kana-specific frequencies.
     pub fn get_frequency_data_by_term(&self, input: &str) -> Vec<&FrequencyData> {
         let mut freqs = Vec::new();
         for dictionary in self.enabled_evidence() {
             if let Some(freq_data) = dictionary.get_frequencies_by_key(input) {
                 if !input.is_kana() {
-                    //Filter the kana specific frequencies
                     freqs.extend(
                         freq_data
                             .iter()
@@ -301,7 +287,6 @@ impl FrequencyManager {
                             .collect::<Vec<&FrequencyData>>(),
                     );
                 } else {
-                    //Don't filter otherwise since we matched on a kana key...
                     freqs.extend(freq_data);
                 }
             }
@@ -335,11 +320,7 @@ impl FrequencyManager {
         readings.all(|r| fold_katakana(r) == fold_katakana(first)).then(|| first.to_string())
     }
 
-    //Used for deinflection sorting: weights don't apply, but only enabled dictionaries count.
-    //Katakana spellings of hiragana-keyed entries fall back to the folded form
-    //(ケガ人 → けが人).
     pub fn get_harmonic_frequency_for_pair(&self, word: &str, reading: &str) -> Option<u32> {
-        // Dictionaries store long-vowel-normalized readings; callers pass them as written.
         let reading = &*reading.normalize_long_vowel();
         self.harmonic_for_exact_pair(word, reading).or_else(|| {
             let folded = fold_katakana(word);
@@ -354,7 +335,6 @@ impl FrequencyManager {
     fn harmonic_for_exact_pair(&self, word: &str, reading: &str) -> Option<u32> {
         let is_kana = word.is_kana();
 
-        // Helper closure to get frequency for exact word/reading pair from a dictionary
         let get_exact_freq = |d: &FrequencyDictionary| -> Option<u32> {
             if let Some(entries) = d.get_frequencies_by_key(word) {
                 let matching_entries: Vec<&FrequencyData> = entries
@@ -373,7 +353,6 @@ impl FrequencyManager {
                     })
                     .collect();
                 if !matching_entries.is_empty() {
-                    // Select the smallest frequency among matching entries
                     matching_entries.into_iter().map(|e| e.value()).min()
                 } else {
                     None
@@ -383,7 +362,6 @@ impl FrequencyManager {
             }
         };
 
-        // Helper closure to check if a dictionary has Nested entries with different readings
         let has_other = |d: &FrequencyDictionary| -> bool {
             if let Some(entries) = d.get_frequencies_by_key(word) {
                 entries.iter().any(|e| {
@@ -400,7 +378,6 @@ impl FrequencyManager {
             }
         };
 
-        // Helper closure to get Simple frequency from a dictionary
         let get_simple = |d: &FrequencyDictionary| -> Option<u32> {
             if let Some(entries) = d.get_frequencies_by_key(word) {
                 entries.iter().find(|e| matches!(e, FrequencyData::Simple(_))).map(|e| e.value())
@@ -411,18 +388,14 @@ impl FrequencyManager {
 
         let enabled_dicts = self.enabled_evidence();
 
-        // Collect frequencies for exact word/reading pairs
         let exact_freqs: Vec<u32> =
             enabled_dicts.iter().filter_map(|d| get_exact_freq(d)).collect();
 
         if !exact_freqs.is_empty() {
-            // Case 1: Exact matches found, calculate harmonic mean
             harmonic_frequency(&exact_freqs)
         } else if enabled_dicts.iter().any(|d| has_other(d)) {
-            // Case 2: No exact match, but other readings exist, return None
             None
         } else {
-            // Case 3 & 4: No Nested frequencies, use Simple frequencies or return None
             let simple_freqs: Vec<u32> =
                 enabled_dicts.iter().filter_map(|d| get_simple(d)).collect();
             harmonic_frequency(&simple_freqs)
@@ -447,22 +420,22 @@ fn parse_index_json(folder_path: &Path) -> Result<Option<DictionaryIndex>, Yomin
 fn parse_term_meta_bank(folder_path: &Path) -> Result<Vec<TermMetaBankV3>, YomineError> {
     let re = Regex::new(r"^term_meta_bank_\d+\.json$")?;
     let term_meta_list: Vec<TermMetaBankV3> = fs::read_dir(folder_path)?
-        .filter_map(|entry| entry.ok()) // Ensure valid entries
+        .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .filter(|path| {
             path.file_name().and_then(|n| n.to_str()).map_or(false, |name| re.is_match(name))
         })
         .flat_map(|path| {
             fs::read_to_string(&path)
-                .ok() // Read file contents
-                .and_then(|data| serde_json::from_str::<Vec<Vec<serde_json::Value>>>(&data).ok()) // Parse JSON as nested arrays
-                .into_iter() // Handle Option
-                .flat_map(|nested_array| nested_array.into_iter()) // Flatten nested arrays
+                .ok()
+                .and_then(|data| serde_json::from_str::<Vec<Vec<serde_json::Value>>>(&data).ok())
+                .into_iter()
+                .flat_map(|nested_array| nested_array.into_iter())
                 .filter_map(|raw_entry| {
                     serde_json::from_value::<TermMetaBankV3>(serde_json::Value::Array(raw_entry))
                         .ok()
-                }) // Convert to TermMetaBankV3
-                .filter(|meta| meta.data_type == "freq") // Filter by data type
+                })
+                .filter(|meta| meta.data_type == "freq")
         })
         .collect();
 
@@ -478,7 +451,6 @@ fn load_cached_dict(cache_path: &Path) -> Result<FrequencyDictionary, String> {
     let mut buffer = Vec::new();
     reader.read_to_end(&mut buffer).map_err(|e| format!("Failed to read cache file: {}", e))?;
 
-    // Replace bincode::deserialize with bincode::serde::decode_from_slice
     let (dict, _): (FrequencyDictionary, usize) =
         bincode::serde::decode_from_slice(&buffer, bincode::config::standard())
             .map_err(|e| format!("Failed to decode cache: {}", e))?;
@@ -487,7 +459,6 @@ fn load_cached_dict(cache_path: &Path) -> Result<FrequencyDictionary, String> {
 }
 
 fn save_cached_dict(dict: &FrequencyDictionary, cache_path: &Path) -> Result<(), String> {
-    // Replace bincode::serialize with bincode::serde::encode_to_vec
     let encoded = bincode::serde::encode_to_vec(dict, bincode::config::standard())
         .map_err(|e| format!("Failed to encode dictionary: {}", e))?;
 
@@ -625,16 +596,13 @@ pub fn process_frequency_dictionaries(
         let path = entry.path();
         let cache_path = path.join(DICT_CACHE_FILE);
 
-        // Parse index.json to get metadata
         if let Ok(Some(index)) = parse_index_json(&path) {
             let dict_name = index.title.clone();
-            // The frequency analyzer stamps every dictionary it writes.
             if index.description.as_deref().is_some_and(|d| d.contains("Generated in Yomine")) {
                 manager.generated.insert(dict_name.clone());
             }
             let progress_num = idx + 1;
 
-            // Try loading from cache
             let load_start = Instant::now();
             match load_cached_dict(&cache_path) {
                 Ok(cached_dict) => {
@@ -672,7 +640,6 @@ pub fn process_frequency_dictionaries(
                 }
             }
 
-            // Cache miss or invalid, build from JSON
             if let Some(ref callback) = progress_callback {
                 callback(format!(
                     "Building dictionary '{}' {}/{}",
@@ -687,11 +654,9 @@ pub fn process_frequency_dictionaries(
                 let build_duration = build_start.elapsed();
                 println!("Built '{}' from JSON in {:?}", dict_name, build_duration);
 
-                // Add to manager
                 manager.add_dictionary(dict_name.clone(), freq_dict.clone());
                 cache_rebuilds += 1;
 
-                // Save to cache
                 if let Err(e) = save_cached_dict(&freq_dict, &cache_path) {
                     println!("Failed to save cache for '{}': {}", dict_name, e);
                 } else {

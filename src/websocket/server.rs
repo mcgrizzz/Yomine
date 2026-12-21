@@ -33,7 +33,6 @@ use super::{
 };
 use crate::core::errors::YomineError;
 
-/// WebSocket server that handles connections and timestamp seeking
 #[derive(Clone)]
 pub struct WebSocketServer {
     connected_clients: Arc<Mutex<Vec<ConnectedClient>>>,
@@ -43,8 +42,6 @@ pub struct WebSocketServer {
     server_port: Arc<Mutex<u16>>,
     server_handle: Arc<Mutex<Option<JoinHandle<()>>>>,
     command_sender: Arc<Mutex<Option<UnboundedSender<ServerCommand>>>>,
-    /// In-flight request/response commands (get-bound-media, get-subtitles),
-    /// keyed by messageId; the caller blocks on the channel with a timeout.
     pending_requests: Arc<Mutex<HashMap<String, SyncSender<Option<serde_json::Value>>>>>,
 }
 
@@ -171,8 +168,6 @@ impl WebSocketServer {
                             }
                         }
                         ServerCommand::ProcessResponse { message_id, body } => {
-                            // A pending request wins the message id; anything else
-                            // is a seek confirmation (the original protocol).
                             let pending = self.pending_requests.lock().unwrap().remove(&message_id);
                             if let Some(reply) = pending {
                                 let _ = reply.try_send(body);
@@ -256,7 +251,6 @@ impl WebSocketServer {
         *self.server_state.lock().unwrap() = ServerState::Stopped;
         *self.server_running.lock().unwrap() = false;
 
-        // Send shutdown command through the command channel
         if let Some(sender) = self.command_sender.lock().unwrap().as_ref() {
             let _ = sender.send(ServerCommand::Shutdown);
         }
@@ -278,9 +272,6 @@ impl WebSocketServer {
         Ok(())
     }
 
-    /// Send a request-style command (asbplayer external API) and block for its
-    /// response body. Safe to call from any thread EXCEPT the server's own
-    /// runtime thread (callers are UI/command threads or `spawn_blocking`).
     pub fn request_blocking(
         &self,
         command: &str,
@@ -332,7 +323,6 @@ impl WebSocketServer {
         }
     }
 
-    /// The media asbplayer is currently tracking (`get-bound-media`).
     pub fn get_bound_media(&self) -> Result<Vec<BoundMedia>, YomineError> {
         let body = self.request_blocking(
             "get-bound-media",

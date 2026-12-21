@@ -1,5 +1,3 @@
-//! Anki commands (contracts/commands.md "Anki").
-
 use std::collections::HashMap;
 
 use yomine::{
@@ -14,20 +12,16 @@ use yomine::{
 
 use crate::events::AnkiStatus;
 
-/// Point-in-time connectivity probe; `fetching` is always `false` here.
 #[tauri::command]
 pub async fn get_anki_status() -> AnkiStatus {
     AnkiStatus { connected: anki::reachable().await, fetching: false }
 }
 
-/// Syncs Yomine's copy of the collection in the background, for moments Anki may have
-/// changed (the window regaining focus, a batch ending).
 #[tauri::command]
 pub fn sync_anki(app: tauri::AppHandle) {
     crate::anki_sync::hint(&app);
 }
 
-/// All note types and their fields, including empty types.
 #[tauri::command]
 pub async fn list_anki_models(
     connection: AnkiConnectionSettings,
@@ -92,7 +86,6 @@ pub async fn test_anki_connection(
     Ok(ConnectionReport { backend, missing })
 }
 
-/// A model's sample note plus the engine's field guesses.
 #[derive(serde::Serialize)]
 pub struct SampleNote {
     pub sample_note: Option<HashMap<String, String>>,
@@ -102,13 +95,10 @@ pub struct SampleNote {
     pub guessed_sentence_audio: Option<String>,
     pub guessed_picture: Option<String>,
     pub guessed_source: Option<String>,
-    /// A known note type ("Lapis") the guesses came from.
     pub detected: Option<String>,
     pub fields_differ: bool,
 }
 
-/// Sample note and field guesses for the supplied connection. Yomitan's card formats
-/// for the note type show which field it fills with a screenshot or word audio.
 #[tauri::command]
 pub async fn get_anki_sample_note(
     connection: AnkiConnectionSettings,

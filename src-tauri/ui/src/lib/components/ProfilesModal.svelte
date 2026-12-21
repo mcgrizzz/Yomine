@@ -228,7 +228,6 @@
 		background: color-mix(in srgb, currentColor 10%, transparent);
 		border-color: currentColor;
 	}
-	/* Labels stay --text: accent and danger fail 4.5:1 on it in some of the 14 themes. */
 	button.chip.primary {
 		background: color-mix(in srgb, var(--accent) 10%, transparent);
 		border-color: var(--accent);

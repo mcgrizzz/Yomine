@@ -27,7 +27,6 @@ export function batchStatus(batch: BatchRecord): BatchStatus {
 	return has('deleted') ? 'Partly undone' : 'Complete';
 }
 
-/** A batch that didn't get through its cards, which a retry can finish. */
 export const unfinished = (status: BatchStatus) =>
 	status === 'Interrupted' || status === 'Stopped early';
 
@@ -41,7 +40,6 @@ export function lacksMedia(outcome: BatchOutcome): boolean {
 	return mediaParts(outcome).some((p) => p === 'pending' || p === 'failed' || p === 'skipped');
 }
 
-/** A skipped part waits until the user asks for it. */
 export function recordsNow(outcome: BatchOutcome): boolean {
 	return mediaParts(outcome).some((p) => p === 'pending' || p === 'failed');
 }
@@ -95,8 +93,8 @@ export function cueSecs(item: BatchItem): number {
 	return t ? Math.max(0, t.end_secs - t.start_secs) : 0;
 }
 
-/** asbplayer plays each line to record it, so its record samples are the overhead beyond
- * the cue's own length. Cutting from a local file doesn't depend on the cue's length. */
+/** asbplayer plays each line to record it, so its record samples are the overhead beyond the
+ * cue's own length. */
 export function estimateProgress(
 	batch: BatchRecord,
 	plan: BatchPlan,

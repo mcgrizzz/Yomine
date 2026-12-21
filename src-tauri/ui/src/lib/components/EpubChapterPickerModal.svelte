@@ -7,7 +7,6 @@
 
 	let selected = $state(new Set<number>());
 	let expandedChapters = $state(new Set<number>());
-	// The book the selection was made in: dismissing and reopening it keeps the selection.
 	let selectedIn: string | null = null;
 
 	$effect(() => {
@@ -66,7 +65,6 @@
 		epubPicker.set(null);
 	}
 
-	/** [1,2,3,5] → "1–3, 5" */
 	function partRanges(numbers: number[]): string {
 		const runs: string[] = [];
 		let start = numbers[0];
@@ -83,7 +81,6 @@
 		return runs.join(', ');
 	}
 
-	/** e.g. "All chapters", "Parts 1–3 of 7", "目次, 解説", "12 of 29 chapters". */
 	function selectionLabel(): string {
 		const chosen = chapters
 			.map((chapter) => ({
@@ -157,7 +154,6 @@
 						onchange={() => toggleChapter(chapter)}
 					/>
 					{#if split}
-						<!-- Split chapters: title expands, the checkbox selects. -->
 						<button class="title" onclick={() => toggleExpanded(chapterIndex)}>
 							{chapter.title}
 						</button>

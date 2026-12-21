@@ -1,4 +1,4 @@
-//! Expected-vs-actual segmentation regression suite (mission objective #3).
+//! Expected-vs-actual segmentation regression suite.
 //!
 //! Cases live in `tests/fixtures/segmentation/*.toml` — one file per theme, each
 //! optionally carrying its own synthetic frequency dictionary so the
@@ -23,8 +23,8 @@
 //! absent = ["がつ"]
 //! ```
 //!
-//! Runs the REAL UniDic tokenizer (auto-downloads on first run, or set
-//! UNIDIC_PATH). If it can't load, the suite skips with a loud warning — set
+//! Runs the REAL UniDic tokenizer (auto-downloads on first run). If it can't
+//! load, the suite skips with a loud warning — set
 //! `YOMINE_REQUIRE_UNIDIC=1` (CI) to turn that into a failure. All failing
 //! cases are reported in one run. Interactive companion:
 //! `cargo run --example segment -- "<sentence>"`.
@@ -58,10 +58,6 @@ use yomine::{
     vibrato::Tokenizer,
 };
 
-// ---------------------------------------------------------------------------
-// Fixture schema
-// ---------------------------------------------------------------------------
-
 #[derive(Deserialize)]
 struct FixtureFile {
     #[serde(default)]
@@ -90,7 +86,6 @@ struct Case {
     terms: Vec<TermExpectation>,
     #[serde(default)]
     absent: Vec<String>,
-    /// Mining options other than the defaults.
     #[serde(default)]
     options: TermOptions,
 }
@@ -106,7 +101,6 @@ struct SegmentExpectation {
 struct TermExpectation {
     surface: String,
     lemma: Option<String>,
-    /// `lemma_reading`.
     reading: Option<String>,
     surface_reading: Option<String>,
     pos: Option<String>,
@@ -192,11 +186,6 @@ fn citations_survive_dictionary_backed_rescue_and_keep_their_highlights() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Harness
-// ---------------------------------------------------------------------------
-
-/// One tokenizer for the whole run (UniDic load is the expensive part).
 fn tokenizer() -> Option<&'static Tokenizer> {
     static TOKENIZER: OnceLock<Option<Tokenizer>> = OnceLock::new();
     TOKENIZER
@@ -210,7 +199,6 @@ fn tokenizer() -> Option<&'static Tokenizer> {
         .as_ref()
 }
 
-/// Deterministic in-memory dictionary from the fixture's `frequencies` table.
 fn build_manager(entries: &[FreqEntry]) -> FrequencyManager {
     if entries.is_empty() {
         return FrequencyManager::from_dictionaries(Vec::new());
@@ -240,7 +228,6 @@ fn build_manager(entries: &[FreqEntry]) -> FrequencyManager {
     )])
 }
 
-/// Run one case; returns human-readable failure lines (empty = pass).
 fn run_case(tok: &Tokenizer, manager: &FrequencyManager, case: &Case) -> Vec<String> {
     let mut failures = Vec::new();
     let mut sentences = vec![Sentence {
@@ -253,7 +240,6 @@ fn run_case(tok: &Tokenizer, manager: &FrequencyManager, case: &Case) -> Vec<Str
     }];
     let terms = extract_words_with(tok.new_worker(), &mut sentences, manager, &case.options);
 
-    // (surface slice, reading, pos-key) actually produced for the sentence.
     let actual_segments: Vec<(String, String, String)> = sentences[0]
         .segments
         .iter()
@@ -277,7 +263,7 @@ fn run_case(tok: &Tokenizer, manager: &FrequencyManager, case: &Case) -> Vec<Str
                     "segment[{i}] surface: expected {:?}, got {:?}",
                     exp.surface, surface
                 ));
-                continue; // reading/pos comparisons are meaningless off-surface
+                continue;
             }
             if let Some(r) = &exp.reading {
                 if r != reading {
@@ -349,7 +335,6 @@ fn run_case(tok: &Tokenizer, manager: &FrequencyManager, case: &Case) -> Vec<Str
         }
     }
 
-    // Context dump so a failure is debuggable straight from the test output.
     if !failures.is_empty() {
         let mut dump = String::from("  actual segments:");
         for (surface, reading, pos) in &actual_segments {

@@ -1,6 +1,3 @@
-//! Update check against the newest GitHub release. Check-only: it never
-//! downloads anything, the UI just links to the release page.
-
 use serde::Serialize;
 use yomine::core::http::fetch_text;
 
@@ -15,8 +12,7 @@ pub struct UpdateInfo {
     pub url: String,
 }
 
-/// `Ok(None)` = up to date. `releases/latest` excludes drafts and prereleases,
-/// so beta tags never trigger the notice.
+/// `releases/latest` excludes drafts and prereleases.
 #[tauri::command]
 pub async fn check_for_update() -> Result<Option<UpdateInfo>, String> {
     let body = tauri::async_runtime::spawn_blocking(|| fetch_text(LATEST_RELEASE_API))
@@ -34,8 +30,6 @@ pub async fn check_for_update() -> Result<Option<UpdateInfo>, String> {
     }
 }
 
-/// Numeric x.y.z comparison; trailing non-digits in a segment are ignored and
-/// missing segments count as 0.
 fn is_newer(latest: &str, current: &str) -> bool {
     let parse = |v: &str| -> Vec<u64> {
         v.split('.')
@@ -68,9 +62,9 @@ mod tests {
         assert!(is_newer("0.6.1", "0.6.0"));
         assert!(is_newer("0.7.0", "0.6.9"));
         assert!(is_newer("1.0.0", "0.9.9"));
-        assert!(is_newer("0.6.1", "0.6")); // missing segment counts as 0
+        assert!(is_newer("0.6.1", "0.6"));
         assert!(!is_newer("0.6.0", "0.6.0"));
         assert!(!is_newer("0.5.9", "0.6.0"));
-        assert!(!is_newer("0.6.0b2", "0.6.0")); // trailing non-digits ignored
+        assert!(!is_newer("0.6.0b2", "0.6.0"));
     }
 }

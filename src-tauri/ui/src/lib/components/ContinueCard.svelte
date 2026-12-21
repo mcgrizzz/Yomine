@@ -4,7 +4,6 @@
 	import { groupShows, minedIn, nextUnmined, openedEpisodes } from '$lib/shows';
 	import { openEpisode, recentFiles } from '$lib/stores';
 
-	/** The show of the episode opened last in Local mode. */
 	const show = $derived.by(() => {
 		const local = $recentFiles.filter((entry) => inMode(entry, 'local'));
 		const media = local[0]?.media;
@@ -21,8 +20,6 @@
 		const scanId = ++scans;
 		const episodes: FoundEpisode[] = [];
 		checking = true;
-		// The scan records notes the opened episodes were mined in before, so mined ones are
-		// read after it.
 		void findEpisodes(openedEpisodes(show.files), false, (episode) => {
 			const at = episodes.findIndex((e) => e.path === episode.path);
 			if (at < 0) episodes.push(episode);

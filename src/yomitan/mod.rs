@@ -1,4 +1,4 @@
-//! yomitan-api client (github.com/yomidevs/yomitan-api, issue #105): the
+//! yomitan-api client (github.com/yomidevs/yomitan-api): the
 //! user's own Yomitan config supplies deck/model/templates for mined cards.
 
 use std::collections::HashMap;
@@ -35,7 +35,6 @@ pub struct CardFormat {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaItem {
-    /// Base64 payload, stored into Anki via `storeMediaFile`.
     pub content: String,
     /// Filename the rendered fields already reference (e.g. `[sound:...]`).
     pub anki_filename: String,
@@ -86,7 +85,6 @@ struct HeadwordSource {
     original_text: String,
 }
 
-/// The text this entry matched in `text`, as written; `None` means fall back, not error.
 pub async fn matched_source(base_url: &str, text: &str, entry_index: usize) -> Option<String> {
     let entries: TermEntries =
         post(base_url, "termEntries", serde_json::json!({ "term": text })).await.ok()?;
@@ -111,7 +109,6 @@ pub enum EntryChoice {
     PartOnly(Option<String>),
 }
 
-/// `None` when Yomitan didn't answer.
 pub async fn entry_index_for(
     base_url: &str,
     text: &str,
@@ -124,13 +121,9 @@ pub async fn entry_index_for(
     Some(choose_entry(&entries.dictionary_entries, text, term, reading, lexeme))
 }
 
-/// The entry for our word, from the first dictionary in the user's order that has one: a
-/// later dictionary's kana-headword entry (三省堂's きる) lacks the glosses card formats show
-/// from the first (Jitendex's 切る). Within a dictionary it prefers UniDic's lexeme at our
-/// reading, then `term` at our reading, then a spelling sharing a kanji with the lexeme at our
-/// reading, then the lexeme at any reading (成る for the potential なれる), then any entry at
-/// our reading; failing all, the first. A lookup of the term alone needs an entry matching all
-/// of it.
+/// The entry for our word, from the first dictionary in the user's order that has one: a later
+/// dictionary's kana-headword entry (三省堂's きる) lacks the glosses card formats show from the
+/// first (Jitendex's 切る).
 fn choose_entry(
     entries: &[TermDictionaryEntry],
     text: &str,
@@ -139,7 +132,6 @@ fn choose_entry(
     lexeme: Option<&str>,
 ) -> EntryChoice {
     let whole = |e: &TermDictionaryEntry| {
-        // A scan of sentence text only ever matches its start.
         text != term || e.headwords.iter().flat_map(|h| &h.sources).any(|s| s.original_text == text)
     };
     let candidates: Vec<(usize, &TermDictionaryEntry)> =
@@ -199,7 +191,6 @@ async fn post<T: for<'de> Deserialize<'de>>(
     Ok(response.json().await?)
 }
 
-/// Reachability probe for the settings UI / preflight.
 pub async fn get_version(base_url: &str) -> Result<String, YomineError> {
     #[derive(Deserialize)]
     struct Version {
@@ -223,7 +214,6 @@ pub async fn get_term_card_formats(base_url: &str) -> Result<Vec<CardFormat>, Yo
     Ok(term_formats)
 }
 
-/// Render `markers` for `text`; `include_media` adds base64 audio/images.
 pub async fn render_fields(
     base_url: &str,
     text: &str,
@@ -245,7 +235,6 @@ pub async fn render_fields(
     .await
 }
 
-/// `{marker}` tokens referenced by a card format's field templates.
 pub fn collect_markers(format: &CardFormat) -> Vec<String> {
     let mut markers: Vec<String> = Vec::new();
     for field in format.fields.values() {
@@ -273,14 +262,11 @@ fn parse_markers(template: &str) -> Vec<String> {
     markers
 }
 
-/// Source-sentence context for the markers Yomitan can't render.
 pub struct SentenceContext<'a> {
     pub sentence: &'a str,
     pub term: &'a str,
 }
 
-/// Substitute rendered markers into the field templates. Empty results are
-/// dropped so they never overwrite what Anki/asbplayer would fill.
 pub fn assemble_fields(
     format: &CardFormat,
     rendered: &HashMap<String, String>,
@@ -290,7 +276,6 @@ pub fn assemble_fields(
 
     if let Some(ctx) = sentence_ctx {
         effective.insert(SENTENCE_MARKER.to_string(), ctx.sentence.to_string());
-        // Cloze markers = the sentence split around the mined term.
         if let Some(pos) = ctx.sentence.find(ctx.term) {
             effective.insert(CLOZE_PREFIX.to_string(), ctx.sentence[..pos].to_string());
             effective.insert(CLOZE_BODY.to_string(), ctx.term.to_string());

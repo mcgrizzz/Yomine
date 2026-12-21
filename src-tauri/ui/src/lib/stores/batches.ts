@@ -89,13 +89,11 @@ export const lastBatch = writable<ipc.BatchRecord | null>(null);
 
 export interface AutoLedgerEntry {
 	title: string;
-	/** Null when auto mode found nothing to mine. */
 	batchId: string | null;
 	created: number;
 	undone: boolean;
 }
 
-/** Videos auto mode processed this session, oldest first. */
 export const autoLedger = writable<AutoLedgerEntry[]>([]);
 export const mineQueueState = writable<BatchProgress | null>(null);
 export interface BatchPreview {
@@ -105,13 +103,11 @@ export interface BatchPreview {
 	src: string;
 }
 
-/** The progress dialog's grid of recorded screenshots, by slot. */
 export const batchPreviews = writable<(BatchPreview | null)[]>([]);
 export const PREVIEW_SLOTS = 9;
 let previewId = 0;
 let lastSlot = -1;
 
-/** Fills empty slots first, then replaces a random one other than the last changed. */
 function placePreview(preview: BatchPreview): void {
 	batchPreviews.update((slots) => {
 		const next = Array.from({ length: PREVIEW_SLOTS }, (_, i) => slots[i] ?? null);
@@ -141,8 +137,6 @@ export function resumeBatch(choice: PauseChoice): void {
 export const selectBatchTarget = (answer: TargetAnswer): void => targetPrompt.answer(answer);
 export const confirmReplaceBatch = (replace: boolean): void => replacePrompt.answer(replace);
 
-/** Asks before a pool run starts over an unfinished last batch, as `mineQueue` asks
- * otherwise. False keeps the last batch and shows it. */
 export async function mayReplaceLastBatch(): Promise<boolean> {
 	const previous = get(lastBatch);
 	if (!previous || !needsReview(previous)) return true;
@@ -250,12 +244,8 @@ function toBatchItems(items: QueueItem[], pooled: boolean): ipc.BatchItem[] {
 		}));
 }
 
-/** Hears how long each item's attempt took, in ms, and the backend's steps within it. */
 export type OnStep = (phase: BatchPhase, item: ipc.BatchItem, ms: number, steps: ipc.Steps) => void;
 
-/** A batch of a video the pool read, mined without opening it. It neither asks before
- * replacing a batch left to review nor opens the summary: the pool mines video after video
- * and sums them up itself. */
 export interface PoolBatch {
 	source: ipc.BatchSource;
 	onStep: OnStep;
@@ -346,7 +336,6 @@ async function run(
 				}
 				if (!pool) clearUnchangedSelection(current);
 				if (step.failure?.kind === 'part_only') markPartOnly(current.key, null);
-				// Left for "Retry failed" in the summary; the same item fails again right away, or always.
 				const unpaused = ['transient', 'part_only'];
 				if (!step.failure || cancelled || unpaused.includes(step.failure.kind ?? '')) break;
 				const pausedAt = performance.now();
@@ -407,7 +396,6 @@ async function run(
 			if (options.record) plan.record.indices = selected.filter((i) => snapshot[i].mine_media);
 		}
 		const cues = plan.record.indices.flatMap((i) => batch!.items[i].timestamp ?? []);
-		// The pool prefetches its own.
 		if (local && !pool && cues.length > 0) void ipc.prepareMedia(cues).catch(() => {});
 		if (!mediaRun) {
 			await runPhase('create');
@@ -466,7 +454,6 @@ export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
 	return run(null, { indices: retryIndices(batch, media), media });
 }
 
-/** lemma → index in the last batch, for loaded-source notes still without media. */
 export const missingMedia = derived([lastBatch, fileResult], ([batch, file]) => {
 	const missing = new Map<string, number>();
 	if (!batch || !sameSource(batch, file)) return missing;

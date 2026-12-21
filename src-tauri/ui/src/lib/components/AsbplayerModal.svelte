@@ -1,6 +1,4 @@
 <script lang="ts">
-	// asbplayer media picker (issue #105). Media without loaded subtitles are
-	// shown but not loadable, so the user learns why nothing happens.
 	import { untrack } from 'svelte';
 	import Modal from './Modal.svelte';
 	import {
@@ -16,9 +14,7 @@
 	let media = $state<ipc.BoundMedia[]>([]);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
-	/** Media id currently loading (all Load buttons disable; only its row shows it). */
 	let busyId = $state<string | null>(null);
-	/** Selected track per media id: a track number, or -1 = all tracks. */
 	let selectedTrack = $state<Record<string, number>>({});
 
 	$effect(() => {
@@ -30,7 +26,6 @@
 		error = null;
 		try {
 			media = await ipc.getAsbplayerMedia();
-			// Default each media's selection to its first track.
 			const defaults: Record<string, number> = {};
 			for (const m of media) {
 				defaults[m.id] = selectedTrack[m.id] ?? m.loaded_subtitles[0]?.track_number ?? -1;
@@ -142,9 +137,6 @@
 		</ul>
 	{/if}
 
-	<!-- Follow modes (persisted, opt-in): armed after loading a video here;
-	     opening a regular file disarms until the next asbplayer load. Also
-	     exposed in the top bar's asbplayer status menu. -->
 	<div class="follow-box">
 		<label
 			class="follow"
@@ -222,7 +214,6 @@
 		font-size: 0.85rem;
 		line-height: 1;
 	}
-	/* Full title, wrapping up to three lines (Japanese video titles run long). */
 	.title {
 		flex: 1;
 		min-width: 0;

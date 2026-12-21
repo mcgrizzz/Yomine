@@ -1,4 +1,3 @@
-//! Generated JMdict/Jitendex kana preferences. No startup deserialization or heap index.
 use super::frequency_manager::fold_katakana;
 use crate::{
     core::utils::NormalizeLongVowel,
@@ -7,7 +6,6 @@ use crate::{
 
 const DATA: &[u8] = include_bytes!("../../assets/kana-preference.bin");
 
-/// The layout research/lexical's `encode` writes: sorted keys, searched in place.
 #[derive(Clone, Copy)]
 pub(super) struct SortedIndex<'a> {
     data: &'a [u8],
@@ -91,7 +89,6 @@ impl Preference<'_> {
         false
     }
 }
-/// Offline preferred identity for this reading and POS, independent of the user's cards.
 pub(crate) fn preference(reading: &str, pos: &POS) -> Option<Preference<'static>> {
     let pos = match pos {
         POS::Noun => 1,

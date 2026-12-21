@@ -1,6 +1,3 @@
-//! Notes Yomine created in Anki, and notes it found already mined from a source it opened
-//! (no term or batch).
-
 use rusqlite::{
     params,
     Connection,
@@ -10,17 +7,14 @@ use crate::anki::mined::MinedSentence;
 
 pub struct NewNote<'a> {
     pub note_id: u64,
-    /// `normalize_sentence`'s form.
     pub sentence: &'a str,
     pub term: Option<&'a str>,
     pub source: Option<i64>,
     pub batch_id: Option<&'a str>,
-    /// The Anki profile the note went into.
     pub collection: Option<&'a str>,
     pub deleted_at: Option<i64>,
 }
 
-/// Keeps the first record of a note id.
 pub fn insert(conn: &Connection, note: &NewNote) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO notes
@@ -49,8 +43,6 @@ pub fn mark_deleted(conn: &Connection, note_ids: &[u64], at: i64) -> rusqlite::R
     Ok(())
 }
 
-/// The collection's notes still in Anki as far as Yomine knows, with a sentence to
-/// match on. Notes from before collections were recorded count for every collection.
 pub fn live_sentences(conn: &Connection, collection: &str) -> rusqlite::Result<Vec<MinedSentence>> {
     conn.prepare(
         "SELECT note_id, sentence FROM notes
@@ -62,14 +54,12 @@ pub fn live_sentences(conn: &Connection, collection: &str) -> rusqlite::Result<V
     .collect()
 }
 
-/// Every note Yomine has recorded, deleted or not.
 pub fn ids(conn: &Connection) -> rusqlite::Result<Vec<u64>> {
     conn.prepare("SELECT note_id FROM notes")?
         .query_map([], |r| r.get::<_, i64>(0).map(|id| id as u64))?
         .collect()
 }
 
-/// Those of `note_ids` Yomine has recorded, deleted or not.
 pub fn recorded(conn: &Connection, note_ids: &[u64]) -> rusqlite::Result<Vec<u64>> {
     let mut statement = conn.prepare("SELECT 1 FROM notes WHERE note_id = ?1")?;
     let mut found = Vec::new();
@@ -81,8 +71,6 @@ pub fn recorded(conn: &Connection, note_ids: &[u64]) -> rusqlite::Result<Vec<u64
     Ok(found)
 }
 
-/// How many of the collection's notes from `source` Yomine hasn't seen deleted, its own and
-/// those found mined outside it, and the newest one's id.
 pub fn live_from_source(
     conn: &Connection,
     collection: &str,
@@ -99,7 +87,6 @@ pub fn live_from_source(
     )
 }
 
-/// Those of `note_ids` Yomine has seen deleted.
 pub fn deleted(conn: &Connection, note_ids: &[u64]) -> rusqlite::Result<Vec<u64>> {
     let mut statement =
         conn.prepare("SELECT 1 FROM notes WHERE note_id = ?1 AND deleted_at IS NOT NULL")?;
@@ -112,15 +99,12 @@ pub fn deleted(conn: &Connection, note_ids: &[u64]) -> rusqlite::Result<Vec<u64>
     Ok(found)
 }
 
-/// The collection's notes Yomine hasn't seen deleted.
 pub fn live_ids(conn: &Connection, collection: &str) -> rusqlite::Result<Vec<u64>> {
     conn.prepare("SELECT note_id FROM notes WHERE deleted_at IS NULL AND collection = ?1")?
         .query_map(params![collection], |r| r.get::<_, i64>(0).map(|id| id as u64))?
         .collect()
 }
 
-/// Terms Yomine mined from a source into the collection, whose notes it hasn't seen
-/// deleted.
 pub fn live_terms(
     conn: &Connection,
     collection: &str,

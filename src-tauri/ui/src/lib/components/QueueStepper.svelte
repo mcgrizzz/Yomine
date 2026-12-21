@@ -4,7 +4,6 @@
 
 	let listOpen = $state(false);
 
-	// Rows show only the episode when every video names the same show.
 	const show = $derived.by(() => {
 		const first = $currentQueue?.videos[0].show;
 		return first && $currentQueue?.videos.every((v) => v.show === first && v.episode)
@@ -45,7 +44,7 @@
 				}}>{index + 1}/{videos.length}</button
 			>
 			{#if listOpen}
-				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --
+				<!-- svelte-ignore a11y_click_events_have_key_events --
 				     the handler only fences the window's close-on-outside-click listener. -->
 				<div class="list" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()}>
 					{#if show}<p class="show" title={show}>{show}</p>{/if}

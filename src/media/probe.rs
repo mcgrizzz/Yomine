@@ -15,7 +15,6 @@ pub enum StreamKind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stream {
-    /// For `-map 0:<index>`.
     pub index: usize,
     pub kind: StreamKind,
     pub codec: String,

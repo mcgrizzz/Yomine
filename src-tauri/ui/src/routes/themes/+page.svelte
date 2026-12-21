@@ -1,7 +1,4 @@
 <script lang="ts">
-	// Standalone Themes window (open_themes_window): no backdrop, draggable via
-	// its native title bar, so theme changes are visible on the main window.
-	// Picks are instant (like the top-bar toggle) — no staged Save.
 	import { onMount } from 'svelte';
 	import * as ipc from '$lib/ipc';
 	import { settings, setPreferredTheme, userThemes } from '$lib/stores';
@@ -49,8 +46,7 @@
 <div class="page">
 	<div class="theme-grid">
 		{#each themes as theme, i (theme.id)}
-			<!-- svelte-ignore a11y_no_static_element_interactions -- role/tabindex/keydown
-			     are present; a real <button> can't nest the edit button. -->
+			<!-- A <button> can't nest the edit button, so this div carries role/tabindex/keydown. -->
 			<div
 				class="theme-card"
 				class:current={theme.id === activeThemeId}
@@ -116,7 +112,6 @@
 		grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 		gap: 0.5rem;
 	}
-	/* Cards render in their OWN theme's colors (inline styles), not the active one. */
 	.theme-card {
 		position: relative;
 		display: flex;

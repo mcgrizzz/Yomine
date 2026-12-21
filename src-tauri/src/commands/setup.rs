@@ -1,5 +1,3 @@
-//! Aggregates the readiness signals the setup checklist/banner shows.
-
 use std::sync::Mutex;
 
 use tauri::State;
@@ -15,8 +13,6 @@ use crate::{
     state::AppState,
 };
 
-/// Snapshot of setup readiness. The lock is taken only for the in-state bits
-/// (tools/mapping/dict); the Anki and player probes happen unlocked.
 #[tauri::command]
 pub async fn get_setup_status(
     state: State<'_, Mutex<AppState>>,

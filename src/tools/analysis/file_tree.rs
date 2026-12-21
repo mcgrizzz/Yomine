@@ -16,7 +16,6 @@ impl FileTreeBuilder {
             return FileTreeState::default();
         }
 
-        // "/home/andrew/project/src/main.rs" -> ["", "home", "andrew", "project", "src", "main.rs"]
         let components: Vec<Vec<String>> = files
             .iter()
             .map(|p| {
@@ -31,7 +30,6 @@ impl FileTreeBuilder {
 
         let mut root = FileTreeNode { name: String::new(), path: None, children: Vec::new() };
 
-        // Insert each file into the tree
         for (path, parts) in files.iter().zip(components.iter()) {
             let visible_parts = &parts[display_depth..];
             if !visible_parts.is_empty() {
@@ -62,7 +60,6 @@ impl FileTreeBuilder {
         match parts.split_first() {
             None => {}
             Some((segment, rest)) if rest.is_empty() => {
-                // Leaf (file)
                 node.children.push(FileTreeNode {
                     name: segment.clone(),
                     path: Some(full_path),

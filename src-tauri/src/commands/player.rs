@@ -1,6 +1,3 @@
-//! Player commands (contracts/commands.md "Player"): thin wrappers over the
-//! `PlayerHandle` channel — the player is owned by its task, never this lock.
-
 use std::sync::Mutex;
 
 use tauri::State;
@@ -12,8 +9,6 @@ use crate::{
     state::AppState,
 };
 
-/// Seek the active player to `seconds` (prefers MPV, else the WebSocket client).
-/// Errors if no player is connected (the handle relays the player's own error).
 #[tauri::command]
 pub async fn seek_timestamp(
     state: State<'_, Mutex<AppState>>,
@@ -25,14 +20,11 @@ pub async fn seek_timestamp(
     player.seek(seconds, label, media_id).await
 }
 
-/// Current player connectivity/mode. Also pushed via the `player-status` event.
 #[tauri::command]
 pub async fn get_player_status(player: State<'_, PlayerHandle>) -> Result<PlayerStatus, String> {
     player.status().await
 }
 
-/// Persist the port and move a running server to it; a not-yet-started server
-/// picks the port up on its next tick.
 #[tauri::command]
 pub fn set_websocket_port(
     state: State<'_, Mutex<AppState>>,
@@ -49,9 +41,6 @@ pub fn set_websocket_port(
     Ok(())
 }
 
-/// The media asbplayer is currently tracking (`get-bound-media`, issue #105) —
-/// drives the "Load from asbplayer" picker. Errors when asbplayer isn't
-/// connected or the extension predates the command (v1.20+).
 #[tauri::command]
 pub async fn get_asbplayer_media(
     player: State<'_, PlayerHandle>,
@@ -63,14 +52,10 @@ pub async fn get_asbplayer_media(
 #[serde(rename_all = "snake_case")]
 pub enum MpvLaunchOutcome {
     Launched,
-    /// `settings.mpv_path` doesn't resolve — the UI offers "Locate mpv…".
     NotFound,
 }
 
-/// Launch mpv on the IPC endpoint `MpvManager` polls (issue #89), so timestamps seek in
-/// it within ~1s. `subtitle_path` is the file Yomine loaded, so mpv shows the same lines.
-/// Refuses while an mpv is already connected — a second instance would fight over the
-/// socket.
+/// Refuses while an mpv is already connected: a second instance would fight over the socket.
 #[tauri::command]
 pub async fn launch_mpv(
     state: State<'_, Mutex<AppState>>,

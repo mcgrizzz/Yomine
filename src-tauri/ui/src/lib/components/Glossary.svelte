@@ -5,7 +5,6 @@
 </script>
 
 <div class="glossary" lang="ja">
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized -->
 	{@html sanitize(html)}
 </div>
 

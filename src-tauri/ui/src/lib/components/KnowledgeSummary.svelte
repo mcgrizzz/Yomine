@@ -13,7 +13,6 @@
 		mode = mode === 'coverage' ? 'estimate' : 'coverage';
 	}
 
-	// coverage = raw Anki presence; estimate = graded comprehension.
 	const frac = (s: BandStats) =>
 		Math.min(Math.max(mode === 'coverage' ? s.coverage : s.comprehension, 0), 1);
 
@@ -83,7 +82,6 @@
 		background: var(--bg-raised);
 		border: 1px solid var(--border);
 		border-radius: 4px;
-		/* Lines its right edge up with the auto mode row. */
 		align-self: stretch;
 	}
 	.mode-header {

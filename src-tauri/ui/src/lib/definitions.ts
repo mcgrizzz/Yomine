@@ -1,6 +1,5 @@
 import { renderDefinition, type DefinitionEntry } from '$lib/ipc';
 
-// Session-wide so reopening a term never refetches.
 const cache = new Map<string, DefinitionEntry[]>();
 
 export function cachedEntries(text: string): DefinitionEntry[] | undefined {
@@ -28,14 +27,12 @@ function nextLookup(): void {
 	task?.();
 }
 
-/** `first` for a lookup someone is waiting on (a hover), ahead of a list's. */
 export async function fetchEntries(text: string, first = false): Promise<DefinitionEntry[]> {
 	const result = await inTurn(() => renderDefinition(text), first);
 	cache.set(text, result);
 	return result;
 }
 
-/** Plain-text entry label, matching DefinitionPopover's non-furigana header branch. */
 export function entryLabel(entry: DefinitionEntry, fallback = ''): string {
 	const expression = entry.expression || fallback;
 	return entry.reading && entry.reading !== entry.expression

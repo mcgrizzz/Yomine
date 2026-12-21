@@ -9,7 +9,6 @@
 		type SettingsPage
 	} from '$lib/stores';
 
-	/** The settings dialogs, each shown as a page while it's open. */
 	let { children }: { children: Snippet } = $props();
 
 	const CONNECTIONS: [SettingsPage, string][] = [

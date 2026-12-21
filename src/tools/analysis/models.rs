@@ -131,7 +131,6 @@ impl AnalysisProgress {
         let bytes_per_second = self.bytes_processed as f32 / elapsed;
         let raw_estimate = bytes_remaining as f32 / bytes_per_second;
 
-        // Apply exponential smoothing (alpha = 0.3)
         const ALPHA: f32 = 0.3;
         let smoothed = match self.smoothed_estimate {
             Some(prev) => ALPHA * raw_estimate + (1.0 - ALPHA) * prev,

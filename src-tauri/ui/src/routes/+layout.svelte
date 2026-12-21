@@ -1,5 +1,4 @@
 <script lang="ts">
-	// Until settings hydrate, the :root defaults (dracula / sans) apply — no flash.
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
@@ -11,7 +10,6 @@
 
 	let { children } = $props();
 
-	// Both windows render this layout, so the theme library loads once here, not per-window.
 	onMount(() => {
 		void ipc.getUserThemes().then((t) => userThemes.set(t));
 		const unlisteners = [
@@ -30,9 +28,7 @@
 		document.body.classList.toggle('font-serif', s?.use_serif_font ?? false);
 	});
 
-	// Apart from the theme, so previewing a scale doesn't replace a theme the editor previews.
 	$effect(() => {
-		// CSS zoom (not root font-size) so px-based sizes scale too.
 		const scale = $zoomPreview ?? $settings?.font_scale ?? 1;
 		document.documentElement.style.setProperty('zoom', String(scale));
 	});

@@ -1,6 +1,4 @@
 <script lang="ts">
-	// Staged edits; Cancel reverts but keeps the modal open (egui behavior).
-	// Saving the port also restarts a running server on it.
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
@@ -29,10 +27,8 @@
 	});
 	const draft = $derived(form.value);
 
-	// u16 caps at 65535 — the number input doesn't.
 	const valid = $derived(Number.isInteger(draft.port) && draft.port >= 1024 && draft.port <= 65535);
 	const pollValid = $derived(Number.isInteger(draft.poll) && draft.poll >= 1 && draft.poll <= 60);
-	/** The port the server runs on, which changes only on Save. */
 	const activePort = $derived($settings?.websocket_settings.port ?? form.saved.port);
 
 	const SERVER = {
@@ -56,7 +52,6 @@
 		}
 		if (draft.port !== form.saved.port) {
 			if (!(await saveWebsocketPort(draft.port))) return;
-			// On failure the lastError banner shows; staged state stays for a retry.
 		}
 		websocketModalOpen.set(false);
 	}
@@ -171,7 +166,6 @@
 		font-size: 0.6rem;
 		margin-right: 0.3rem;
 	}
-	/* Shared by both sections, so their inputs line up. */
 	.fields {
 		display: grid;
 		grid-template-columns: 8.5rem minmax(0, 1fr);

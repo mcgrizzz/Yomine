@@ -15,15 +15,13 @@ pub struct RecentFileEntry {
     pub file_path: String,
     pub title: String,
     #[serde(default)]
-    pub subtitle: Option<String>, // e.g. the EPUB chapter selection last mined
+    pub subtitle: Option<String>,
     pub creator: Option<String>,
     pub last_opened: chrono::DateTime<chrono::Utc>,
     pub file_size: Option<u64>,
     pub term_count: Option<usize>,
-    /// The mining mode it was loaded in; `None` for a book, which either mode lists.
     #[serde(default)]
     pub mode: Option<MiningMode>,
-    /// The show or film its source is matched to.
     #[serde(default)]
     pub media: Option<Match>,
 }

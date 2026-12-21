@@ -18,7 +18,6 @@ pub fn copy_frequency_dictionaries(
         if let Some(filename) = zip_path.file_name() {
             let destination = frequency_dir.join(filename);
 
-            // Skip if file already exists in destination
             if destination.exists() {
                 println!(
                     "Skipping '{}' - already exists in frequency dictionary folder",
@@ -27,7 +26,6 @@ pub fn copy_frequency_dictionaries(
                 continue;
             }
 
-            // Copy the zip file to the frequency dictionary directory
             fs::copy(&zip_path, &destination)?;
             copied_count += 1;
 

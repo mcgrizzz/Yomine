@@ -1,11 +1,9 @@
 <script lang="ts" module>
 	import type { SegmentDto, SentenceDto, Term } from '$lib/ipc';
 
-	/** One appearance of a term: the sentence + the term's UTF-8 byte offset in it. */
 	export type Occurrence = { sentence: SentenceDto; start: number };
 
 	export interface SegmentLookup {
-		/** Scan text for Yomitan: the sentence from the segment onward, capped. */
 		text: string;
 		label: string;
 		anchor: DOMRect;
@@ -16,7 +14,6 @@
 	const encoder = new TextEncoder();
 	const byteLen = (s: string): number => encoder.encode(s).length;
 
-	/** Same span rule as `termHighlightText`/`isTermSeg`. */
 	export function termCoversSegment(
 		term: Term,
 		start: number,
@@ -28,8 +25,6 @@
 		return seg.start < end && seg.end > start;
 	}
 
-	/** The text the table highlights for an occurrence: whole segments overlapping
-	 * the term's span (must match `isTermSeg` below). Mined cards bold the same. */
 	export function termHighlightText(term: Term, occ: Occurrence): string {
 		const isExpression =
 			term.part_of_speech === 'Expression' || term.part_of_speech === 'NounExpression';
@@ -40,7 +35,6 @@
 			.join('');
 	}
 
-	// Filled bars = ceil(pct / 20).
 	const BAR_HEIGHTS = [2.5, 4, 6.5, 10.5, 14.5];
 </script>
 
@@ -76,18 +70,14 @@
 		term: Term;
 		currentIndex?: number;
 		onlookup: (req: SegmentLookup) => void;
-		/** What to open if Shift is pressed while hovering; null = left. */
 		onhover: (open: (() => void) | null) => void;
-		/** Fires only for deliberate ⏮/⏭ presses — the search jump writes the binding directly. */
 		onnavigate?: (index: number) => void;
 	} = $props();
 
-	// Clamped in case a refresh shrinks the occurrence list.
 	const count = $derived(occurrences.length);
 	const current = $derived(Math.min(currentIndex ?? 0, count - 1));
 	const occ = $derived(occurrences[current]);
 
-	// Holding the tallest height seen keeps the nav buttons from jumping
 	let sentenceEl: HTMLParagraphElement | undefined = $state();
 	let heldHeight = $state(0);
 	const holdHeight = () => (heldHeight = Math.max(heldHeight, sentenceEl?.offsetHeight ?? 0));
@@ -103,13 +93,11 @@
 		onnavigate?.(currentIndex);
 	};
 
-	// Timestamp is null for TXT sources; 👁 once the player acknowledges the seek.
 	const ts = $derived(occ.sentence.timestamp);
 	const confirmed = $derived(
 		ts !== null && $playerStatus.confirmed_timestamps.includes(ts.start_secs)
 	);
 
-	// Expressions highlight their full segment; other terms just the surface form.
 	const isExpression = $derived(
 		term.part_of_speech === 'Expression' || term.part_of_speech === 'NounExpression'
 	);
@@ -120,8 +108,6 @@
 	const isTermSeg = (seg: { start: number; end: number }): boolean =>
 		seg.start < termEnd && seg.end > occ.start;
 
-	// Underlines need Anki data — without the filter everything is unknown and
-	// the whole sentence would underline red (same gate as the bars).
 	const underlines = $derived(
 		($settings?.sentence_coloring ?? 'knowledge') === 'knowledge' && $ankiFilterActive
 	);
@@ -130,11 +116,9 @@
 			? seg.knowledge
 			: null;
 
-	// Bars only show while Anki filtering is active — without it everything is 0%.
 	const comprehensionPct = $derived(occ.sentence.comprehension * 100);
 	const filledBars = $derived(Math.min(Math.ceil(comprehensionPct / 20), 5));
 
-	// This exact sentence already lives in an Anki note (issue #3).
 	const sentenceMined = $derived.by(() => {
 		const key = normalizeSentence(occ.sentence.text);
 		return $minedSentences.has(key) || $sessionMinedSentences.has(key);
@@ -215,8 +199,6 @@
 
 <!-- Each word is an atomic inline-block and Svelte strips inter-tag whitespace,
      so without the <wbr> the sentence would render as one unbreakable line. -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- right-click copy
-     menu is a mouse affordance; keyboard browsing is issue #91. -->
 <p
 	class="sentence"
 	lang="ja"
@@ -305,7 +287,6 @@
 		font-size: 1.4rem;
 		line-height: 2;
 	}
-	/* Copyable text — only the paragraph's empty tail row-selects (TermTable). */
 	.sentence > span {
 		cursor: text;
 	}
@@ -313,10 +294,6 @@
 		font-weight: 700;
 	}
 
-	/* Knowledge underlines (issue #94): text color stays free for future pitch
-	 * accent. States follow Anki: new = blue, young = orange, mature = green.
-	 * Drawn as an inset background bar, not border-bottom — adjacent borders
-	 * fuse into one continuous line and word boundaries disappear. */
 	.sentence .know-unknown {
 		--know-color: var(--know-unknown);
 	}

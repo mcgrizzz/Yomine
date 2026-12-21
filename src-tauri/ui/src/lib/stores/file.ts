@@ -6,25 +6,16 @@ import { ensureToolsReady, languageToolsStatus } from './status';
 import { refreshMinedState } from './mining';
 import { epubChapterModalOpen } from './modals';
 
-/** The currently loaded file + its terms, or `null` before any file is opened. */
 export const fileResult = writable<ipc.FileLoadResult | null>(null);
-/** The loaded file's show or film, once matched. */
 export const mediaMatch = writable<ipc.MediaMatch | null>(null);
-/** Why the loaded file has no match, when matching it failed. */
 export const matchProblem = writable<string | null>(null);
 
-/** Gates the per-sentence comprehension bars — without Anki filtering every
- * sentence reads 0%. */
 export const ankiFilterActive = derived(fileResult, ($f) => $f?.anki_filter_active ?? false);
 
 export const recentFiles = writable<ipc.RecentFileEntry[]>([]);
 
-/** The video local mining cuts the loaded file's media from. */
 export const localVideo = derived(fileResult, ($f) => $f?.local_video ?? null);
 
-/** Switches the mining mode, bringing back the file last loaded in it unless `restore` is
- * false because a file is about to be opened. Dynamic: a static './settings' import closes
- * the file.ts → settings.ts → controls.ts cycle (see locateMpvAndRetry in player.ts). */
 export async function switchMode(mode: ipc.MiningMode, restore = true): Promise<boolean> {
 	const { mirrorMiningMode } = await import('./settings');
 	try {
@@ -38,7 +29,6 @@ export async function switchMode(mode: ipc.MiningMode, restore = true): Promise<
 	}
 }
 
-/** A video is about to be opened or mined from for local mining. */
 export async function useLocalMode(): Promise<boolean> {
 	const { miningMode } = await import('./settings');
 	if (get(miningMode) === 'local') return true;
@@ -47,7 +37,6 @@ export async function useLocalMode(): Promise<boolean> {
 	return true;
 }
 
-/** Reloads the loaded video with another of its subtitle tracks. */
 export async function switchSubtitleTrack(track: string): Promise<void> {
 	const video = get(fileResult)?.local_video;
 	if (!video) return;
@@ -62,7 +51,6 @@ export async function switchSubtitleTrack(track: string): Promise<void> {
 	}
 }
 
-/** Picks a video for the loaded file; `unpair` removes the pairing instead. */
 export async function pairVideo(unpair = false): Promise<void> {
 	try {
 		const path = unpair ? null : await ipc.openVideoDialog();
@@ -74,7 +62,6 @@ export async function pairVideo(unpair = false): Promise<void> {
 	}
 }
 
-/** Mirror the engine's `SourceFileType::supported_extensions` and `VIDEO_EXTENSIONS`. */
 const SUPPORTED_EXTENSIONS = ['srt', 'ass', 'ssa', 'txt', 'epub'];
 const VIDEO_EXTENSIONS = ['mkv', 'mp4', 'avi', 'webm', 'mov', 'm4v', 'ts'];
 const extensionOf = (path: string) => path.split('.').pop()?.toLowerCase() ?? '';
@@ -82,7 +69,6 @@ export const isVideoPath = (path: string): boolean => VIDEO_EXTENSIONS.includes(
 export const isSupportedPath = (path: string): boolean =>
 	SUPPORTED_EXTENSIONS.includes(extensionOf(path)) || isVideoPath(path);
 
-/** The book behind the open chapter-picker modal, or `null`. */
 export const epubPicker = writable<{ path: string; book: ipc.EpubBook } | null>(null);
 
 async function openEpubPicker(path: string): Promise<void> {
@@ -102,18 +88,15 @@ async function openEpubPicker(path: string): Promise<void> {
 interface VideoQueue {
 	videos: ipc.QueuedVideo[];
 	index: number;
-	/** Reached by Previous, Next or the list, so auto mode doesn't skip it when processed. */
 	manual: boolean;
 }
 
 const videoQueue = writable<VideoQueue | null>(null);
 
-/** The queue, while the loaded video is its current entry. */
 export const currentQueue = derived([videoQueue, localVideo], ([$queue, $video]) =>
 	$queue && $queue.videos[$queue.index].path === $video ? $queue : null
 );
 
-/** Opens the videos among `paths` as a queue; folders give their top-level videos. */
 export async function openPaths(paths: string[]): Promise<void> {
 	if (paths.length === 1 && isSupportedPath(paths[0])) return loadAndStore(paths[0]);
 	let videos: ipc.QueuedVideo[];
@@ -130,7 +113,6 @@ export async function openPaths(paths: string[]): Promise<void> {
 	showNotice('No videos found');
 }
 
-/** Loads `videos[from]`; an automatic move goes on past videos that fail to load. */
 async function playQueue(videos: ipc.QueuedVideo[], from: number, manual: boolean): Promise<void> {
 	const before = get(videoQueue);
 	for (let index = from; index < videos.length; index++) {
@@ -149,14 +131,11 @@ export function goToQueued(index: number): Promise<void> {
 
 export const closeQueue = (): void => videoQueue.set(null);
 
-/** Whether `advanceQueue` would move on from the loaded video. */
 export function queueMovesOn(skipped = false): boolean {
 	const queue = get(currentQueue);
 	return !!queue && !(skipped && queue.manual) && queue.index + 1 < queue.videos.length;
 }
 
-/** Moves on once auto mode is done with the video `fingerprint`. A processed video it
- * `skipped` is kept when the user moved to it. */
 export async function advanceQueue(fingerprint: string, skipped = false): Promise<void> {
 	const queue = get(currentQueue);
 	if (!queue || (skipped && queue.manual)) return;
@@ -165,8 +144,6 @@ export async function advanceQueue(fingerprint: string, skipped = false): Promis
 	showNotice(`Finished the queue of ${queue.videos.length} videos`);
 }
 
-/** Errors surface as a banner without clobbering the currently-loaded file.
- * EPUBs detour through the chapter picker, which re-enters with a selection. */
 export async function loadAndStore(
 	path: string,
 	epubChapters: number[] | null = null,
@@ -181,7 +158,6 @@ export function minedBeforeSummary({ notes, last_note }: ipc.MinedBefore): strin
 	return `${notes} cards already in Anki, the latest from ${date}`;
 }
 
-/** Whether `path` was loaded. */
 async function load(
 	path: string,
 	epubChapters: number[] | null = null,
@@ -199,10 +175,8 @@ async function load(
 			? await ipc.openVideo(path, null, (msg) => overlay.set(msg.message))
 			: await ipc.processFile(path, (msg) => overlay.set(msg.message), epubChapters, epubLabel);
 		fileResult.set(result);
-		// Dynamic for the same import cycle as switchMode.
 		void import('./auto').then((auto) => {
 			const minedBefore = auto.minedWarning(result);
-			// Auto mode asks about it instead.
 			if (minedBefore && get(auto.autoMode) === 'off')
 				showNotice(`Mined before: ${minedBeforeSummary(minedBefore)}`);
 			if (result.local_video) auto.onLocalVideo();
@@ -238,8 +212,6 @@ export async function openFolder(): Promise<void> {
 	}
 }
 
-/** In the mode it was loaded in; a book in the current one. A local video opens as its
- * folder's queue. */
 export async function openRecentFile(entry: ipc.RecentFileEntry): Promise<void> {
 	if (isVideoPath(entry.file_path)) return openFound(entry.file_path);
 	if (entry.mode) {
@@ -249,7 +221,6 @@ export async function openRecentFile(entry: ipc.RecentFileEntry): Promise<void> 
 	return loadAndStore(entry.file_path);
 }
 
-/** Opens a file in Local mode: a video as its folder's queue, at that video. */
 export async function openFound(path: string): Promise<void> {
 	const { miningMode } = await import('./settings');
 	if (get(miningMode) !== 'local' && !(await switchMode('local', false))) return;
@@ -266,8 +237,6 @@ export async function openFound(path: string): Promise<void> {
 	return playQueue(videos, index, true);
 }
 
-/** Opens a Shows view episode, preferring a video so it plays as its folder's queue: the
- * one opened before, else the one found for it, else the subtitle file opened before. */
 export async function openEpisode(episode: Openable): Promise<void> {
 	const entry = episode.files?.[0];
 	if (entry && isVideoPath(entry.file_path)) return openFound(entry.file_path);
@@ -287,7 +256,6 @@ export async function reloadCurrentFile(): Promise<void> {
 	}
 }
 
-/** The refreshed file lands via the `terms-refreshed` event, not the command result. */
 export async function refreshTerms(): Promise<void> {
 	if (get(languageToolsStatus) !== 'ready' || !get(fileResult)) return;
 	try {

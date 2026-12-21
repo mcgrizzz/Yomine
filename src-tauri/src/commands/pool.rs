@@ -1,5 +1,3 @@
-//! Pool mining: finding and analyzing many videos without opening any of them.
-
 use std::{
     collections::HashMap,
     path::{
@@ -171,26 +169,17 @@ pub struct PoolFileDto {
     pub terms: Vec<Term>,
     pub sentences: Vec<SentenceDto>,
     pub mined_before: Option<MinedBefore>,
-    /// How long reading it took, step by step.
     pub steps: Steps,
 }
 
-/// Sent like `ScanEvent`, with `Done` last.
 #[derive(Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PoolEvent {
     Read(Box<PoolFileDto>),
-    Failed {
-        path: String,
-        message: String,
-        /// It has no Japanese subtitles, beside it or inside.
-        no_subtitles: bool,
-    },
+    Failed { path: String, message: String, no_subtitles: bool },
     Done,
 }
 
-/// Reads each video's Japanese subtitles and finds their terms the way opening it would,
-/// each sent once read. Records nothing in the history, and the open file stays open.
 #[tauri::command]
 pub async fn analyze_pool(
     state: State<'_, Mutex<AppState>>,
@@ -213,7 +202,6 @@ pub async fn analyze_pool(
         }
         let anki_state = state.lock().unwrap().anki_state();
         let read = read(&path, &tools, &filters, anki_state, &ffmpeg_path, &stopped).await;
-        // A video stopped partway is left unread.
         if stopped() {
             break;
         }
@@ -229,8 +217,6 @@ pub async fn analyze_pool(
     Ok(())
 }
 
-/// Saves a pool run's step timings as `pool-timings/{started}.json` in the profile folder,
-/// until runs are kept as sessions.
 #[tauri::command]
 pub fn save_pool_timings(started: u64, report: serde_json::Value) -> Result<(), String> {
     let dir = yomine::persistence::get_profile_dir().join("pool-timings");

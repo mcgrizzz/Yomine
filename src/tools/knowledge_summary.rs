@@ -14,12 +14,8 @@ use crate::{
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct BandStats {
-    /// Fraction (0..1) of the band's words present in Anki, regardless of study state.
     pub coverage: f32,
-    /// Average estimated comprehension (0..1) across the band's words, using the same
-    /// per-word `comp_term` estimate as sentence/file comprehension.
     pub comprehension: f32,
-    /// Number of reference words in the band.
     pub total: usize,
 }
 
@@ -34,7 +30,6 @@ impl BandStats {
     }
 }
 
-/// Which estimate the knowledge widget shows: raw Anki presence vs the graded comprehension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum KnowledgeMode {
     #[default]
@@ -62,17 +57,11 @@ impl KnowledgeMode {
 pub struct KnowledgeSummary {
     pub jlpt: Vec<(JlptLevel, BandStats)>,
     pub frequency: Vec<(String, BandStats)>,
-    /// How far down the frequency list auto mode gives words full frequency points.
     pub horizon: Option<u32>,
 }
 
-/// The horizon is this many times the frontier, the rank where the user's Anki coverage
-/// falls off.
 const HORIZON_PER_FRONTIER: u32 = 3;
 
-/// The frontier is the first rank whose band (half that rank up to it) has under half the
-/// coverage of the top 1,000 words. Coverage counts cards, not known words, so it levels off
-/// well below 100% even for words the user knows; halving that level finds where it drops.
 fn mining_horizon(ranks: &[u32], max_rank: u32) -> Option<u32> {
     let covered = |low: u32, high: u32| {
         ranks.iter().filter(|&&r| r > low && r <= high).count() as f32 / (high - low) as f32
@@ -88,9 +77,6 @@ fn mining_horizon(ranks: &[u32], max_rank: u32) -> Option<u32> {
     Some(rank.min(max_rank) * HORIZON_PER_FRONTIER)
 }
 
-/// Frequency bands with geometrically-growing boundaries (Zipf's law: equal rank *ratios*
-/// are equal steps), capped at ~20k where rank for now.
-/// Each tuple is `(low_rank_inclusive, high_rank_inclusive, label)`.
 const FREQUENCY_BANDS: &[(u32, u32, &str)] = &[
     (1, 1_500, "<1.5k"),
     (1_501, 3_000, "<3k"),
@@ -103,8 +89,6 @@ fn band_for_rank(rank: u32) -> Option<usize> {
     FREQUENCY_BANDS.iter().position(|(lo, hi, _)| rank >= *lo && rank <= *hi)
 }
 
-/// Global JLPT / frequency comprehension, computed offline from the Anki vocab
-/// snapshot. Callers recompute after a live Anki refresh rewrites the cache.
 pub fn compute_knowledge_summary(
     anki: &AnkiState,
     frequency_manager: Arc<FrequencyManager>,
@@ -118,7 +102,6 @@ pub fn compute_knowledge_summary(
             let mut comprehension_sum = 0.0;
             let mut total = 0;
             for entry in db.entries_for_level(level) {
-                // Kana-only entries have an empty kanji form; match on the kana instead.
                 let term = if entry.kanji.is_empty() { &entry.kana } else { &entry.kanji };
                 let (in_anki, comp) = anki.word_stats(term, &entry.kana, &entry.pos);
                 coverage_sum += in_anki as u8 as f32;
@@ -130,9 +113,6 @@ pub fn compute_knowledge_summary(
     }
 
     {
-        // Bucket each known Anki word by its frequency rank — no need to scan the whole
-        // dictionary. A band's denominator is its rank width (number of slots), so unknown
-        // words simply contribute nothing while known words add their comprehension.
         let max_rank = frequency_manager
             .get_enabled_dictionaries()
             .iter()
@@ -158,7 +138,7 @@ pub fn compute_knowledge_summary(
         for (idx, (lo, hi, label)) in FREQUENCY_BANDS.iter().enumerate() {
             let hi = (*hi).min(max_rank);
             if hi < *lo {
-                continue; // Band lies beyond the dictionary's size.
+                continue;
             }
             let size = (hi - *lo + 1) as usize;
             let coverage = (coverage_sums[idx] / size as f32).clamp(0.0, 1.0);
@@ -181,7 +161,6 @@ mod horizon_tests {
 
     #[test]
     fn the_horizon_sits_past_where_coverage_falls_off() {
-        // Half the words known up to rank 2,000, none after.
         let ranks: Vec<u32> = (1..=2_000).step_by(2).collect();
         let horizon = mining_horizon(&ranks, 100_000).unwrap();
         assert!((6_000..=12_000).contains(&horizon), "{horizon}");

@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { showPossibleKnownMatches } from '$lib/stores/knowledgeView';
 	import { setShowPossibleKnownMatches } from '$lib/stores/settings';
-	// Sorting lives in the table's column headers; POS gets a single modal here
-	// (deliberate deviation from egui's per-header popovers).
 	import { get } from 'svelte/store';
 	import {
 		tableSearch,
@@ -52,8 +50,6 @@
 		void saveJlptFilters(get(jlptEnabled));
 	}
 
-	// Slider drags apply live; the numeric fields commit on change, clamped to
-	// the bounds and to each other.
 	function persistFreq() {
 		const f = get(freqFilter);
 		if (f) void saveFreqFilter(f);
@@ -222,7 +218,6 @@
 		box-shadow: none;
 		color: var(--text-muted);
 	}
-	/* Min/Max numeric bounds beside the slider (egui's DragValues). */
 	.bound {
 		width: 5.5rem;
 		padding: 0.2rem 0.35rem;

@@ -45,7 +45,6 @@
 			yomitan_url: s.yomitan_url
 		};
 	}
-	// Replaced from the saved settings each time the dialog opens.
 	const form = settingsDraft<Draft>({
 		open: ankiModalOpen,
 		initial: {
@@ -60,7 +59,6 @@
 	let yomitanExpanded = $state(false);
 	let showKey = $state(false);
 	let editingModel = $state<string | null>(null);
-	/** Note types whose fields were filled from Yomine's guess, by adding or resetting them. */
 	let autoFilled = $state<Set<string>>(new Set());
 	let showPreview = $state(false);
 	let adding = $state(false);
@@ -68,12 +66,9 @@
 	let modelSearch = $state('');
 	let modelIndex = $state(0);
 	let removed = $state<{ name: string; mapping: ipc.FieldMapping } | null>(null);
-	/** Note types just added, whose fields are being detected. */
 	let detecting = $state<Set<string>>(new Set());
 	let saving = $state(false);
 	let saveError = $state<string | null>(null);
-	// The headers show the saved connections, and Test the entered values. Opening the dialog
-	// tests the saved values into both; the panel shows only a probe Test ran since.
 	let ankiActive = $state.raw(UNTESTED_ANKI);
 	let ankiTest = $state.raw(UNTESTED_ANKI);
 	let yomitanActive = $state.raw(UNTESTED_YOMITAN);
@@ -145,7 +140,6 @@
 		revert();
 		if ($ankiFocus && draft.anki_model_mappings[$ankiFocus]) {
 			editingModel = $ankiFocus;
-			// Without a cached catalog this returns early; fetchModels loads it instead.
 			void loadSample($ankiFocus);
 		}
 		ankiFocus.set(null);
@@ -210,7 +204,6 @@
 		yomitanTest = UNTESTED_YOMITAN;
 	}
 
-	/** Tests the entered values; `active` when they are the saved ones. */
 	async function testAnki(active = false) {
 		if (!validHost || !validPort) return;
 		const entered = ankiGeneration;
@@ -314,19 +307,16 @@
 			samples[name] = result;
 			delete sampleErrors[name];
 			if (suggest && JSON.stringify(mapping) === before) applyGuess(name, mapping, result);
-			// Mappings saved before local mining have neither media field.
 			if (!mapping.sentence_audio_field && !mapping.picture_field) {
 				mapping.sentence_audio_field = result.guessed_sentence_audio;
 				mapping.picture_field = result.guessed_picture;
 			}
-			// Mappings saved before the source field existed.
 			mapping.source_field ??= result.guessed_source ?? '';
 		} catch (error) {
 			if (generation === ankiGeneration) sampleErrors[name] = String(error);
 		}
 	}
 
-	/** Fetches the configured note types' samples, leaving their mappings as saved. */
 	async function loadSamples() {
 		const generation = ankiGeneration;
 		for (const name of Object.keys(draft.anki_model_mappings)) {
@@ -341,13 +331,10 @@
 				);
 				if (generation !== ankiGeneration) return;
 				samples[name] = result;
-			} catch {
-				// Editing the mapping loads it again, and shows the error.
-			}
+			} catch {}
 		}
 	}
 
-	/** Whether the mapping uses the detected note type's fields, as detected. */
 	function asDetected(mapping: ipc.FieldMapping, sample: ipc.SampleNote | undefined) {
 		if (!sample?.detected || sample.fields_differ) return false;
 		return (
@@ -356,7 +343,6 @@
 			(mapping.sentence_field ?? null) === sample.guessed_sentence &&
 			(mapping.sentence_audio_field ?? null) === sample.guessed_sentence_audio &&
 			(mapping.picture_field ?? null) === sample.guessed_picture &&
-			// Unset, mining uses the known note type's source field.
 			(mapping.source_field ?? sample.guessed_source ?? '') === (sample.guessed_source ?? '')
 		);
 	}

@@ -1,71 +1,62 @@
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum UnidicTag {
-    // Main POS categories
-    Daimeshi,     // Pronoun (代名詞) //pos1
-    Fukushi,      // Adverb (副詞) //pos1
-    Jodoushi,     // Auxiliary verb (助動詞) //pos1
-    Doushi,       // Verb (動詞) //pos1
-    Joshi,        // Particle (助詞) //pos1
-    Meishi,       // Noun (名詞) //pos1
-    Keiyoushi,    // Adjective (形容詞) //pos1
-    Keijoushi,    // Adjectival noun (形状詞) //pos1
+    Daimeshi,     // Pronoun (代名詞)
+    Fukushi,      // Adverb (副詞)
+    Jodoushi,     // Auxiliary verb (助動詞)
+    Doushi,       // Verb (動詞)
+    Joshi,        // Particle (助詞)
+    Meishi,       // Noun (名詞)
+    Keiyoushi,    // Adjective (形容詞)
+    Keijoushi,    // Adjectival noun (形状詞)
     Setsuzokushi, // Conjunction (接続詞)
-    Kandoushi,    // Interjection (感動詞) //pos1
-    Rentaishi,    // Adnominal (連体詞) (あの, この, etc) //pos1
-    Kigou,        // Symbol (記号) //pos1
-    Settouji,     // Prefix (接頭辞) //pos1
-    Setsubiji,    // Suffix (接尾辞) //pos1
-    Meishiteki,   // Nominal suffix (名詞的) //pos1
-    Hojokigou,    // Supplementary symbols (補助記号) pos1
-    Kuuhaku,      // Whitespace (空白) //pos1
+    Kandoushi,    // Interjection (感動詞)
+    Rentaishi,    // Adnominal (連体詞) (あの, この, etc)
+    Kigou,        // Symbol (記号)
+    Settouji,     // Prefix (接頭辞)
+    Setsubiji,    // Suffix (接尾辞)
+    Meishiteki,   // Nominal suffix (名詞的)
+    Hojokigou,    // Supplementary symbols (補助記号)
+    Kuuhaku,      // Whitespace (空白)
 
-    // Noun types
-    Koyuumeishi,  // Proper noun (固有名詞) //pos2
-    Futsuumeishi, // Common noun (普通名詞) //pos2
-    Suushi,       // Numeral (数詞) //pos2
+    Koyuumeishi,  // Proper noun (固有名詞)
+    Futsuumeishi, // Common noun (普通名詞)
+    Suushi,       // Numeral (数詞)
 
-    // Proper nouns (subtypes)
-    Jinmei, // Person's name (人名) //pos3
-    Mei,    // First name (名) //pos4
-    Sei,    // Family name (姓) //pos4
-    Chimei, // Place name (地名) //pos3
-    Kuni,   // Country (国) //pos4
+    Jinmei, // Person's name (人名)
+    Mei,    // First name (名)
+    Sei,    // Family name (姓)
+    Chimei, // Place name (地名)
+    Kuni,   // Country (国)
 
-    // Verb-related categories
-    Jodoushigokan,       // Auxiliary verb stem (助動詞語幹) //pos2
-    Sahenkanou,          // Noun that can take "suru" (サ変可能) //pos3
-    Sahenkeijoushikanou, // Adjectival noun that can take "suru" (サ変形状詞可能) //pos3
+    Jodoushigokan,       // Auxiliary verb stem (助動詞語幹)
+    Sahenkanou,          // Noun that can take "suru" (サ変可能)
+    Sahenkeijoushikanou, // Adjectival noun that can take "suru" (サ変形状詞可能)
 
-    // Bound/Convertible Noun Types
-    Ippan,          // General (一般) //pos2, pos3, pos4
-    Hijiritsukanou, // Bound word (非自立可能) //pos2
-    Keijoushikanou, // Adjectival noun (形状詞可能) //pos3
-    Josuushikanou,  // Nctoun that can funion as a counter (助数詞可能) //pos3
-    Fukushikanou,   // Noun that can function as an adverb (副詞可能) //pos3
+    Ippan,          // General (一般)
+    Hijiritsukanou, // Bound word (非自立可能)
+    Keijoushikanou, // Noun that can function as an adjectival noun (形状詞可能)
+    Josuushikanou,  // Noun that can function as a counter (助数詞可能)
+    Fukushikanou,   // Noun that can function as an adverb (副詞可能)
 
-    // Particles (助詞)
-    Kakarijoshi,    // Binding particle (係助詞) //pos2
-    Fukujoshi,      // Adverbial particle (副助詞) //pos2
-    Setsuzokujoshi, // Conjunctive particle (接続助詞) //pos2
-    Kakujoshi,      // Case-marking particle (格助詞) //pos2
-    Juntaijoshi,    // Nominalizing particle (準体助詞) //pos2
-    Shuujoshi,      // Sentence-ending particle (終助詞) //pos2
+    Kakarijoshi,    // Binding particle (係助詞)
+    Fukujoshi,      // Adverbial particle (副助詞)
+    Setsuzokujoshi, // Conjunctive particle (接続助詞)
+    Kakujoshi,      // Case-marking particle (格助詞)
+    Juntaijoshi,    // Nominalizing particle (準体助詞)
+    Shuujoshi,      // Sentence-ending particle (終助詞)
 
-    // Other POS categories
-    Doushiteki,    // Verbal suffix (動詞的) //can't find yet
-    Keiyoushiteki, // Adjectival suffix (形容詞的) //pos2
-    Keijoushiteki, // Adjectival noun suffix (形状詞的) //can't find yet
-    Josuushi,      //Counter Word (助数) //col20 (type)
+    Doushiteki,    // Verbal suffix (動詞的)
+    Keiyoushiteki, // Adjectival suffix (形容詞的)
+    Keijoushiteki, // Adjectival noun suffix (形状詞的)
+    Josuushi,      // Counter (助数詞)
 
-    // Symbols & Special Characters
-    Kuten,     //Period (句点) //pos2
-    Kakkoaki,  // Opening bracket (括弧開) //pos2
-    Kakkotoji, // Closing bracket (括弧閉) //pos2
-    Touten,    //Comma (読点) //pos2
+    Kuten,     // Period (句点)
+    Kakkoaki,  // Opening bracket (括弧開)
+    Kakkotoji, // Closing bracket (括弧閉)
+    Touten,    // Comma (読点)
     Aa,        // ASCII Art (ＡＡ)
     Kaomoji,   // Emoticon (顔文字)
 
-    // Miscellaneous
     Webgodatsu,    // Web-based errors (web誤脱)
     Hougen,        // Dialect (方言)
     Firaa,         // Filler (フィラー)
@@ -76,35 +67,28 @@ pub enum UnidicTag {
     Roumajibun,    // Sentence in Roman letters (ローマ字文)
     Kanbun,        // Classical Chinese (漢文)
 
-    //Inflection types 5.2 活用型 *That we care about*
-    //Auxillary verbs
-    JodoushiDa,     //da,na (助動詞-ダ) //conjugation_type
-    JodoushiTa,     //ta (助動詞-タ) //conjugation_type
-    JodoushiNu,     //nu (助動詞-ヌ)
-    JodoushiMai,    //mai (助動詞-マイ) //
-    JodoushiNai,    //nai 助動詞-ナイ //conjugation_type
-    JodoushiTai,    //tai 助動詞-タイ //conjugation_type
-    JodoushiDesu,   //desu 助動詞-デス //conjugation_type
-    JodoushiRashii, //rashii 助動詞-ラシイ
-    JodoushiMasu,   //masu 助動詞-マス //conjugation_type
-    JodoushiReru,   //reru 助動詞-レル
+    JodoushiDa,     // da, na (助動詞-ダ)
+    JodoushiTa,     // ta (助動詞-タ)
+    JodoushiNu,     // nu (助動詞-ヌ)
+    JodoushiMai,    // mai (助動詞-マイ)
+    JodoushiNai,    // nai (助動詞-ナイ)
+    JodoushiTai,    // tai (助動詞-タイ)
+    JodoushiDesu,   // desu (助動詞-デス)
+    JodoushiRashii, // rashii (助動詞-ラシイ)
+    JodoushiMasu,   // masu (助動詞-マス)
+    JodoushiReru,   // reru (助動詞-レル)
 
-    //Inflection forms 活用形 *that we care about*
-    Kateikei,  //conditional (仮定形-一般 / 仮定形-融合) //conjugation_form
-    Renyoukei, //continuative (連用形-一般) //conjugation_form
+    Kateikei,  // Conditional (仮定形-一般 / 仮定形-融合)
+    Renyoukei, // Continuative (連用形-一般)
 
-    //Classical Auxillaries.. Not sure we need these
-    BungojodoushiNari,  //文語助動詞-ナリ-断定
-    BungojodoushiBeshi, //文語助動詞-ベシ
+    BungojodoushiNari,  // 文語助動詞-ナリ-断定
+    BungojodoushiBeshi, // 文語助動詞-ベシ
 
-    //Others
-    Sagyouhenkaku, //サ行変格 //conjugation_type
-    Kagyouhenkaku, //カ行変格 //conjugation_type
-    //Inflection forms 5.3 活用形
+    Sagyouhenkaku, // サ行変格
+    Kagyouhenkaku, // カ行変格
 
-    //Non-unidic types
-    Unset,   // *
-    Unknown, //Different than Michigo, if for some reason we get an unknown POS output we will match to this
+    Unset,
+    Unknown,
 }
 
 impl From<&str> for UnidicTag {

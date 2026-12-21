@@ -15,7 +15,6 @@ pub struct EpubChapter {
     pub parts: Vec<EpubPart>,
 }
 
-/// One selectable slice of a chapter; `id` is what `chapter_lines` takes back.
 #[derive(Debug, Clone)]
 pub struct EpubPart {
     pub id: usize,
@@ -23,7 +22,6 @@ pub struct EpubPart {
 }
 
 const NEGLIGIBLE_CHARS: usize = 10;
-/// Target part size when splitting an oversized chapter (~one subtitle file's worth).
 const PART_CHARS: usize = 10_000;
 
 struct Section {
@@ -40,7 +38,6 @@ fn open(path: &str) -> Result<Epub, YomineError> {
     Epub::open(path).map_err(|e| YomineError::Custom(format!("Failed to open EPUB: {}", e)))
 }
 
-/// Metadata title only — cheap (chapter contents are lazy; nothing is extracted).
 pub fn book_title(path: &str) -> Result<String, YomineError> {
     let epub = open(path)?;
     Ok(epub.metadata().title().map(|t| t.value().trim().to_string()).unwrap_or_default())
@@ -76,7 +73,6 @@ pub fn list_chapters(path: &str) -> Result<(String, Vec<EpubChapter>), YomineErr
     Ok((book_title, chapters))
 }
 
-/// `indices` are part ids from `list_chapters` (`None` = every part).
 pub fn chapter_lines(path: &str, indices: Option<&[usize]>) -> Result<Vec<String>, YomineError> {
     let epub = open(path)?;
     let mut sections: Vec<Section> =
@@ -101,8 +97,6 @@ pub fn chapter_lines(path: &str, indices: Option<&[usize]>) -> Result<Vec<String
     Ok(lines)
 }
 
-/// The deterministic chapter/part table `list_chapters` and `chapter_lines`
-/// both address by flattened part position — they must derive identically.
 fn book_chapters(epub: &Epub) -> Vec<Chapter> {
     let spine = epub.spine();
     let spine_len = spine.len();
@@ -114,8 +108,6 @@ fn book_chapters(epub: &Epub) -> Vec<Chapter> {
         }
     }
 
-    // Each ToC entry starts a chapter spanning spine files up to the next
-    // entry — untitled/split files belong to the preceding heading.
     let mut starts: Vec<(usize, String)> = Vec::new();
     if let Some(root) = epub.toc().contents() {
         for entry in root.flatten() {
@@ -159,7 +151,6 @@ fn book_chapters(epub: &Epub) -> Vec<Chapter> {
     chapters
 }
 
-/// Split a chapter into ~`PART_CHARS`-sized parts at paragraph boundaries.
 fn split_chapter(lines: Vec<String>, char_count: usize) -> Vec<Section> {
     let parts = ((char_count + PART_CHARS / 2) / PART_CHARS).max(1);
     if parts == 1 {
@@ -175,7 +166,6 @@ fn split_chapter(lines: Vec<String>, char_count: usize) -> Vec<Section> {
         current.push(line);
         current_chars += chars;
         consumed += chars;
-        // Close a part once it reaches its even share of the chapter.
         if splits.len() + 1 < parts && consumed * parts >= char_count * (splits.len() + 1) {
             splits.push(Section {
                 lines: std::mem::take(&mut current),
@@ -251,7 +241,6 @@ fn extract_lines(xhtml: &str) -> Vec<String> {
                 }
             }
             Ok(Event::Eof) => break,
-            // Salvage whatever text was extracted before the malformed markup.
             Err(_) => break,
             Ok(_) => {}
         }
@@ -345,7 +334,6 @@ mod tests {
         )
         .unwrap();
 
-        // A title page followed by an untitled body file — the chapter must span both.
         zip.start_file("OEBPS/c1.xhtml", deflated).unwrap();
         zip.write_all(
             "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>c1</title></head>\
@@ -383,9 +371,6 @@ mod tests {
         let _ = std::fs::remove_file(&path);
 
         assert_eq!(title, "吾輩の本");
-        // The cover (spine 0, before the first ToC entry) is dropped; 第一章
-        // spans its title page + the untitled body file; 第二章 matches
-        // through its fragment href (c2.xhtml#start).
         let summary: Vec<(&str, Vec<usize>)> = chapters
             .iter()
             .map(|c| (c.title.as_str(), c.parts.iter().map(|p| p.id).collect()))
@@ -406,7 +391,6 @@ mod tests {
             sections.iter().map(|s| (s.lines.len(), s.char_count)).collect();
         assert_eq!(summary, vec![(3, 9_000), (2, 6_000)]);
 
-        // Small chapters stay whole.
         assert_eq!(split_chapter(vec!["短い。".to_string()], 3).len(), 1);
     }
 

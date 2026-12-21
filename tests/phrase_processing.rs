@@ -1,4 +1,3 @@
-//! Snapshot taken before shared phrase processing was extracted.
 use yomine::{
     core::Sentence,
     dictionary::{

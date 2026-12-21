@@ -1,5 +1,3 @@
-//! What to cut from a video for one cue, as ffmpeg arguments.
-
 use std::{
     ffi::OsString,
     path::Path,
@@ -65,7 +63,6 @@ pub struct MediaFormat {
     pub image: ImageFormat,
     pub pad_start_ms: u32,
     pub pad_end_ms: u32,
-    /// 0 means no limit.
     pub max_width: u32,
     pub max_height: u32,
 }
@@ -92,7 +89,6 @@ pub fn pick_audio_encoder(
     })
 }
 
-/// Start and length in seconds, padded and kept inside the video.
 pub fn audio_range(
     cue_start: f64,
     cue_end: f64,
@@ -107,7 +103,6 @@ pub fn audio_range(
     (start, (end - start).max(0.0))
 }
 
-/// Mid-cue, which is less likely than the start to land on a scene cut.
 pub fn frame_time(cue_start: f64, cue_end: f64, duration: Option<f64>) -> f64 {
     let middle = (cue_start + cue_end.max(cue_start)) / 2.0;
     // A seek to the very end decodes no frame.

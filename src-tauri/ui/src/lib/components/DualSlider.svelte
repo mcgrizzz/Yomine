@@ -1,6 +1,4 @@
 <script lang="ts">
-	// Log-scaled: frequency ranks span ~1..500k, so linear thumbs would cram the
-	// useful low end into a few pixels.
 	let {
 		lo,
 		hi,
@@ -9,11 +7,8 @@
 		onchange,
 		oncommit
 	}: {
-		/** Data bounds (slider extent). `lo` is ≥1 (freqBounds floors it), so the
-		 * log mapping is always defined. */
 		lo: number;
 		hi: number;
-		/** Current selection. */
 		min: number;
 		max: number;
 		onchange: (min: number, max: number) => void;
@@ -22,11 +17,8 @@
 
 	const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b);
 
-	// Thumbs are inset by half their width so the knobs sit fully inside the
-	// track at either extreme instead of overhanging its edges.
 	const PAD = 7;
 
-	// value ↔ [0,1] fraction, log-scaled`).
 	const toFrac = (v: number) => (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
 	const fromFrac = (f: number) =>
 		Math.round(Math.exp(Math.log(lo) + f * (Math.log(hi) - Math.log(lo))));

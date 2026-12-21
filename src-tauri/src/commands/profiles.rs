@@ -1,5 +1,3 @@
-//! Switching is a relaunch driven by the frontend, so none of these touch `AppState`.
-
 use tauri::{
     AppHandle,
     Manager,

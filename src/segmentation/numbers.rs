@@ -1,21 +1,11 @@
-//! Numeric-token handling (mission objective #3; the "8月22日 → がつにち" bug).
-//!
-//! UniDic tokenizes multi-digit Arabic numerals one digit at a time (22 → 「2」ニ
-//! + 「2」ニ), so naive pron concatenation reads 22 as ニニ. `merge_digit_runs`
-//! folds each run of consecutive digit 数詞 tokens into one synthetic token whose
-//! readings come from `number_to_katakana` — a place-value reading (22 →
-//! ニジュウニ, 300 → サンビャク, 8000 → ハッセン, 10000 → イチマン). Runs it
-//! can't read (>16 digits) keep their concatenated per-digit prons.
+//! UniDic tokenizes multi-digit Arabic numerals one digit at a time (22 → 「2」ニ + 「2」ニ), so
+//! naive pron concatenation reads 22 as ニニ.
 
 use super::{
     token_models::UnidicToken,
     unidic_tags::UnidicTag,
 };
 
-/// Fold runs of consecutive Arabic-digit 数詞 tokens into single tokens with a
-/// synthesized number reading. Every other token passes through untouched.
-/// Called at the head of the rule matcher so words, lemmas, terms, and phrase
-/// detection all see the corrected token.
 pub fn merge_digit_runs(tokens: Vec<UnidicToken>) -> Vec<UnidicToken> {
     let mut out: Vec<UnidicToken> = Vec::with_capacity(tokens.len());
     let mut run: Vec<UnidicToken> = Vec::new();
@@ -71,7 +61,6 @@ fn flush_run(run: &mut Vec<UnidicToken>, out: &mut Vec<UnidicToken>) {
             });
             run.clear();
         }
-        // Unreadable (>16 digits): pass the original tokens through untouched.
         None => out.append(run),
     }
 }
@@ -97,14 +86,10 @@ const DIGITS: [&str; 10] =
 const ZERO_DIGITS: [&str; 10] =
     ["ゼロ", "イチ", "ニ", "サン", "ヨン", "ゴ", "ロク", "ナナ", "ハチ", "キュウ"];
 
-/// Place-value katakana reading of an unsigned decimal string (ASCII digits).
-/// `0` → ゼロ; numbers with leading zeros are read digit-by-digit (007 →
-/// ゼロゼロナナ); anything longer than 16 digits (>兆 range) → `None`.
 pub fn number_to_katakana(digits: &str) -> Option<String> {
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || digits.len() > 16 {
         return None;
     }
-    // Leading zeros: a code/ID, not a quantity — read each digit.
     if digits.len() > 1 && digits.starts_with('0') {
         return Some(digits.bytes().map(|b| ZERO_DIGITS[(b - b'0') as usize]).collect::<String>());
     }
@@ -113,7 +98,6 @@ pub fn number_to_katakana(digits: &str) -> Option<String> {
         return Some("ゼロ".to_string());
     }
 
-    // Myriad grouping: 兆 / 億 / 万 / (units), each group read as 1–9999.
     let mut out = String::new();
     let groups: [(u64, &str); 3] =
         [(1_0000_0000_0000, "チョウ"), (1_0000_0000, "オク"), (1_0000, "マン")];
@@ -132,8 +116,6 @@ pub fn number_to_katakana(digits: &str) -> Option<String> {
     Some(out)
 }
 
-/// Reading of 1..=9999 with the standard euphonic irregulars
-/// (300 サンビャク, 600 ロッピャク, 800 ハッピャク, 3000 サンゼン, 8000 ハッセン).
 fn small_group(n: u16) -> String {
     let mut out = String::new();
     let (thousands, rest) = (n / 1000, n % 1000);
@@ -200,7 +182,7 @@ mod tests {
         for (digits, expected) in cases {
             assert_eq!(number_to_katakana(digits).as_deref(), Some(expected), "for {digits}");
         }
-        assert_eq!(number_to_katakana("12345678901234567"), None); // 17 digits
+        assert_eq!(number_to_katakana("12345678901234567"), None);
         assert_eq!(number_to_katakana("12a"), None);
     }
 }

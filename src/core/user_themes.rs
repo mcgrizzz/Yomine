@@ -1,6 +1,3 @@
-//! The user's custom theme library, stored apart from `settings.json` so it can
-//! be shared while the active-theme slots stay per-settings.
-
 use crate::{
     core::settings::UserTheme,
     persistence,
@@ -19,7 +16,6 @@ pub fn save(themes: &[UserTheme]) -> Result<(), Box<dyn std::error::Error>> {
     )
 }
 
-/// Reads the raw JSON because `SettingsData` no longer carries the field.
 fn themes_in_settings(raw: &str) -> Option<Vec<UserTheme>> {
     let value = serde_json::from_str::<serde_json::Value>(raw).ok()?;
     let themes =

@@ -1,4 +1,3 @@
-//! Reading-aware lexical evidence. Dictionary settings and Anki cards are not inputs.
 use std::{
     collections::{
         HashMap,
@@ -37,7 +36,6 @@ pub struct LexicalFamily {
 pub struct ReadingEvidence {
     pub families: Vec<LexicalFamily>,
 }
-/// Dictionary interpretation is selected before consulting the user's cards.
 #[derive(Debug)]
 pub(crate) enum ExpressionSelection<'a> {
     Selected { family: &'a LexicalFamily },
@@ -51,8 +49,6 @@ impl ReadingEvidence {
         surface: &str,
         citation: &str,
     ) -> ExpressionSelection<'_> {
-        // A validated written citation identifies the expression even when the
-        // source text is kana or inflected. Never choose a homophone over it.
         for form in [citation, surface] {
             if !form.is_empty() && !form.is_kana() {
                 return self.family_for(form).map_or(ExpressionSelection::Unresolved, |family| {
@@ -150,7 +146,6 @@ fn build_families(
             }));
             continue;
         }
-        // Missing answers do not merge otherwise distinct families.
         let resolved_lexeme = if answers.iter().all(Option::is_some) {
             answers.first().cloned().flatten()
         } else {
@@ -176,9 +171,6 @@ fn build_families(
     output
 }
 
-/// Orthographic components must have an actual spelling containing every member's
-/// kanji sequence. This permits もの凄い / 物すごい through 物凄い, without allowing
-/// 取りつく to bridge the conflicting kanji in 取り付く and 取り憑く.
 pub fn variant_families<'a>(terms: &[&'a str]) -> Vec<Vec<&'a str>> {
     fn root(parent: &mut [usize], mut i: usize) -> usize {
         while parent[i] != i {
@@ -219,15 +211,12 @@ pub fn variant_families<'a>(terms: &[&'a str]) -> Vec<Vec<&'a str>> {
         if compatible {
             result.push(family);
         } else {
-            // An ambiguous kana bridge does not choose either written identity.
             result.extend(family.into_iter().map(|term| vec![term]));
         }
     }
     result
 }
 
-/// The forms differ only where one side writes a segment in kanji and the
-/// other in kana (話し掛ける vs 話しかける ✓; 上る vs 昇る ✗).
 fn is_okurigana_variant_pair(a: &str, b: &str) -> bool {
     if a.is_kana() || b.is_kana() {
         return false;
@@ -235,9 +224,6 @@ fn is_okurigana_variant_pair(a: &str, b: &str) -> bool {
     differs_only_where_one_writes_kanji(a, b)
 }
 
-/// The kanji spelling of an all-kana form: 何となく writes なんとなく with 何 for なん.
-/// Same alignment as the variant test, which excludes kana precisely because a bare kana
-/// form has no identity of its own — here the kana form *is* the thing being identified.
 pub fn is_kana_spelling_of(kana: &str, candidate: &str) -> bool {
     kana.is_kana() && !candidate.is_kana() && differs_only_where_one_writes_kanji(kana, candidate)
 }

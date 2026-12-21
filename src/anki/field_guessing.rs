@@ -1,9 +1,3 @@
-//! Heuristic term/reading field guessing for the Anki model-mapping UI.
-//!
-//! Moved out of `gui::settings::components` (T040) so it is UI-neutral: both the
-//! egui modal and the Tauri `get_anki_sample_note` command call this one
-//! implementation (Constitution: single source of truth).
-
 use std::collections::HashMap;
 
 use wana_kana::{
@@ -14,13 +8,10 @@ use wana_kana::{
     IsJapaneseChar,
 };
 
-/// Sentence-field guess: exact "Sentence", then non-derived sentence-ish
-/// names, then context-ish names, then content sniffing.
 pub fn guess_sentence_field(
     sample_note: &std::collections::HashMap<String, String>,
     available_fields: &[String],
 ) -> Option<String> {
-    // "SentenceAudio" etc. are metadata ABOUT the sentence, not its text.
     const EXCLUDED: &[&str] = &[
         "audio",
         "furigana",
@@ -73,11 +64,9 @@ pub struct MappingGuess {
     pub picture: Option<String>,
     pub source: Option<String>,
     pub detected: Option<&'static str>,
-    /// The detected note type lacks some of its usual fields, so those were guessed.
     pub fields_differ: bool,
 }
 
-/// A known note type's fields where they exist, otherwise the general guesses.
 pub fn guess_mapping(
     model_name: &str,
     available_fields: &[String],
@@ -120,8 +109,6 @@ pub fn guess_mapping(
     guess
 }
 
-/// Where a card's source goes: the field Yomitan fills with the page's title, else one
-/// named for it.
 pub fn guess_source_field(
     available_fields: &[String],
     templates: &HashMap<String, String>,
@@ -138,7 +125,6 @@ fn norm(s: &str) -> String {
     s.to_lowercase().replace([' ', '_', '-'], "")
 }
 
-/// `templates` maps a field to the Yomitan template that fills it, for this note type.
 pub fn guess_sentence_audio_field(
     available_fields: &[String],
     templates: &HashMap<String, String>,
@@ -277,7 +263,6 @@ mod tests {
 
     #[test]
     fn exact_sentence_wins_in_realistic_notetypes() {
-        // The two maintainer-provided note types (issue #3 feedback).
         let lapis = fields(&[
             "Word",
             "Word Reading",

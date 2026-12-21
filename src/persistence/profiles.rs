@@ -1,6 +1,3 @@
-//! The data root is itself a profile, and additional ones live under `profiles/`,
-//! so nothing an existing install already has on disk ever moves.
-
 use std::{
     fs,
     path::{
@@ -25,9 +22,6 @@ const DEFAULT_SLUG: &str = "default";
 const DEFAULT_DISPLAY: &str = "Default";
 const SLUG_PREFIX: &str = "profile-";
 
-/// `dictionaries/` and `asbplayer_subtitles/` are deliberately absent: shared. The
-/// history files still copy so a profile never opened since the database arrived
-/// imports them on first open.
 const PROFILE_FILES: &[&str] = &[
     "yomine_last_batch.json",
     "processed_media.json",
@@ -79,7 +73,6 @@ pub fn active() -> Active {
     resolved
 }
 
-/// Never for a switch: that profile still exists, and its teardown writes belong to it.
 fn repin(a: Active) {
     *ACTIVE.write().unwrap() = Some(a);
 }
@@ -109,7 +102,6 @@ fn list_slugs(root: &Path) -> Vec<String> {
     slugs
 }
 
-/// Slugs are generated; `get_profile_dir` would create whatever a hand-edited pointer names.
 fn valid_slug(slug: &str) -> bool {
     slug.strip_prefix(SLUG_PREFIX).is_some_and(|n| n.parse::<u32>().is_ok())
 }
@@ -124,7 +116,6 @@ fn read_pointer(root: &Path) -> Option<String> {
     valid_slug(&pointer.active).then_some(pointer.active)
 }
 
-/// An empty slug means the root, which has no directory under `profiles/`.
 fn write_pointer(root: &Path, slug: &str) -> Result<(), YomineError> {
     write(&Pointer { active: slug.to_string() }, &root.join(POINTER_FILE), "pointer")
 }
@@ -253,7 +244,6 @@ pub fn rename(slug: &str, display_name: &str) -> Result<(), YomineError> {
     write_display_name(&dir, name)
 }
 
-/// Returns whether it was the active profile, in which case the caller must relaunch.
 pub fn delete(slug: &str) -> Result<bool, YomineError> {
     if slug == DEFAULT_SLUG {
         return Err(YomineError::Custom("The first profile cannot be deleted".into()));
@@ -264,7 +254,6 @@ pub fn delete(slug: &str) -> Result<bool, YomineError> {
     let was_active = active() == active_for(slug);
     if was_active {
         switch(DEFAULT_SLUG)?;
-        // Otherwise `get_profile_dir` recreates the deleted directory before the relaunch.
         repin(Active::Root);
     }
     fs::remove_dir_all(&dir)

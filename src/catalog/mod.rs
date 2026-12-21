@@ -1,5 +1,3 @@
-//! Which show or film a file is, from TMDB, and which files hold the same episode's text.
-
 pub mod signature;
 pub mod store;
 pub mod tmdb;
@@ -57,7 +55,6 @@ impl Kind {
     }
 }
 
-/// A show or film as TMDB lists it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Work {
     pub kind: Kind,
@@ -74,7 +71,6 @@ pub struct Match {
     pub episode_title: Option<String>,
 }
 
-/// What a file's name says it is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Query {
     pub kind: Kind,
@@ -85,7 +81,6 @@ pub struct Query {
 }
 
 impl Query {
-    /// A show's episode or a film; other names aren't looked up.
     pub fn from_name(name: &str) -> Option<Self> {
         match parse_filename(name) {
             MediaType::TvShow { title, season, episode: Some(episode), .. } => {
@@ -102,7 +97,6 @@ impl Query {
         }
     }
 
-    /// What searches and corrections are kept under.
     pub fn key(&self) -> String {
         format!(
             "{}:{}:{}",
@@ -113,7 +107,6 @@ impl Query {
     }
 }
 
-/// A TMDB entry the user named.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reference {
     pub kind: Kind,
@@ -152,12 +145,10 @@ impl Reference {
 /// keep TMDB's numbering and are shown in this one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
-    /// Each season's number and its episodes' TMDB season and number, in order.
     seasons: Vec<(u32, Vec<(u32, u32)>)>,
 }
 
 impl Layout {
-    /// The `Season N` parts of an episode group, without its specials.
     fn from_parts(parts: Vec<GroupPart>) -> Option<Self> {
         static SEASON: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?i)^season\s*(\d+)$").unwrap());
@@ -184,7 +175,6 @@ impl Layout {
         episodes.get(index).copied().or(counted.filter(|e| episodes.contains(e)))
     }
 
-    /// This layout's season and number for TMDB's.
     pub fn from_tmdb(&self, season: u32, number: u32) -> Option<(u32, u32)> {
         self.seasons.iter().find_map(|(n, episodes)| {
             let at = episodes.iter().position(|e| *e == (season, number))?;
@@ -195,15 +185,11 @@ impl Layout {
 
 pub struct Resolved {
     pub found: Match,
-    /// The title matched one of the work's titles exactly and, for a show, TMDB has the
-    /// episode. Anything less is only a suggestion.
     pub confident: bool,
 }
 
 static RESOLVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// The query's work and episode, from the cache where it has them. Lookups run one at a
-/// time, so a queue of one show's episodes searches for the show once.
 pub async fn resolve(tmdb: &Tmdb, query: &Query) -> Result<Option<Resolved>, YomineError> {
     let _one_at_a_time = RESOLVING.lock().await;
     let key = query.key();
@@ -252,8 +238,6 @@ pub async fn resolve(tmdb: &Tmdb, query: &Query) -> Result<Option<Resolved>, Yom
     Ok(Some(Resolved { found, confident }))
 }
 
-/// Keeps the user's match for the query's title and, for a show, where its season numbering
-/// lands on TMDB, so the title's other files follow it.
 pub fn remember(query: &Query, found: &Match) -> Result<(), YomineError> {
     let key = query.key();
     store::set_correction(&key, found.work.kind, Some(&found.work))?;
@@ -266,13 +250,10 @@ pub fn remember(query: &Query, found: &Match) -> Result<(), YomineError> {
     Ok(())
 }
 
-/// Keeps the user's answer that the query's title isn't a show or film.
 pub fn forget(query: &Query) -> Result<(), YomineError> {
     store::set_correction(&query.key(), query.kind, None)
 }
 
-/// The match a reference names, with TMDB's titles. The user's season and episode stand
-/// even where TMDB doesn't list them.
 pub async fn lookup(tmdb: &Tmdb, reference: &Reference) -> Result<Option<Match>, YomineError> {
     let Some(details) = tmdb.details(reference.kind, reference.tmdb_id).await? else {
         return Ok(None);
@@ -309,8 +290,6 @@ pub async fn lookup(tmdb: &Tmdb, reference: &Reference) -> Result<Option<Match>,
     }))
 }
 
-/// A title's trailing qualifier split off, as in `Wakakozake (Drama)`: the bare title, and
-/// whether the qualifier asks for an animated entry or a live-action one.
 pub fn qualified(title: &str) -> (&str, Option<bool>) {
     let trimmed = title.trim_end();
     let Some(open) = trimmed.strip_suffix([')', '）']).and_then(|t| t.rfind(['(', '（'])) else {
@@ -333,8 +312,6 @@ pub fn qualified(title: &str) -> (&str, Option<bool>) {
     (bare, animated)
 }
 
-/// Searches TMDB for the title, and for it without a trailing qualifier when TMDB has
-/// nothing for the whole. A qualifier naming drama or anime puts those entries first.
 pub async fn search_titled(
     tmdb: &Tmdb,
     kind: Kind,
@@ -352,7 +329,6 @@ pub async fn search_titled(
     Ok(found)
 }
 
-/// The search's best result and whether one of its titles is the query's.
 async fn search(tmdb: &Tmdb, query: &Query) -> Result<Option<(Work, bool)>, YomineError> {
     let candidates = search_titled(tmdb, query.kind, &query.title, query.year).await?;
     let Some(best) = pick(&candidates) else { return Ok(None) };
@@ -389,8 +365,6 @@ fn pick(candidates: &[Candidate]) -> Option<&Candidate> {
     candidates.iter().find(|c| c.original_language == "ja").or(candidates.first())
 }
 
-/// The season and episode TMDB lists for a file's numbers. Without a season, a number past
-/// the first season counts on through the later ones.
 async fn find_episode(
     tmdb: &Tmdb,
     show: i64,
@@ -434,8 +408,6 @@ async fn regular_seasons(tmdb: &Tmdb, show: i64) -> Result<Vec<(u32, u32)>, Yomi
     Ok(seasons)
 }
 
-/// The show's layout, where it has an episode group splitting it into more seasons than
-/// TMDB lists.
 pub async fn layout(tmdb: &Tmdb, show: i64) -> Result<Option<Layout>, YomineError> {
     /// TMDB's Production type, which a show's real seasons are usually grouped under.
     const PRODUCTION: u32 = 6;
@@ -458,7 +430,6 @@ pub async fn layout(tmdb: &Tmdb, show: i64) -> Result<Option<Layout>, YomineErro
     Ok(found)
 }
 
-/// The match numbered by the show's layout when one is cached, for showing it.
 pub fn displayed(mut found: Match) -> Match {
     let (Kind::Tv, Some(season), Some(number)) = (found.work.kind, found.season, found.episode)
     else {
@@ -470,13 +441,11 @@ pub fn displayed(mut found: Match) -> Match {
     found
 }
 
-/// A TMDB season and episode as [`displayed`] shows them.
 pub fn displayed_episode(show: i64, season: u32, number: u32) -> (u32, u32) {
     let layout = store::layout(show).ok().flatten().and_then(|c| c.layout);
     layout.and_then(|l| l.from_tmdb(season, number)).unwrap_or((season, number))
 }
 
-/// The episodes of a season, in the show's layout where it has one, that have aired.
 pub async fn aired_episodes(
     tmdb: &Tmdb,
     show: i64,
@@ -506,7 +475,6 @@ pub async fn aired_episodes(
     Ok(episodes)
 }
 
-/// TMDB's episodes of a season, fetched again once a day for a season that may be airing.
 async fn season_list(tmdb: &Tmdb, show: i64, season: u32) -> Result<Vec<Episode>, YomineError> {
     if let Some(cached) = store::season(show, season)?.filter(|c| !c.stale) {
         return Ok(cached.episodes);
@@ -536,8 +504,6 @@ async fn episode_in(
     Ok(find(episodes))
 }
 
-/// A title reduced to what two spellings of it share: width, case, accents and punctuation
-/// are dropped.
 pub fn normalize_title(title: &str) -> String {
     let folded: String = title
         .nfkc()

@@ -14,7 +14,6 @@
 
 	interface Props {
 		entry: RecentFileEntry;
-		/** Off where every entry shown is from one mode. */
 		showBadge: boolean;
 		onopen: () => void;
 	}
@@ -70,7 +69,6 @@
 		background: var(--bg-hover);
 		border-color: var(--accent);
 	}
-	/* Room for the badge, so a long title wraps before reaching it. */
 	.badged {
 		padding-right: 6rem;
 	}
