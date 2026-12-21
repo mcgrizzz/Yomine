@@ -61,7 +61,6 @@ use crate::{
 
 /// Bumped to stop the analysis running.
 static ANALYSIS: AtomicU64 = AtomicU64::new(0);
-/// Bumped by each scan, which stops the last one's probes.
 static SCAN: AtomicU64 = AtomicU64::new(0);
 /// Each video read this session, by fingerprint.
 static READ: Mutex<Option<HashMap<String, Arc<ReadVideo>>>> = Mutex::new(None);
@@ -113,17 +112,17 @@ pub enum ScanEvent {
     Done,
 }
 
-/// The folders under each of `roots` that hold videos, each sent once read, then each video
-/// without a subtitle file beside it probed for an embedded track, except in `excluded`
-/// folders. A probe reads only the video's header; a later scan stops the probes.
 #[tauri::command]
 pub async fn scan_pool_folders(
     state: State<'_, Mutex<AppState>>,
     roots: Vec<String>,
     excluded: Vec<String>,
+    rescan: bool,
     folders: Channel<ScanEvent>,
 ) -> Result<(), String> {
-    let scan = SCAN.fetch_add(1, Ordering::SeqCst) + 1;
+    let scan =
+        if rescan { SCAN.fetch_add(1, Ordering::SeqCst) + 1 } else { SCAN.load(Ordering::SeqCst) };
+    let superseded = move || SCAN.load(Ordering::SeqCst) != scan;
     let ffmpeg_path = state.lock().unwrap().settings.ffmpeg_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut unprobed = Vec::new();
@@ -150,7 +149,7 @@ pub async fn scan_pool_folders(
         let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
         let ffmpeg = ffmpeg::find(configured.map(Path::new));
         for video in unprobed {
-            if SCAN.load(Ordering::SeqCst) != scan {
+            if superseded() {
                 break;
             }
             let inside = ffmpeg.as_ref().and_then(|f| subtitles::has_minable_track(&video, f).ok());

@@ -610,14 +610,13 @@ function streamed<T>(
 	});
 }
 
-/** The folders under each of `roots` that hold videos, each sent once read, then the probes of
- * the videos without a subtitle file beside them; resolves once the last is probed. */
 export function scanPoolFolders(
 	roots: string[],
 	excluded: string[],
+	rescan: boolean,
 	onEvent: (event: ScanEvent) => void
 ): Promise<void> {
-	return streamed('scan_pool_folders', { roots, excluded }, 'folders', onEvent);
+	return streamed('scan_pool_folders', { roots, excluded, rescan }, 'folders', onEvent);
 }
 
 /** A video read for the pool: what opening it would show, without opening it. */

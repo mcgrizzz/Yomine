@@ -24,9 +24,10 @@ import { lastError } from './ui';
 
 /** The folders under the pool's roots that hold videos, as scanned. */
 export const poolFolders = writable<ipc.PoolFolder[]>([]);
-export const poolScanning = writable(false);
-/** Set while videos without subtitle files are probed for embedded ones, after the scan. */
-export const poolProbing = writable(false);
+const scansListing = writable(0);
+const scansRunning = writable(0);
+export const poolScanning = derived(scansListing, (n) => n > 0);
+export const poolProbing = derived(scansRunning, (n) => n > 0);
 
 /** A video of the pool, with the scanned folder it's in. */
 export interface PoolVideo {
@@ -101,20 +102,25 @@ export const poolVideos = derived([poolFolders, settings], ([$folders, $settings
 export const readable = (v: ipc.PoolVideo): boolean =>
 	v.subtitles_beside || v.subtitles_inside !== false;
 
-/** Scans `roots`, by default all of the pool's afresh. */
 export async function scanPool(roots?: string[]): Promise<void> {
+	const rescan = !roots;
 	if (!roots) {
 		roots = get(settings)?.pool.roots ?? [];
 		poolFolders.set([]);
 	}
-	poolScanning.set(true);
-	poolProbing.set(true);
+	let listing = true;
+	const listed = () => {
+		if (listing) scansListing.update((n) => n - 1);
+		listing = false;
+	};
+	scansListing.update((n) => n + 1);
+	scansRunning.update((n) => n + 1);
 	try {
-		await ipc.scanPoolFolders(roots, get(settings)?.pool.excluded ?? [], (event) => {
+		await ipc.scanPoolFolders(roots, get(settings)?.pool.excluded ?? [], rescan, (event) => {
 			if (event.kind === 'folder') {
 				poolFolders.update((f) => (f.some((o) => o.path === event.path) ? f : [...f, event]));
 			} else if (event.kind === 'listed') {
-				poolScanning.set(false);
+				listed();
 			} else {
 				poolFolders.update((all) =>
 					all.map((f) =>
@@ -133,8 +139,8 @@ export async function scanPool(roots?: string[]): Promise<void> {
 	} catch (err) {
 		lastError.set({ title: 'Pool mining', message: String(err), detail: null });
 	} finally {
-		poolScanning.set(false);
-		poolProbing.set(false);
+		listed();
+		scansRunning.update((n) => n - 1);
 	}
 }
 
