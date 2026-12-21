@@ -265,9 +265,7 @@ impl Anki {
     /// Notes edited since `since` (epoch ms); on AnkiConnect, also the others edited that
     /// day.
     pub(crate) async fn edited_since(&self, since: i64, now: i64) -> Result<Vec<u64>, AnkiError> {
-        // edited:N counts back from the start of today, so one extra day covers `since`
-        // late yesterday.
-        let search = format!("edited:{}", (now - since) / 86_400_000 + 1);
+        let search = edited_search(since, now);
         if self.tsunagi() {
             tsunagi::edited_since(self, &search, since).await
         } else {
@@ -398,5 +396,22 @@ impl Anki {
         } else {
             ankiconnect::select_card(self, card_id).await
         }
+    }
+}
+
+/// `edited:1` is only today, so a `since` under 24 hours ago can still need `edited:2`.
+fn edited_search(since: i64, now: i64) -> String {
+    format!("edited:{}", (now - since) / 86_400_000 + 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edited_search;
+
+    #[test]
+    fn edited_search_reaches_a_sync_late_yesterday() {
+        let hour = 3_600_000;
+        assert_eq!(edited_search(0, 10 * hour), "edited:2");
+        assert_eq!(edited_search(0, 25 * hour), "edited:3");
     }
 }

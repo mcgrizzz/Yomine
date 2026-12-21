@@ -171,8 +171,6 @@ pub fn read_srt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> 
     // let delete_readings = source_file.creator.as_deref() == Some("Netflix");
 
     let raw_srt = fs::read_to_string(&source_file.original_file)?;
-    //new rsubs doesn't like utf-8 BOM at the beginning of the file:
-    let raw_srt = raw_srt.trim_start_matches('\u{feff}');
     let srt = SRT::parse(raw_srt)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SRT File: {}", err)))?;
 
@@ -181,7 +179,6 @@ pub fn read_srt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> 
 
 fn read_ssa(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
     let raw_file = fs::read_to_string(&source_file.original_file)?;
-    let raw_file = raw_file.trim_start_matches('\u{feff}');
 
     let mut ssa = SSA::parse_lenient(raw_file)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SSA/ASS File: {}", err)))?;

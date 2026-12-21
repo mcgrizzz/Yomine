@@ -37,7 +37,7 @@ pub fn download_with_progress(
     message_callback: Option<&(dyn Fn(String) + Send)>,
 ) -> Result<(), YomineError> {
     let mut attempts: usize = 0;
-    loop {
+    'attempt: loop {
         attempts += 1;
 
         let resp = client
@@ -102,7 +102,7 @@ pub fn download_with_progress(
                 Err(e) => {
                     if attempts < 3 {
                         std::thread::sleep(Duration::from_secs(2 * attempts as u64));
-                        break;
+                        continue 'attempt;
                     }
                     return Err(YomineError::Custom(format!("Failed to read response: {}", e)));
                 }

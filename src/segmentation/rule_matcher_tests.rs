@@ -25,9 +25,7 @@ mod tests {
             Ok(t) => t,
             Err(_) => {
                 // Return empty vector for tests if dictionary not available
-                eprintln!(
-                    "Couldn't load dictionary for tests. Set UNIDIC_PATH or install dictionary."
-                );
+                eprintln!("Couldn't load UniDic for tests.");
                 return Vec::new();
             }
         };

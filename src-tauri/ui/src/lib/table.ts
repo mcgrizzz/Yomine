@@ -135,7 +135,7 @@ export function freqBounds(terms: Term[]): { min: number; max: number } {
 
 // o-row+お→う / e-row+え→い, mirroring `core::utils::NormalizeLongVowel`
 // (とおい→とうい; けいたい unchanged). Applied only to all-hiragana strings.
-const LONG_VOWEL_RE = /([おこそとのほもよろごぞどぼぽ])お|([けせてねへめれげぜでべぺ])え/g;
+const LONG_VOWEL_RE = /([おこそとのほもよろごぞどぼぽ])お|([えけせてねへめれげぜでべぺ])え/g;
 
 /** egui `str::normalize_long_vowel`: no-op unless the whole string is hiragana. */
 function normalizeLongVowel(s: string): string {

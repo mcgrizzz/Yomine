@@ -203,7 +203,7 @@ fn tokenizer() -> Option<&'static Tokenizer> {
         .get_or_init(|| match init_vibrato(&DictType::Unidic, None) {
             Ok(t) => Some(t),
             Err(e) => {
-                eprintln!("!!! UniDic tokenizer unavailable ({e}); set UNIDIC_PATH or allow the download.");
+                eprintln!("!!! UniDic tokenizer unavailable ({e}); allow the download.");
                 None
             }
         })

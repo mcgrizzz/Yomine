@@ -5,6 +5,10 @@
 use std::{
     collections::HashMap,
     fs,
+    path::{
+        Path,
+        PathBuf,
+    },
     sync::Mutex,
 };
 
@@ -206,7 +210,7 @@ fn remove_dictionary_files(title: &str) -> Result<bool, String> {
         }
         fs::remove_dir_all(&path)
             .map_err(|e| format!("Failed to remove {}: {e}", path.display()))?;
-        let zip = path.with_extension("zip");
+        let zip = source_zip(&path);
         if zip.exists() {
             let _ = fs::remove_file(&zip);
         }
@@ -218,4 +222,22 @@ fn remove_dictionary_files(title: &str) -> Result<bool, String> {
 /// Strip filesystem-hostile characters from a zip stem (unicode like ㋕ is fine).
 fn sanitize_stem(title: &str) -> String {
     title.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect()
+}
+
+fn source_zip(folder: &Path) -> PathBuf {
+    let mut zip = folder.as_os_str().to_owned();
+    zip.push(".zip");
+    zip.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::source_zip;
+
+    #[test]
+    fn source_zip_keeps_dots_in_the_folder_name() {
+        assert_eq!(source_zip(Path::new("dicts/JPDB v2.2")), Path::new("dicts/JPDB v2.2.zip"));
+    }
 }
