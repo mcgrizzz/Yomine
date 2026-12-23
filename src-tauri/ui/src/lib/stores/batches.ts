@@ -20,6 +20,7 @@ import {
 	minedNoteIds,
 	markPartOnly,
 	minedTerms,
+	minedThisSession,
 	miningTerm,
 	normalizeSentence,
 	playerBusy,
@@ -516,6 +517,9 @@ export async function undoLastBatch(): Promise<void> {
 	try {
 		const result = await ipc.undoBatch(batch.id);
 		lastBatch.set(result.batch);
+		for (const item of result.batch.items) {
+			if (item.outcome.status === 'deleted') minedThisSession.delete(item.key);
+		}
 		const deleted = new Set(
 			result.batch.items.flatMap((i) => (i.outcome.status === 'deleted' ? [i.outcome.note_id] : []))
 		);
