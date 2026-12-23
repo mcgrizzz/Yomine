@@ -1,19 +1,8 @@
-// Client-side term-table controls: search, sort, POS filter, and a frequency
-// range — pure functions over the loaded term set, no per-keystroke round trip
-// to the backend.
-
 import { isHiragana, toHiragana } from 'wanakana';
 import type { SentenceDto, Term } from '$lib/ipc';
 
-/** Sentinel the engine uses for "no frequency data" (u32::MAX). */
 export const NO_FREQ = 4294967295;
 
-/**
- * Combined (weighted-harmonic) frequency rank; the engine stores it under the
- * `"HARMONIC"` key (`FrequencyManager::get_weighted_harmonic`). Missing or the
- * sentinel → `Infinity`, so it sorts last and is treated as "unknown" by the
- * frequency filter — matching egui's `weighted_frequency`.
- */
 export function harmonic(term: Term): number {
 	const v = term.frequencies.HARMONIC;
 	return v === undefined || v === NO_FREQ ? Infinity : v;
@@ -26,7 +15,6 @@ export interface TableColumnSetting {
 }
 export const DEFAULT_COLUMNS: ColumnId[] = ['term', 'jlpt', 'sentence', 'frequency', 'pos'];
 
-/** Reconcile saved column prefs (issue #122); `jlptDefault` = legacy `show_jlpt_tags`. */
 export function normalizeColumns(
 	saved: TableColumnSetting[] | undefined,
 	jlptDefault: boolean
@@ -49,25 +37,21 @@ export function normalizeColumns(
 export type SortField = 'frequency' | 'chronological' | 'sentenceCount' | 'comprehension' | 'jlpt';
 export type SortDir = 'asc' | 'desc';
 
-/** egui `SortState::default_direction`: frequency/chronological ascending; count/comprehension descending. */
 export function defaultDir(field: SortField): SortDir {
 	return field === 'frequency' || field === 'chronological' ? 'asc' : 'desc';
 }
 
-/** Numeric JLPT key: N5 (easiest) → 5 … N1 → 1, non-JLPT → 0 (sorts last desc). */
 function jlptLevel(term: Term): number {
 	const n = Number(term.jlpt_level?.slice(1));
 	return Number.isFinite(n) ? n : 0;
 }
 
-/** Earliest sentence index the term appears in; none → +Infinity. */
 function chronoIndex(term: Term): number {
 	let min = Infinity;
 	for (const [idx] of term.sentence_references) if (idx < min) min = idx;
 	return min;
 }
 
-/** Comprehension of the term's first resolvable sentence — the one the table shows. */
 function comprehensionOf(term: Term, sentences: SentenceDto[]): number {
 	for (const [idx] of term.sentence_references) {
 		const s = sentences[idx];
@@ -76,7 +60,6 @@ function comprehensionOf(term: Term, sentences: SentenceDto[]): number {
 	return 0;
 }
 
-/** Selected frequency window + whether unknown-frequency terms are shown. */
 export interface FreqRange {
 	min: number;
 	max: number;
@@ -87,19 +70,14 @@ export interface TableControlState {
 	showPossibleKnownMatches?: boolean;
 	search: string;
 	sort: { field: SortField; dir: SortDir };
-	/** POS-key → enabled; a missing key counts as enabled. */
 	pos: Record<string, boolean>;
 	freq: FreqRange | null;
-	/** JLPT chip key → enabled; a missing key counts as enabled. */
 	jlpt: Record<string, boolean>;
 }
 
-/** Filter chip keys: the five levels plus 'none' ("Non-JLPT" terms). */
 export const JLPT_CHIPS = ['N5', 'N4', 'N3', 'N2', 'N1', 'none'] as const;
 export type JlptChip = (typeof JLPT_CHIPS)[number];
 
-/** `Term.id` is not unique; the pipeline dedups by (lemma, reading), so this
- * pair is the stable row/selection key. */
 export const termKey = (t: Term): string => `${t.lemma_form} ${t.lemma_reading}`;
 
 export function occurrencesOf(
@@ -114,10 +92,6 @@ export function occurrencesOf(
 	return out;
 }
 
-/**
- * Min/max of the known (non-unknown) harmonic frequencies, mirroring egui's
- * `configure_bounds` + `update_bounds` clamping (lower bound floored at 1).
- */
 export function freqBounds(terms: Term[]): { min: number; max: number } {
 	let min = Infinity;
 	let max = 0;
@@ -133,34 +107,22 @@ export function freqBounds(terms: Term[]): { min: number; max: number } {
 	return { min: lo, max: hi };
 }
 
-// o-row+お→う / e-row+え→い, mirroring `core::utils::NormalizeLongVowel`
-// (とおい→とうい; けいたい unchanged). Applied only to all-hiragana strings.
-const LONG_VOWEL_RE = /([おこそとのほもよろごぞどぼぽ])お|([けせてねへめれげぜでべぺ])え/g;
+const LONG_VOWEL_RE = /([おこそとのほもよろごぞどぼぽ])お|([えけせてねへめれげぜでべぺ])え/g;
 
-/** egui `str::normalize_long_vowel`: no-op unless the whole string is hiragana. */
 function normalizeLongVowel(s: string): string {
 	if (!isHiragana(s)) return s;
 	return s.replace(LONG_VOWEL_RE, (_m, oRow, eRow) => (oRow ? oRow + 'う' : eRow + 'い'));
 }
 
-/**
- * Hiragana conversion + long-vowel fold. Uses the `wanakana` JS package the
- * engine's `wana_kana` crate was ported from, so results match the backend.
- */
 function normalizeJapaneseText(text: string): string {
 	return normalizeLongVowel(toHiragana(text));
 }
 
-/**
- * Substring match: normalized-Japanese pass first, then a case-insensitive
- * ASCII fallback (e.g. English POS names).
- */
 export function textMatches(text: string, query: string): boolean {
 	if (normalizeJapaneseText(text).includes(normalizeJapaneseText(query))) return true;
 	return text.toLowerCase().includes(query.toLowerCase());
 }
 
-/** egui `search::matches_search`: term forms/readings/POS, then sentence text. */
 export function matchesSearch(term: Term, sentences: SentenceDto[], query: string): boolean {
 	const q = query.trim();
 	if (q === '') return true;
@@ -181,7 +143,6 @@ export function matchesSearch(term: Term, sentences: SentenceDto[], query: strin
 	return false;
 }
 
-/** Filter then sort the term list per the current controls, mirroring egui `recompute_indices`. */
 export function applyControls(
 	terms: Term[],
 	sentences: SentenceDto[],
@@ -189,7 +150,6 @@ export function applyControls(
 ): Term[] {
 	const out = terms.filter((t) => {
 		if (c.showPossibleKnownMatches === false && t.possible_known_match) return false;
-		// Frequency range.
 		if (c.freq) {
 			const f = harmonic(t);
 			if (f === Infinity) {
@@ -198,11 +158,8 @@ export function applyControls(
 				return false;
 			}
 		}
-		// POS filter.
 		if (c.pos[t.part_of_speech] === false) return false;
-		// JLPT filter.
 		if (c.jlpt[t.jlpt_level ?? 'none'] === false) return false;
-		// Search.
 		return matchesSearch(t, sentences, c.search);
 	});
 
@@ -224,7 +181,7 @@ export function applyControls(
 	out.sort((a, b) => {
 		const ka = keyOf(a);
 		const kb = keyOf(b);
-		const d = ka === kb ? 0 : ka - kb; // guards Infinity − Infinity = NaN
+		const d = ka === kb ? 0 : ka - kb;
 		return dir === 'asc' ? d : -d;
 	});
 	return out;

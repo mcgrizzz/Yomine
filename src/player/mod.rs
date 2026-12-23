@@ -12,10 +12,8 @@ use crate::{
     },
 };
 
-/// Uses only the mining mode's player: asbplayer over the WebSocket server, or mpv for
-/// local mining, where mpv is only for watching. The server keeps running in Local mode,
-/// unused: asbplayer retries a closed connection only every 10 s, so stopping it would
-/// delay switching back.
+/// The server keeps running in Local mode: asbplayer retries a closed connection only every
+/// 10 s, so stopping it would delay switching back.
 pub struct PlayerManager {
     pub mpv: MpvManager,
     pub ws: WebSocketManager,
@@ -39,7 +37,6 @@ impl PlayerManager {
         }
     }
 
-    /// The server asbplayer is reached through, in asbplayer mode only.
     pub fn asbplayer(&self) -> Option<&Arc<WebSocketServer>> {
         self.ws.server.as_ref().filter(|_| self.mode == MiningMode::Asbplayer)
     }

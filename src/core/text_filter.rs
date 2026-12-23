@@ -1,7 +1,3 @@
-//! User-configurable text filters (issue #92): toggleable presets for common
-//! Japanese subtitle noise plus custom regex→replacement rules, applied per
-//! line before tokenization.
-
 use regex::Regex;
 
 use super::settings::SettingsData;

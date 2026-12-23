@@ -13,9 +13,6 @@ use crate::{
     segmentation::word::POS,
 };
 
-/// Subtitle labels: a bracketed group opening the text or following whitespace, with any
-/// dialogue dash before it (`-（伊黒）`, `（足音）`). Each is its whole byte range and the
-/// byte range inside the brackets.
 pub(super) fn bracket_labels(text: &str) -> Vec<((usize, usize), (usize, usize))> {
     let mut labels = Vec::new();
     let mut line_start = true;
@@ -63,9 +60,6 @@ pub(super) fn names_speaker(content: &str, words: &[&Term], manager: &FrequencyM
                 && manager.get_frequency_data_by_term(content).is_empty()))
 }
 
-/// Dialogue names its speakers too (善逸！), where UniDic splits the name into words; a term
-/// that only ever starts inside such a name is skipped by auto mode, suffix and all (黒さん
-/// in 伊黒さん).
 pub(super) fn mark_speaker_names(
     terms: &mut [Term],
     sentences: &[Sentence],

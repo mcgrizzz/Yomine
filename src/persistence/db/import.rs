@@ -1,5 +1,3 @@
-//! One-time import of the JSON files history lived in before the database.
-
 use std::path::Path;
 
 use rusqlite::Connection;
@@ -36,7 +34,6 @@ fn read(dir: &Path, name: &str) -> Option<Value> {
         .ok()
 }
 
-/// Reads whatever JSON history exists; a missing or unreadable file imports nothing.
 pub(super) fn import_json(conn: &Connection, dir: &Path) -> rusqlite::Result<()> {
     let read = |name: &str| read(dir, name);
     let now = now_ms();
@@ -64,13 +61,11 @@ pub(super) fn import_json(conn: &Connection, dir: &Path) -> rusqlite::Result<()>
             }
         }
     }
-    // Processing times weren't recorded; the import time stands in.
     if let Some(Value::Array(fingerprints)) = read("processed_media.json") {
         for fingerprint in fingerprints.iter().filter_map(Value::as_str) {
             sources::set_auto_processed(conn, fingerprint, "", Some(now))?;
         }
     }
-    // recent_files.json never recorded fingerprints, so these loads have no source.
     if let Some(Value::Array(files)) = read("recent_files.json").map(|v| v["files"].clone()) {
         for file in &files {
             let opened_at = file["last_opened"]
@@ -99,7 +94,6 @@ pub(super) fn import_json(conn: &Connection, dir: &Path) -> rusqlite::Result<()>
     Ok(())
 }
 
-/// The Anki caches, filed under the unknown collection until a harvest names it.
 pub(super) fn import_anki_caches(conn: &Connection, dir: &Path) -> rusqlite::Result<()> {
     let now = now_ms();
     let cards: Vec<Vocab> = read(dir, "anki_vocab_cache.json")

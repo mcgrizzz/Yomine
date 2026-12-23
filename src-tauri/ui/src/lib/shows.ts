@@ -8,22 +8,17 @@ import {
 } from './ipc';
 
 export interface Season {
-	/** `null` for episodes matched without a season. */
 	number: number | null;
-	/** Each opened episode's files, most recent first. */
 	episodes: Map<number, RecentFileEntry[]>;
 }
 
 export interface Show {
 	work: Media['work'];
-	/** Most recent first. */
 	files: RecentFileEntry[];
 	seasons: Season[];
-	/** A film's files, and a show's files matched without an episode. */
 	loose: RecentFileEntry[];
 }
 
-/** The matched entries by show or film, in the order each was last opened. */
 export function groupShows(entries: RecentFileEntry[]): {
 	shows: Show[];
 	unmatched: RecentFileEntry[];
@@ -73,7 +68,6 @@ export function seasonLabel(season: number | null): string {
 
 const seasons = new Map<string, Promise<TmdbEpisode[] | null>>();
 
-/** The season's aired episodes, asked for once a session. */
 export function knownEpisodes(show: number, season: number): Promise<TmdbEpisode[] | null> {
 	const key = `${show}:${season}`;
 	let episodes = seasons.get(key);
@@ -84,7 +78,6 @@ export function knownEpisodes(show: number, season: number): Promise<TmdbEpisode
 	return episodes;
 }
 
-/** The opened local episodes, as `[path, show]`, whose folders are looked in for others. */
 export function openedEpisodes(entries: RecentFileEntry[]): [string, number][] {
 	return entries.flatMap((entry) =>
 		entry.mode === 'local' && entry.media?.work.kind === 'tv' && entry.media.episode !== null
@@ -93,8 +86,6 @@ export function openedEpisodes(entries: RecentFileEntry[]): [string, number][] {
 	);
 }
 
-/** The show's episodes with mined notes, or `found` ones mined before outside Yomine, as
- * `season:episode`. */
 export const minedIn = (
 	mined: MinedEpisode[],
 	show: number,
@@ -105,14 +96,11 @@ export const minedIn = (
 		...found.filter((f) => f.mined_before).map((f) => `${f.season}:${f.episode}`)
 	]);
 
-/** The entries the Shows view can reopen. asbplayer's are left out until their video's URL
- * is kept, since the subtitle file alone doesn't play anything. */
 export const reopenable = (files: RecentFileEntry[] | undefined): RecentFileEntry[] | undefined => {
 	const local = files?.filter((entry) => entry.mode !== 'asbplayer');
 	return local?.length ? local : undefined;
 };
 
-/** An episode to open: its reopenable files, most recent first, or a file found beside them. */
 export interface Openable {
 	season: number | null;
 	number: number;
@@ -128,7 +116,6 @@ interface EpisodeNumber {
 const byEpisode = (a: EpisodeNumber, b: EpisodeNumber): number =>
 	seasonOrder(a.season) - seasonOrder(b.season) || a.number - b.number;
 
-/** The episodes opened before or found with subtitles, in order, specials coming last. */
 function openableEpisodes(show: Show, found: FoundEpisode[]): Openable[] {
 	const episodes = new Map<string, Openable>();
 	for (const season of show.seasons) {
@@ -148,7 +135,6 @@ function openableEpisodes(show: Show, found: FoundEpisode[]): Openable[] {
 	return [...episodes.values()].sort(byEpisode);
 }
 
-/** The first episode with no mined notes that was opened before or found with subtitles. */
 export function firstUnmined(
 	show: Show,
 	found: FoundEpisode[],
@@ -157,7 +143,6 @@ export function firstUnmined(
 	return openableEpisodes(show, found).find((e) => !mined.has(`${e.season}:${e.number}`)) ?? null;
 }
 
-/** The first episode with no mined notes after the last one mined, else the first one. */
 export function nextUnmined(
 	show: Show,
 	found: FoundEpisode[],

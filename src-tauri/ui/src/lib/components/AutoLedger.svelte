@@ -3,7 +3,6 @@
 
 	const BOUNDARY = /[\s\-_:.,・|[\]()（）「」]/;
 
-	/** Titles without the text they all share at either end, cut at word boundaries. */
 	function distinct(titles: string[]): string[] {
 		if (new Set(titles).size < 2) return titles;
 		const shortest = Math.min(...titles.map((t) => t.length));

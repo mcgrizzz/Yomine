@@ -1,14 +1,20 @@
 use std::{
-    collections::HashSet,
+    collections::{
+        hash_map::Entry,
+        HashMap,
+        HashSet,
+    },
     fs,
     sync::LazyLock,
 };
 
 use regex::Regex;
 use rsubs_lib::{
+    SSAEvent,
     SRT,
     SSA,
 };
+use time::Time;
 
 use crate::core::{
     models::{
@@ -21,20 +27,16 @@ use crate::core::{
     YomineError,
 };
 
-// Regex now handles any parathesis (full or half width) that contains only hiragana. Not sure if we should include Katakana
-// but that would easy to add, just add '\p{scx=Katakana}'
 static KANA_READING_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:\(|（)[\p{scx=Hiragana}・･\s]+(?:\)|）)")
         .expect("Failed to compile kana-reading regex")
 });
 
 static STRIP_INLINE_TAGS: LazyLock<Regex> = LazyLock::new(|| {
-    // Any HTML/WebVTT-style tag (a whitelist kept leaking) + ASS {\...} overrides.
     Regex::new(r"(?i)</?[a-z][^<>]*>|\{\\[^}]*\}")
         .expect("Failed to compile inline_strip_tags regex")
 });
 
-// Single pass so &amp;lt; yields the literal &lt; instead of double-decoding.
 fn decode_html_entities(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -75,9 +77,6 @@ fn decode_html_entities(text: &str) -> String {
     out
 }
 
-/// Shared subtitle-text cleanup: decode HTML entities, collapse whitespace,
-/// strip kana-reading parentheses and inline styling tags. Used by the
-/// subtitle parsers and the asbplayer subtitle importer (issue #105).
 pub fn clean_subtitle_text(raw: &str) -> String {
     // Entity-encoded tags (&lt;i&gt; from asbplayer/YouTube) must decode before the tag strip sees them.
     let text = decode_html_entities(raw);
@@ -123,11 +122,11 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
 
             Some(Ok(Sentence {
                 id: id,
-                source_id: source_file.id, // Reference to the SourceFile ID
-                segments: vec![],          // segments are generated after tokenization
+                source_id: source_file.id,
+                segments: vec![],
                 text: text,
                 timestamp: Some(timestamp),
-                comprehension: 0.0, // Will be calculated after term matching
+                comprehension: 0.0,
             }))
         })
         .collect::<Result<Vec<_>, YomineError>>()?;
@@ -140,7 +139,6 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
     Ok(sentences)
 }
 
-/// Joins such cues, then numbers sentences by position, which terms refer to them by.
 fn merge_split_cues(sentences: Vec<Sentence>) -> Vec<Sentence> {
     let mut merged: Vec<Sentence> = Vec::with_capacity(sentences.len());
     for sentence in sentences {
@@ -161,12 +159,7 @@ fn merge_split_cues(sentences: Vec<Sentence>) -> Vec<Sentence> {
 }
 
 pub fn read_srt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
-    //So far we only know netflix uses this formatting as per (https://partnerhelp.netflixstudios.com/hc/en-us/articles/215767517-Japanese-Timed-Text-Style-Guide)
-    // let delete_readings = source_file.creator.as_deref() == Some("Netflix");
-
     let raw_srt = fs::read_to_string(&source_file.original_file)?;
-    //new rsubs doesn't like utf-8 BOM at the beginning of the file:
-    let raw_srt = raw_srt.trim_start_matches('\u{feff}');
     let srt = SRT::parse(raw_srt)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SRT File: {}", err)))?;
 
@@ -175,19 +168,94 @@ pub fn read_srt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> 
 
 fn read_ssa(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
     let raw_file = fs::read_to_string(&source_file.original_file)?;
-    let raw_file = raw_file.trim_start_matches('\u{feff}');
 
     let mut ssa = SSA::parse_lenient(raw_file)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SSA/ASS File: {}", err)))?;
-    keep_japanese_styles(&mut ssa);
+    prepare_ssa(&mut ssa);
 
     let srt = ssa.to_srt();
 
     parse_srt(srt, source_file)
 }
 
-/// Drops each style with no kana or kanji in any of its lines: the English half of a merged
-/// ja-en file, or English signs. A Japanese style keeps its occasional romaji line.
+fn prepare_ssa(ssa: &mut SSA) {
+    drop_ruby_styles(ssa);
+    keep_japanese_styles(ssa);
+    join_positioned_pieces(ssa);
+    for event in &mut ssa.events {
+        // ASS's hard space.
+        event.text = event.text.replace("\\h", " ");
+    }
+}
+
+fn drop_ruby_styles(ssa: &mut SSA) {
+    static RUBY_NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)furigana|ruby|rubi|ルビ").expect("ruby style regex"));
+    let kana = |c: char| matches!(c, '\u{3040}'..='\u{30FF}');
+    let mut styles_at: HashMap<(Time, Time), HashSet<&str>> = HashMap::new();
+    for event in &ssa.events {
+        styles_at.entry((event.start, event.end)).or_default().insert(&event.style);
+    }
+    let reading = |event: &SSAEvent| {
+        let text = clean_subtitle_text(&event.text);
+        !text.is_empty()
+            && text.chars().all(kana)
+            && styles_at[&(event.start, event.end)].iter().any(|s| *s != event.style)
+    };
+    let mut ruby: HashSet<String> = HashSet::new();
+    for style in ssa.events.iter().map(|e| e.style.as_str()).collect::<HashSet<_>>() {
+        let mut lines = ssa.events.iter().filter(|e| e.style == style);
+        if RUBY_NAME.is_match(style) || lines.all(reading) {
+            ruby.insert(style.to_string());
+        }
+    }
+    ssa.events.retain(|e| !ruby.contains(&e.style));
+}
+
+fn join_positioned_pieces(ssa: &mut SSA) {
+    static POS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\\pos\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)").expect("pos regex")
+    });
+    let pos = |text: &str| {
+        let found = POS.captures(text)?;
+        Some((found[1].parse::<f32>().ok()?, found[2].parse::<f32>().ok()?))
+    };
+    let mut events: Vec<SSAEvent> = Vec::with_capacity(ssa.events.len());
+    let mut pieces: Vec<Vec<(i64, f32, String)>> = Vec::new();
+    let mut line_of: HashMap<(String, Time, Time), usize> = HashMap::new();
+    for event in ssa.events.drain(..) {
+        let Some((x, y)) = pos(&event.text) else {
+            events.push(event);
+            pieces.push(Vec::new());
+            continue;
+        };
+        let piece = (y.round() as i64, x, event.text.clone());
+        match line_of.entry((event.style.clone(), event.start, event.end)) {
+            Entry::Occupied(line) => pieces[*line.get()].push(piece),
+            Entry::Vacant(line) => {
+                line.insert(events.len());
+                events.push(event);
+                pieces.push(vec![piece]);
+            }
+        }
+    }
+    for (event, mut parts) in events.iter_mut().zip(pieces) {
+        if parts.len() < 2 {
+            continue;
+        }
+        parts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut text = String::new();
+        for (i, (row, _, piece)) in parts.iter().enumerate() {
+            if i > 0 && parts[i - 1].0 != *row {
+                text.push_str("\\N");
+            }
+            text.push_str(piece);
+        }
+        event.text = text;
+    }
+    ssa.events = events;
+}
+
 fn keep_japanese_styles(ssa: &mut SSA) {
     let japanese = |c: char| is_kanji_char(c) || matches!(c, '\u{3040}'..='\u{30FF}');
     let styles: HashSet<String> = ssa
@@ -224,7 +292,6 @@ fn sentences_from_lines<'a>(
                 continue;
             }
 
-            // Remove kana-reading parentheses and styling tags.
             let part = decode_html_entities(part);
             let text = KANA_READING_REGEX.replace_all(&part, "");
             let text = STRIP_INLINE_TAGS.replace_all(&text, "");
@@ -296,6 +363,7 @@ mod tests {
         clean_subtitle_text,
         keep_japanese_styles,
         parse_srt,
+        prepare_ssa,
         read_txt,
         sentences_from_lines,
     };
@@ -323,7 +391,6 @@ mod tests {
 
     #[test]
     fn merges_a_line_split_into_touching_cues() {
-        // Frieren S01E01: one spoken line split at a scene cut, then said again later.
         let srt = "146\n00:10:37,721 --> 00:10:38,096\n放り込んでおいてくれて\nよかったのに\n\n\
                    147\n00:10:38,096 --> 00:10:40,307\n放り込んでおいてくれて\nよかったのに\n\n\
                    148\n00:10:40,400 --> 00:10:41,000\n次の台詞\n\n\
@@ -335,7 +402,6 @@ mod tests {
         assert_eq!(sentences.len(), 3);
         assert_eq!(spans[0].0, 0);
         assert!((spans[0].1 .0 - 637.721).abs() < 0.01 && (spans[0].1 .1 - 640.307).abs() < 0.01);
-        // A repeat after a real pause is its own line.
         assert_eq!((spans[1].0, spans[2].0), (1, 2));
     }
 
@@ -351,6 +417,19 @@ mod tests {
         let last = srt.lines.last().unwrap();
         let clock = |t: time::Time| (t.minute(), t.second(), t.millisecond());
         assert_eq!((clock(last.start), clock(last.end)), ((10, 43, 0), (10, 45, 410)));
+    }
+
+    #[test]
+    fn joins_lines_placed_word_by_word_and_drops_their_furigana() {
+        // [ASW] Mushoku Tensei S3: each word is its own event, placed with \pos in two rows,
+        // and its reading another event in a Furigana style. Some pieces are out of order here.
+        let mut ssa =
+            SSA::parse_lenient(include_str!("../tests/fixtures/ass/positioned_furigana.ass"))
+                .unwrap();
+        prepare_ssa(&mut ssa);
+        let lines: Vec<String> =
+            ssa.to_srt().lines.iter().map(|l| clean_subtitle_text(&l.text)).collect();
+        assert_eq!(lines, ["（剣聖）ねえねえ あの子", "我が輩に勝てれば勇者の称号をやろうぞ"]);
     }
 
     #[test]
@@ -382,7 +461,6 @@ mod tests {
 
     #[test]
     fn rejoins_a_word_wrapped_across_lines() {
-        // Frieren S01E15's broadcast subtitles wrap at a width, mid-word.
         assert_eq!(clean_subtitle_text("ミミックに引っか\nかるので｡"), "ミミックに引っかかるので｡");
         assert_eq!(clean_subtitle_text("２か月も経\r\nっていない"), "２か月も経っていない");
         assert_eq!(clean_subtitle_text("行くぞ。\n（フェルン）はい"), "行くぞ。 （フェルン）はい");

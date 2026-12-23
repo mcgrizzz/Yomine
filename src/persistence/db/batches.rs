@@ -1,5 +1,3 @@
-//! Batches and their items. Items are stored as the Tauri crate's `BatchItem` JSON.
-
 use rusqlite::{
     params,
     Connection,
@@ -17,13 +15,10 @@ pub struct StoredBatch {
     pub finished_at: Option<i64>,
     pub run_ms: Option<i64>,
     pub auto: bool,
-    /// The Anki profile it mines into; empty for batches from before profiles were
-    /// recorded, which count for every profile.
     pub collection: Option<String>,
     pub items: Vec<String>,
 }
 
-/// The newest batch of an Anki profile, or of any profile for `None`.
 pub fn latest_id(conn: &Connection, collection: Option<&str>) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT id FROM batches WHERE ?1 IS NULL OR collection = ?1 OR collection IS NULL
@@ -34,7 +29,6 @@ pub fn latest_id(conn: &Connection, collection: Option<&str>) -> rusqlite::Resul
     .optional()
 }
 
-/// An Anki profile's batches, newest first.
 pub fn ids(conn: &Connection, collection: &str) -> rusqlite::Result<Vec<String>> {
     conn.prepare(
         "SELECT id FROM batches WHERE collection = ?1 OR collection IS NULL
@@ -77,7 +71,6 @@ pub fn read(conn: &Connection, id: &str) -> rusqlite::Result<Option<StoredBatch>
     Ok(Some(batch))
 }
 
-/// Inserts or replaces the batch and its items; the caller owns the transaction.
 pub(super) fn put(conn: &Connection, batch: &StoredBatch) -> rusqlite::Result<i64> {
     let source = sources::id(conn, &batch.fingerprint)?;
     conn.execute(
@@ -112,7 +105,6 @@ pub fn write(conn: &mut Connection, batch: &StoredBatch) -> rusqlite::Result<()>
     tx.commit()
 }
 
-/// Only a profile's newest batch is resumable, so an older one is never saved over.
 pub fn save_latest(conn: &mut Connection, batch: &StoredBatch) -> rusqlite::Result<bool> {
     if latest_id(conn, batch.collection.as_deref())?.as_deref() != Some(batch.id.as_str()) {
         return Ok(false);
@@ -148,7 +140,6 @@ mod tests {
 
         let mut conn = super::super::open(&dir.join(super::super::DB_FILE), &dir).unwrap();
         assert_eq!(read(&conn, "main").unwrap().unwrap().items, [r#"{"note":42}"#]);
-        // A batch from before profiles were recorded counts for every profile.
         assert_eq!(latest_id(&conn, Some("Other")).unwrap().as_deref(), Some("legacy"));
         write(&mut conn, &batch("other", 3, Some("Other"))).unwrap();
 

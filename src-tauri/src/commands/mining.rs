@@ -1,8 +1,3 @@
-//! One-click mining (issue #105) + mined-state tracking (issue #3). The note
-//! is always created in Anki from Yomitan-rendered fields; the
-//! asbplayer path then enriches it (audio/screenshot) via a note-targeted
-//! `mine-subtitle` update.
-
 use std::{
     collections::HashMap,
     sync::Mutex,
@@ -35,6 +30,7 @@ use yomine::{
     },
 };
 
+use super::pool;
 use crate::{
     batches::{
         self,
@@ -70,10 +66,8 @@ use crate::{
     state::AppState,
 };
 
-/// Cloze refinement is optional; this caps how long it can delay a mine.
 const MATCH_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The mappings local mining checks before creating a note; `None` in asbplayer mode.
 fn local_mappings(state: &AppState) -> Option<HashMap<String, FieldMapping>> {
     (state.settings.mining_mode == MiningMode::Local)
         .then(|| state.settings.anki_model_mappings.clone())
@@ -91,6 +85,16 @@ pub struct BatchStep {
     failure: Option<Failure>,
     preview_file: Option<String>,
     preview_image: Option<String>,
+    steps: Steps,
+}
+
+#[derive(serde::Serialize, Clone, Default)]
+pub struct Steps(Vec<(&'static str, u64)>);
+
+impl Steps {
+    pub fn since(&mut self, step: &'static str, start: Instant) {
+        self.0.push((step, start.elapsed().as_millis() as u64));
+    }
 }
 
 #[tauri::command]
@@ -105,19 +109,32 @@ pub async fn mine_batch_item(
 ) -> Result<BatchStep, String> {
     let _operation =
         batches::OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
+    let started = Instant::now();
+    let mut steps = Steps::default();
     let mut batch = batches::load(&batch_id)?;
+    let at = Instant::now();
     batches::require_profile(&batch, "continue it").await?;
+    steps.since("profile", at);
     let item = batch.items.get(item_index).ok_or("Batch item not found")?.clone();
     let (url, source, local_mappings, lexeme) = {
         let state = state.lock().unwrap();
-        if !batch.source.matches(&BatchSource::from_file(&state.file)?) {
-            return Err("Load the original source before retrying this batch".into());
-        }
+        let opened = BatchSource::from_file(&state.file).is_ok_and(|s| batch.source.matches(&s));
+        let (source, lexeme) = if opened {
+            let lexeme = (!item.adhoc).then(|| row_lexeme(&state.file, &item.key)).flatten();
+            (MediaSource::for_file(&state, media_target), lexeme)
+        } else {
+            let read = pool::read_video(&batch.source)
+                .ok_or("Load the original source before retrying this batch")?;
+            (
+                Ok(MediaSource::local(&state, read.video.clone().into())),
+                read.lexemes.get(&item.key).cloned(),
+            )
+        };
         (
             state.settings.yomitan_url.clone(),
-            MediaSource::for_file(&state, media_target),
+            source,
             local_mappings(&state).filter(|_| item.mine_media && options.record),
-            (!item.adhoc).then(|| row_lexeme(&state.file, &item.key)).flatten(),
+            lexeme,
         )
     };
     let (mut preview_file, mut preview_image) = (None, None);
@@ -139,6 +156,7 @@ pub async fn mine_batch_item(
                     item_index,
                     local_mappings.as_ref(),
                     source.as_ref().ok(),
+                    &mut steps,
                 )
                 .await?;
                 show(preview);
@@ -147,6 +165,7 @@ pub async fn mine_batch_item(
                 let source = source
                     .as_ref()
                     .map_err(|reason| Failure::new("Local video", FailureScope::Shared, reason))?;
+                let at = Instant::now();
                 source.validate(&player).await?;
                 let media = media.with_missing(Part::Pending);
                 batches::checkpoint(
@@ -157,6 +176,7 @@ pub async fn mine_batch_item(
                 let attached = source
                     .attach(&player, note_id, item.timestamp.as_ref(), media, &progress)
                     .await;
+                steps.since("attach", at);
                 show(attached.preview);
                 let failure = attached.error.map(|e| e.failure());
                 batches::checkpoint(
@@ -172,7 +192,9 @@ pub async fn mine_batch_item(
                 let anki = anki::current();
                 match key.as_deref().and_then(unconfirmed) {
                     Some(request) if anki.can_resend_create() => {
-                        let preview = create(&anki, request, &item, &mut batch, item_index).await?;
+                        let preview =
+                            create(&anki, request, &item, &mut batch, item_index, &mut steps)
+                                .await?;
                         show(preview);
                     }
                     _ => return Err(unconfirmed_stop(None)),
@@ -210,10 +232,10 @@ pub async fn mine_batch_item(
             }
         }
     }
-    Ok(BatchStep { batch, failure, preview_file, preview_image })
+    steps.since("total", started);
+    Ok(BatchStep { batch, failure, preview_file, preview_image, steps })
 }
 
-/// UniDic's lexeme for a row, keyed by `termKey`: "{lemma} {reading}".
 fn row_lexeme(file: &crate::state::FileData, key: &str) -> Option<String> {
     let (lemma, reading) = key.split_once(' ')?;
     file.base_terms
@@ -223,8 +245,6 @@ fn row_lexeme(file: &crate::state::FileData, key: &str) -> Option<String> {
         .clone()
 }
 
-/// A render request that failed outright. It pauses the batch only when Yomitan has stopped
-/// answering; otherwise the item is worth trying again later.
 async fn request_failure(yomitan_url: &str, term: &str, error: YomineError) -> Failure {
     if let Err(e) = yomitan::get_version(yomitan_url).await {
         return Failure::new("Yomitan connection", FailureScope::Shared, e);
@@ -237,7 +257,6 @@ async fn request_failure(yomitan_url: &str, term: &str, error: YomineError) -> F
     Failure::new("Rendering card", FailureScope::Unknown, message).with_kind(FailureKind::Transient)
 }
 
-/// Cuts these lines' media in the background, for review frames and a batch's record step.
 #[tauri::command]
 pub fn prepare_media(
     state: State<'_, Mutex<AppState>>,
@@ -249,7 +268,25 @@ pub fn prepare_media(
     Ok(())
 }
 
-/// `None` without a paired video or in asbplayer mode.
+#[tauri::command]
+pub fn prefetch_pool_media(
+    state: State<'_, Mutex<AppState>>,
+    videos: Vec<(String, Vec<TimeStampDto>)>,
+) -> Result<(), String> {
+    let (ffmpeg_path, format) = {
+        let state = state.lock().unwrap();
+        (state.settings.ffmpeg_path.clone(), state.settings.media_format.clone())
+    };
+    let videos = videos.into_iter().map(|(video, cues)| (video.into(), cues)).collect();
+    crate::media::prefetch(videos, &ffmpeg_path, &format);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_pool_media() {
+    crate::media::stop_prefetch();
+}
+
 #[tauri::command]
 pub async fn get_line_media(
     state: State<'_, Mutex<AppState>>,
@@ -260,17 +297,17 @@ pub async fn get_line_media(
     crate::media::line_media(&source, &cue, kind).await
 }
 
-/// The entry mining picks when none was chosen, as an index into the scan of `scan_text`.
 #[tauri::command]
 pub async fn get_default_entry(
     state: State<'_, Mutex<AppState>>,
     key: String,
     lemma: String,
     scan_text: Option<String>,
+    lexeme: Option<String>,
 ) -> Result<DefaultEntryDto, String> {
     let (url, lexeme) = {
         let state = state.lock().unwrap();
-        (state.settings.yomitan_url.clone(), row_lexeme(&state.file, &key))
+        (state.settings.yomitan_url.clone(), lexeme.or_else(|| row_lexeme(&state.file, &key)))
     };
     let term = scan_text.unwrap_or_else(|| lemma.clone());
     Ok(match default_entry(&url, &key, &lemma, &term, lexeme.as_deref()).await {
@@ -289,7 +326,6 @@ async fn default_entry(
     term: &str,
     lexeme: Option<&str>,
 ) -> EntryChoice {
-    // A row's key is `termKey`: "{lemma} {reading}".
     let reading = match key.split_once(' ') {
         Some((key_lemma, reading)) if key_lemma == lemma => reading,
         _ => return EntryChoice::Entry(0),
@@ -321,6 +357,7 @@ async fn mine(
     index: usize,
     local_mappings: Option<&HashMap<String, FieldMapping>>,
     source: Option<&MediaSource>,
+    steps: &mut Steps,
 ) -> Result<Option<Preview>, Failure> {
     let term = item.scan_text.as_ref().unwrap_or(&item.lemma).clone();
     let surface = item.surface.clone();
@@ -328,6 +365,7 @@ async fn mine(
     let entry_index = item.entry_index;
     let format_name = item.format_name.clone();
     let timestamp_secs = item.timestamp.as_ref().map(|t| t.start_secs);
+    let at = Instant::now();
     let entry_index = match entry_index {
         Some(index) => index,
         None if item.adhoc => 0,
@@ -346,10 +384,13 @@ async fn mine(
         },
     };
 
+    steps.since("entry", at);
     let _ = progress.send(LoadingMessage::new(format!("Rendering 「{}」 with Yomitan…", term)));
+    let at = Instant::now();
     let formats = yomitan::get_term_card_formats(yomitan_url)
         .await
         .map_err(|e| Failure::new("Yomitan connection", FailureScope::Shared, e))?;
+    steps.since("formats", at);
     let format = match &format_name {
         Some(name) => formats.iter().find(|f| &f.name == name).ok_or_else(|| {
             Failure::new(
@@ -366,7 +407,6 @@ async fn mine(
             )
         })?,
     };
-    // Before the note exists, so a missing mapping doesn't leave cards without media.
     if let Some(mappings) = local_mappings.filter(|_| item.mine_media) {
         if media_fields(mappings.get(&format.model)).is_none() {
             let mut failure = Failure::new(
@@ -390,6 +430,7 @@ async fn mine(
             markers.push(extra.to_string());
         }
     }
+    let at = Instant::now();
     let rendered =
         match yomitan::render_fields(yomitan_url, &term, &markers, entry_index as u32 + 1, true)
             .await
@@ -400,10 +441,10 @@ async fn mine(
             }
             Err(e) => return Err(Failure::new("Rendering card", FailureScope::Unknown, e)),
         };
+    steps.since("render", at);
 
     let empty = std::collections::HashMap::new();
     let marker_values = rendered.fields.get(entry_index).unwrap_or(&empty);
-    // Only the format's own markers: expression renders for every entry that exists.
     if format_markers.iter().all(|m| marker_values.get(m).is_none_or(|v| v.trim().is_empty())) {
         return Err(Failure::new(
             "Dictionary entry",
@@ -411,8 +452,7 @@ async fn mine(
             format!("Yomitan has no dictionary entry for 「{}」", term),
         ));
     }
-    // Cloze highlighting must match the text as it appears in the sentence: an
-    // inflected occurrence (沈めて) never contains the lemma (沈める).
+    let at = Instant::now();
     let matched = tokio::time::timeout(
         MATCH_LOOKUP_TIMEOUT,
         yomitan::matched_source(yomitan_url, &term, entry_index),
@@ -420,6 +460,7 @@ async fn mine(
     .await
     .ok()
     .flatten();
+    steps.since("match", at);
     let cloze_term = matched
         .as_deref()
         .filter(|m| sentence.contains(m) && (m.starts_with(&surface) || surface.starts_with(*m)))
@@ -450,6 +491,7 @@ async fn mine(
         (true, false) => Media::both(Part::Skipped),
         (true, true) => Media::both(Part::Pending),
     };
+    let at = Instant::now();
     let cut = match (source, &item.timestamp) {
         (Some(source), Some(timestamp)) if wanted.audio == Part::Pending => {
             if matches!(source, MediaSource::LocalFile { .. }) {
@@ -460,10 +502,12 @@ async fn mine(
         }
         _ => Cut::nothing(wanted),
     };
+    steps.since("cut", at);
 
     let _ = progress.send(LoadingMessage::new("Creating Anki note…"));
 
     let anki = anki::current();
+    let at = Instant::now();
     for media in rendered.audio_media.iter().chain(rendered.dictionary_media.iter()) {
         match anki.store_media(&media.anki_filename, &media.content).await {
             // Anki renames a file whose name is taken by different bytes.
@@ -487,8 +531,8 @@ async fn mine(
             Err(e) => return Err(Failure::new("Uploading media", FailureScope::Shared, e)),
         }
     }
+    steps.since("dictionary_media", at);
 
-    // No timestamp = no attachable media (EPUB/TXT); tags the note for a future re-mine flow.
     let mut tags = vec!["yomine".to_string()];
     if timestamp_secs.is_none() {
         tags.push("yomine::no-media".to_string());
@@ -511,7 +555,7 @@ async fn mine(
         preview: cut.preview,
         first_sent: Instant::now(),
     };
-    create(&anki, request, item, batch, index).await
+    create(&anki, request, item, batch, index, steps).await
 }
 
 /// A create request as sent, kept to resend unchanged: Tsunagi refuses a reused key with
@@ -519,7 +563,6 @@ async fn mine(
 struct CreateRequest {
     key: String,
     note: NewNote,
-    /// The note's parts once it exists, and why one couldn't be cut.
     media: Media,
     media_error: Option<String>,
     preview: Option<Preview>,
@@ -533,7 +576,6 @@ static UNCONFIRMED: Mutex<Option<CreateRequest>> = Mutex::new(None);
 
 const NOT_CONFIRMED: &str = "Anki did not confirm whether the note was created.";
 
-/// The unconfirmed request with `key`, while resending it is still safe.
 fn unconfirmed(key: &str) -> Option<CreateRequest> {
     let request = UNCONFIRMED.lock().unwrap().take_if(|r| r.key == key)?;
     (request.first_sent.elapsed() < RESEND_WINDOW).then_some(request)
@@ -554,9 +596,13 @@ async fn create(
     item: &BatchItem,
     batch: &mut BatchRecord,
     index: usize,
+    steps: &mut Steps,
 ) -> Result<Option<Preview>, Failure> {
     batches::checkpoint(batch, index, Outcome::Attempting { key: Some(request.key.clone()) })?;
-    let id = match anki.create_note(&request.note, &request.key).await {
+    let at = Instant::now();
+    let created = anki.create_note(&request.note, &request.key).await;
+    steps.since("create", at);
+    let id = match created {
         Ok(CreateOutcome::Created(id)) => id,
         Ok(CreateOutcome::Duplicate) => {
             batches::checkpoint(batch, index, Outcome::Duplicate)?;
@@ -590,6 +636,7 @@ async fn create(
             error: request.media_error.map(|e| EnrichError::Failed(e).failure()),
         },
     )?;
+    let at = Instant::now();
     let collection = anki.profile().await.ok();
     mined::record_note(
         id,
@@ -599,11 +646,10 @@ async fn create(
         Some(batch.id.as_str()),
         collection.as_deref(),
     );
+    steps.since("record_note", at);
     Ok(request.preview)
 }
 
-/// A file from Anki's media folder as a data URI; `None` for a type the webview can't show
-/// or play.
 #[tauri::command]
 pub async fn get_media_preview(filename: String) -> Result<Option<String>, String> {
     let extension = filename.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase());
@@ -625,13 +671,11 @@ pub async fn get_media_preview(filename: String) -> Result<Option<String>, Strin
     Ok(data.map(|d| format!("data:{mime};base64,{d}")))
 }
 
-/// Open Anki's browser on the mined note with its card selected.
 #[tauri::command]
 pub async fn open_in_anki(note_id: u64) -> Result<(), String> {
     anki::current().open_note(note_id).await.map_err(gui_error)
 }
 
-/// Open Anki's browser on a set of notes (post-batch review).
 #[tauri::command]
 pub async fn open_notes_in_anki(note_ids: Vec<u64>) -> Result<(), String> {
     anki::current().browse_notes(&note_ids).await.map_err(gui_error)
@@ -644,14 +688,11 @@ fn gui_error(error: AnkiError) -> String {
     }
 }
 
-/// Mined state for the table (issue #3), from Yomine's copy of the collection; later
-/// changes arrive as `mined-state` events.
 #[tauri::command]
 pub fn get_mined_state(state: State<'_, Mutex<AppState>>) -> MinedStateDto {
     crate::anki_sync::mined_state(&state.lock().unwrap())
 }
 
-/// The user's Yomitan term card formats, for the popover's per-format buttons.
 #[tauri::command]
 pub async fn get_card_formats(
     state: State<'_, Mutex<AppState>>,
@@ -667,8 +708,6 @@ pub async fn get_card_formats(
 
 const DEFINITION_MAX_ENTRIES: u32 = 8;
 
-/// Rendered dictionary entries for the definition popover (issue #113).
-/// Empty result = Yomitan has no entry (not an error).
 #[tauri::command]
 pub async fn render_definition(
     state: State<'_, Mutex<AppState>>,
@@ -713,7 +752,6 @@ pub async fn render_definition(
         .collect())
 }
 
-/// Reachability probe; `url` lets the modal test a staged (unsaved) value.
 #[tauri::command]
 pub async fn get_yomitan_status(
     state: State<'_, Mutex<AppState>>,

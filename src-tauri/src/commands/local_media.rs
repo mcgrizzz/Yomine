@@ -1,5 +1,3 @@
-//! ffmpeg for local mining.
-
 use std::path::Path;
 
 use tauri::ipc::Channel;
@@ -12,13 +10,10 @@ use crate::events::LoadingMessage;
 
 #[derive(serde::Serialize)]
 pub struct FfmpegStatus {
-    /// The ffmpeg local mining would run, if any.
     path: Option<String>,
-    /// Whether Yomine can download a build for this system.
     downloadable: bool,
 }
 
-/// `configured` is the settings value, which may be unsaved.
 #[tauri::command]
 pub async fn get_ffmpeg_status(configured: String) -> FfmpegStatus {
     let path = tauri::async_runtime::spawn_blocking(move || {

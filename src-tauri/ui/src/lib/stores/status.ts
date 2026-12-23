@@ -2,7 +2,6 @@ import { get, writable } from 'svelte/store';
 import type * as ipc from '$lib/ipc';
 import { initProgress, lastError, overlay } from './ui';
 
-/** Tools lifecycle; the UI gates file actions on `ready`. */
 export const languageToolsStatus = writable<ipc.LanguageToolsStatus>('loading');
 
 function awaitToolsReady(): Promise<void> {
@@ -19,8 +18,6 @@ function awaitToolsReady(): Promise<void> {
 	});
 }
 
-/** True once the tools are ready, escalating init progress to the blocking
- * overlay while waiting; false when init failed (surfaced via `lastError`). */
 export async function ensureToolsReady(): Promise<boolean> {
 	if (get(languageToolsStatus) === 'ready') return true;
 	const unsub = initProgress.subscribe((m) => overlay.set(m ?? 'Loading language tools…'));

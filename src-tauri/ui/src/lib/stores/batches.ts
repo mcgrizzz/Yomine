@@ -89,13 +89,11 @@ export const lastBatch = writable<ipc.BatchRecord | null>(null);
 
 export interface AutoLedgerEntry {
 	title: string;
-	/** Null when auto mode found nothing to mine. */
 	batchId: string | null;
 	created: number;
 	undone: boolean;
 }
 
-/** Videos auto mode processed this session, oldest first. */
 export const autoLedger = writable<AutoLedgerEntry[]>([]);
 export const mineQueueState = writable<BatchProgress | null>(null);
 export interface BatchPreview {
@@ -105,13 +103,11 @@ export interface BatchPreview {
 	src: string;
 }
 
-/** The progress dialog's grid of recorded screenshots, by slot. */
 export const batchPreviews = writable<(BatchPreview | null)[]>([]);
 export const PREVIEW_SLOTS = 9;
 let previewId = 0;
 let lastSlot = -1;
 
-/** Fills empty slots first, then replaces a random one other than the last changed. */
 function placePreview(preview: BatchPreview): void {
 	batchPreviews.update((slots) => {
 		const next = Array.from({ length: PREVIEW_SLOTS }, (_, i) => slots[i] ?? null);
@@ -140,6 +136,14 @@ export function resumeBatch(choice: PauseChoice): void {
 
 export const selectBatchTarget = (answer: TargetAnswer): void => targetPrompt.answer(answer);
 export const confirmReplaceBatch = (replace: boolean): void => replacePrompt.answer(replace);
+
+export async function mayReplaceLastBatch(): Promise<boolean> {
+	const previous = get(lastBatch);
+	if (!previous || !needsReview(previous)) return true;
+	if (await replacePrompt.ask(previous)) return true;
+	batchSummaryOpen.set(true);
+	return false;
+}
 
 export function cancelQueue(): void {
 	cancelled = true;
@@ -216,12 +220,12 @@ function clearUnchangedSelection(item: ipc.BatchItem): void {
 	if (unchanged) setSelected([item.key], false);
 }
 
-function toBatchItems(items: QueueItem[]): ipc.BatchItem[] {
+function toBatchItems(items: QueueItem[], pooled: boolean): ipc.BatchItem[] {
 	const recording =
 		get(miningMode) === 'local' ||
 		((get(playerStatus).mode === 'asbplayer' || get(asbContext).loaded_from_asbplayer) &&
 			!get(backgroundTab));
-	const adhoc = new Set(get(adhocQueue).map((a) => a.key));
+	const adhoc = new Set(pooled ? [] : get(adhocQueue).map((a) => a.key));
 	const start = (i: QueueItem) => i.timestamp?.start_secs ?? Infinity;
 	return [...items]
 		.sort((a, b) => start(a) - start(b))
@@ -240,14 +244,23 @@ function toBatchItems(items: QueueItem[]): ipc.BatchItem[] {
 		}));
 }
 
+export type OnStep = (phase: BatchPhase, item: ipc.BatchItem, ms: number, steps: ipc.Steps) => void;
+
+export interface PoolBatch {
+	source: ipc.BatchSource;
+	onStep: OnStep;
+}
+
 async function run(
 	items: QueueItem[] | null,
 	retry: { indices: number[]; media: boolean } | null = null,
-	auto = false
+	auto = false,
+	pool: PoolBatch | null = null
 ): Promise<ipc.BatchRecord | null> {
 	if (get(playerBusy) || get(miningTerm) !== null) return null;
 	const file = get(fileResult);
-	if (!file) return null;
+	const source = pool?.source ?? file?.batch_source;
+	if (!source) return null;
 	const previous = get(lastBatch);
 	if (!items && (!previous || !sameSource(previous, file))) {
 		report('Load the original source before retrying this batch');
@@ -307,6 +320,7 @@ async function run(
 				batch = step.batch;
 				lastBatch.set(batch);
 				const current = batch.items[index];
+				pool?.onStep(phase, current, secs * 1000, step.steps);
 				recordSuccess(current);
 				void showPreview(current, step);
 				if (step.failure?.scope === 'stop') {
@@ -320,9 +334,8 @@ async function run(
 						phase === 'record' && !local ? Math.max(0, secs - cueSecs(current)) : secs
 					);
 				}
-				clearUnchangedSelection(current);
+				if (!pool) clearUnchangedSelection(current);
 				if (step.failure?.kind === 'part_only') markPartOnly(current.key, null);
-				// Left for "Retry failed" in the summary; the same item fails again right away, or always.
 				const unpaused = ['transient', 'part_only'];
 				if (!step.failure || cancelled || unpaused.includes(step.failure.kind ?? '')) break;
 				const pausedAt = performance.now();
@@ -342,11 +355,17 @@ async function run(
 
 	try {
 		await ipc.setBatchRunning(true);
-		if (items && previous && needsReview(previous) && !(await replacePrompt.ask(previous))) {
+		if (
+			items &&
+			previous &&
+			!pool &&
+			needsReview(previous) &&
+			!(await replacePrompt.ask(previous))
+		) {
 			if (!cancelled) batchSummaryOpen.set(true);
 			return null;
 		}
-		const snapshot = items ? toBatchItems(items) : previous!.items;
+		const snapshot = items ? toBatchItems(items, pool !== null) : previous!.items;
 		const selected = retry?.indices ?? snapshot.map((_, i) => i);
 		const records = selected.some((i) => snapshot[i].mine_media);
 		if (records && !local && !get(asbContext).loaded_from_asbplayer) {
@@ -355,7 +374,7 @@ async function run(
 			target = answer.target;
 			options.record = answer.record;
 		}
-		if (local && get(localVideo) === null && !mediaRun) {
+		if (local && !pool && get(localVideo) === null && !mediaRun) {
 			options.record = false;
 			if (items && records)
 				showNotice(
@@ -363,7 +382,7 @@ async function run(
 				);
 		}
 		if (items) {
-			batch = await ipc.createBatch(file.batch_source, snapshot, auto);
+			batch = await ipc.createBatch(source, snapshot, auto);
 			batchSaveError.set(null);
 		}
 		if (!batch) return null;
@@ -377,7 +396,7 @@ async function run(
 			if (options.record) plan.record.indices = selected.filter((i) => snapshot[i].mine_media);
 		}
 		const cues = plan.record.indices.flatMap((i) => batch!.items[i].timestamp ?? []);
-		if (local && cues.length > 0) void ipc.prepareMedia(cues).catch(() => {});
+		if (local && !pool && cues.length > 0) void ipc.prepareMedia(cues).catch(() => {});
 		if (!mediaRun) {
 			await runPhase('create');
 			const created = batch.items;
@@ -415,7 +434,7 @@ async function run(
 		playerBusy.set(false);
 		mineQueueState.set(null);
 		batchPreviews.set([]);
-		if (batch) {
+		if (batch && !pool) {
 			batchSummaryOpen.set(true);
 			void refreshMinedState(true);
 		}
@@ -423,8 +442,11 @@ async function run(
 	return finished;
 }
 
-export const mineQueue = (items: QueueItem[], auto = false): Promise<ipc.BatchRecord | null> =>
-	run(items, null, auto);
+export const mineQueue = (
+	items: QueueItem[],
+	auto = false,
+	pool: PoolBatch | null = null
+): Promise<ipc.BatchRecord | null> => run(items, null, auto, pool);
 
 export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
 	const batch = get(lastBatch);
@@ -432,7 +454,6 @@ export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
 	return run(null, { indices: retryIndices(batch, media), media });
 }
 
-/** lemma → index in the last batch, for loaded-source notes still without media. */
 export const missingMedia = derived([lastBatch, fileResult], ([batch, file]) => {
 	const missing = new Map<string, number>();
 	if (!batch || !sameSource(batch, file)) return missing;

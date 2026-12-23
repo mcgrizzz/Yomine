@@ -1,5 +1,4 @@
 <script module lang="ts">
-	// Open dialogs, newest last. Only the top one answers Escape, so one key closes one dialog.
 	const stack: object[] = [];
 </script>
 
@@ -12,21 +11,14 @@
 		width: string;
 		/** Percent, not vh: vh ignores the root `zoom` the Appearance scale applies. */
 		maxHeight?: string;
-		/** A fixed height, so the dialog keeps its size as its content changes. */
 		height?: string;
-		/** Shows it as a page of the Settings window instead of a dialog of its own. */
 		page?: boolean;
-		/** Hides it while keeping its content, scroll position and edits. */
 		hidden?: boolean;
 		onclose: () => void;
 		open?: boolean;
-		/** Content owns its own bottom edge — for a footer with its own padding and border. */
 		flush?: boolean;
-		/** False: only the dialog's own buttons close it (no backdrop, Escape or ✕), for an
-		 * operation in progress or a decision whose dismissal would lose work. */
 		dismissible?: boolean;
 		oninteract?: () => void;
-		/** Shows a Back button before the title, for a dialog with a second view. */
 		onback?: () => void;
 		actions?: Snippet;
 		footer?: Snippet;
@@ -79,7 +71,6 @@
 		const invoker = document.activeElement;
 		dialog.focus();
 		return () => {
-			// Modals open from menus that unmount, so the invoker is usually already gone.
 			if (invoker instanceof HTMLElement && invoker.isConnected) invoker.focus();
 		};
 	});
@@ -121,8 +112,6 @@
 	}
 </script>
 
-<!-- Backs up the backdrop's keydown for the frame before the focus effect runs. A page leaves
-     Escape to the window around it. -->
 <svelte:window onkeydown={(e) => open && !page && !hidden && escapes(e) && onclose()} />
 
 {#snippet heading(closable: boolean)}
@@ -135,7 +124,6 @@
 			<div class="head-actions">{@render actions()}</div>
 		{/if}
 		{#if closable}
-			<!-- Without stopPropagation the backdrop's oninteract disarms the guard this just armed. -->
 			<button
 				class="close"
 				aria-label="Close"
@@ -169,8 +157,7 @@
 
 {#if open}
 	{#if page}
-		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -- a
-		     click only disarms the unsaved-changes warning, which keys don't arm. -->
+		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 		<section class="page" class:flush aria-labelledby={headingId} onclick={() => oninteract?.()}>
 			{@render heading(false)}
 			<div class="content">{@render children()}</div>
@@ -236,8 +223,6 @@
 		flex-direction: column;
 		gap: 0.6rem;
 		overflow-y: auto;
-		/* Flexbox: without this the content refuses to shrink, pushing the footer
-		   off-screen instead of scrolling. */
 		min-height: 0;
 	}
 	header {

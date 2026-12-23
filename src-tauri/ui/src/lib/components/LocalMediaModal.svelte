@@ -41,10 +41,8 @@
 	);
 
 	let ffmpeg = $state<ipc.FfmpegStatus | null>(null);
-	/** The ffmpeg found without the custom path; undefined while checking. */
 	let detected = $state<string | null | undefined>(undefined);
 	let configuring = $state(false);
-	/** Custom size chosen while both limits are still 0. */
 	let customSize = $state(false);
 	const sizeLimited = $derived(
 		customSize || draft.media_format.max_width > 0 || draft.media_format.max_height > 0
@@ -60,7 +58,6 @@
 			configuring = false;
 			customSize = false;
 		});
-		// After the draft has loaded the saved path.
 		void tick().then(checkFfmpeg);
 	});
 
@@ -385,7 +382,6 @@
 	.panel .field {
 		justify-items: stretch;
 	}
-	/* Wide enough for "Original size", so every dropdown matches. */
 	section select {
 		width: 11rem;
 	}
@@ -421,7 +417,6 @@
 		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}
-	/* Outranks app.css's input:not(...):not(...):not(...) surface. */
 	.unit input[type='number'] {
 		width: 5.5rem;
 		height: 100%;

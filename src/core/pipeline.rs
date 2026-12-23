@@ -10,16 +10,13 @@ use super::YomineError;
 
 #[derive(Debug, Clone)]
 pub struct FilterResult {
-    pub terms: Vec<Term>,           // Unknown terms for mining table
-    pub anki_filtered: Vec<Term>,   // Terms matched and known by Anki
-    pub ignore_filtered: Vec<Term>, // Terms filtered by ignore list
+    pub terms: Vec<Term>,
+    pub anki_filtered: Vec<Term>,
+    pub ignore_filtered: Vec<Term>,
 }
 
-/// Selects where the Anki "known terms" knowledge comes from when filtering.
 pub enum AnkiFilter {
-    /// Score against a vocab snapshot; `None` leaves every term unknown.
     Snapshot(Option<Arc<AnkiState>>),
-    /// Partition by an explicit set of known lemma forms (ignore-list refresh).
     KnownLemmas(HashSet<String>),
 }
 use crate::{
@@ -47,7 +44,6 @@ pub async fn process_source_file(
     text_filters: &[CompiledFilter],
     anki_state: Option<Arc<AnkiState>>,
 ) -> Result<(Vec<Term>, FilterResult, Vec<Sentence>, f32), YomineError> {
-    // Parse the source file
     let sentences =
         parser::read(source_file).map_err(|e| YomineError::FailedToLoadFile(e.to_string()))?;
     println!("Parsed {} sentences", sentences.len());
@@ -55,10 +51,6 @@ pub async fn process_source_file(
     process_sentences(sentences, language_tools, text_filters, anki_state).await
 }
 
-/// The shared tail of file processing: tokenize/segment `sentences`, dedupe
-/// terms, apply the ignore + cached-Anki filters, and compute comprehension.
-/// Split from `process_source_file` so non-file sources (the asbplayer subtitle
-/// importer, issue #105) run the identical pipeline.
 pub async fn process_sentences(
     mut sentences: Vec<Sentence>,
     language_tools: &LanguageTools,
@@ -77,7 +69,6 @@ pub async fn process_sentences(
         }
     }
 
-    // Extract and deduplicate terms
     let mut terms = extract_words_with(
         language_tools.tokenizer.new_worker(),
         &mut sentences,
@@ -99,12 +90,9 @@ pub async fn process_sentences(
             language_tools.jlpt.level_for(&term.lemma_form, &term.lemma_reading.to_hiragana());
     }
 
-    // Apply filters using the cached Anki snapshot for a fast, offline-safe load.
-    // The GUI refreshes against live Anki in the background when connected.
     let filter_result =
         apply_filters(terms, language_tools, AnkiFilter::Snapshot(anki_state)).await?;
 
-    // Reconstruct base_terms from all three sets, gathering comprehension metrics from each
     let mut base_terms = Vec::new();
     base_terms.extend(filter_result.terms.iter().cloned());
     base_terms.extend(filter_result.anki_filtered.iter().cloned());
@@ -148,12 +136,10 @@ pub async fn apply_filters(
 ) -> Result<FilterResult, YomineError> {
     let (not_ignored, mut ignore_filtered) = apply_ignore_filter(base_terms, language_tools)?;
 
-    // Set comprehension = 1.0 for all ignored terms
     for term in &mut ignore_filtered {
         term.comprehension = 1.0;
     }
 
-    // Apply Anki filtering
     let (unknown_terms, anki_filtered): (Vec<Term>, Vec<Term>) = match anki_filter {
         AnkiFilter::KnownLemmas(known) => not_ignored
             .into_iter()
@@ -175,9 +161,6 @@ pub async fn apply_filters(
     Ok(FilterResult { terms: unknown_terms, anki_filtered, ignore_filtered })
 }
 
-/// Re-filters after Anki changed, moving terms only between unknown (`shown`) and known
-/// (`known_lemmas`). What the ignore list filtered stays filtered, and shown terms that
-/// `keep` holds stay shown, until the next full `apply_filters`.
 pub fn refilter_known(
     base_terms: Vec<Term>,
     shown: &[Term],

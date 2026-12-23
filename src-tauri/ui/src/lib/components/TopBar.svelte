@@ -1,6 +1,4 @@
 <script lang="ts">
-	// Menu grouping deviates from egui: Mining = what you tweak while working;
-	// Settings opens the settings window; Help = the setup checklist and About.
 	import { tick, type Snippet } from 'svelte';
 	import { relaunch } from '@tauri-apps/plugin-process';
 	import {
@@ -30,6 +28,7 @@
 		profilesModalOpen,
 		lastError,
 		openAutoModal,
+		openPoolModal,
 		openAnalyzerModal,
 		openAboutModal,
 		openBatchHistory,
@@ -62,13 +61,11 @@
 
 	let profiles = $state<Profile[]>([]);
 	const activeProfile = $derived(profiles.find((p) => p.active)?.display_name ?? '');
-	/** The profile a second click switches to, after a restart. */
 	let switchArmed = $state<string | null>(null);
 	let switching = $state(false);
 	$effect(() => {
 		if (openMenu !== 'profile') switchArmed = null;
 	});
-	// Reloads once Manage Profiles closes, where profiles are added and renamed.
 	$effect(() => {
 		if (!$profilesModalOpen) void listProfiles().then((list) => (profiles = list.profiles));
 	});
@@ -93,7 +90,6 @@
 	const isSerif = $derived($settings?.use_serif_font ?? false);
 
 	function toggleMenu(menu: MenuName, event: MouseEvent) {
-		// Stop the window handler (which closes menus) from firing on this same click.
 		event.stopPropagation();
 		openMenu = openMenu === menu ? null : menu;
 		// A click from Enter or Space has no mouse detail; the keyboard moves into the menu.
@@ -119,7 +115,6 @@
 		);
 	}
 
-	/** Arrow keys, Home and End move through the menu's items; Escape returns to its button. */
 	async function menuKeys(event: KeyboardEvent) {
 		const panel = event.currentTarget as HTMLElement;
 		const submenu = panel.classList.contains('submenu');
@@ -206,8 +201,6 @@
 		return { kind: 'off', tip: 'WebSocket server stopped' };
 	});
 
-	// Bound-media polling only runs for follow mode or an asbplayer session, so
-	// the panel's active-tab note is stale outside those.
 	const asbPolled = $derived(
 		($settings?.asbplayer_follow_new_media ?? false) ||
 			($settings?.asbplayer_follow_active_tab ?? true) ||
@@ -241,7 +234,6 @@
 	);
 </script>
 
-<!-- Any click outside an open menu closes it; Esc too. -->
 <svelte:window
 	onclick={() => (openMenu = null)}
 	onkeydown={(e) => e.key === 'Escape' && (openMenu = null)}
@@ -283,7 +275,6 @@
 			Open Recent <span class="submenu-arrow">▸</span>
 		</button>
 		{#if recentsOpen && $recentFiles.length > 0}
-			<!-- svelte-ignore a11y_no_static_element_interactions -- keys move between its items. -->
 			<div class="menu-panel submenu" onkeydown={menuKeys}>
 				{#each $recentFiles.slice(0, 10) as entry (recentKey(entry))}
 					<button
@@ -322,6 +313,7 @@
 	<button onclick={() => run(openAutoModal)}
 		><span class="mark" aria-hidden="true">✦</span>Auto Mode…</button
 	>
+	<button onclick={() => run(openPoolModal)} disabled={!toolsReady}>Pool Mining…</button>
 	<button onclick={() => run(openBatchHistory)} disabled={!$lastBatch}>Batch History…</button>
 	<div class="menu-sep"></div>
 	<button onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}>Frequency Analyzer…</button>
@@ -382,15 +374,12 @@
 
 	{@render dropdown('file', 'File', fileItems)}
 
-	<!-- Mining data + tools: what you tweak while working through a file. -->
 	{@render dropdown('mining', 'Mining', miningItems, true)}
 
 	<button class="menu-trigger" onclick={() => openSettings()}>Settings</button>
 
 	{@render dropdown('help', 'Help', helpItems)}
 
-	<!-- Reapply ignorelist + Anki filters (egui's 🔄); only meaningful with
-	     a file loaded. Keyboard: F5 / Ctrl+R (wired app-wide in +page). -->
 	{#if $fileResult}
 		<button
 			class="icon-btn"
@@ -469,7 +458,6 @@
 			{/each}
 		</div>
 		{#if $miningMode === 'asbplayer'}
-			<!-- The asbplayer indicator doubles as the follow-mode menu (issue #105). -->
 			<div class="menu" class:open={openMenu === 'asb'}>
 				<button
 					class="indicator status-trigger"
@@ -483,8 +471,6 @@
 					{@render dot(asbplayer.kind)}
 				</button>
 				{#if openMenu === 'asb'}
-					<!-- Toggling a follow checkbox keeps the menu open; Esc / clicking
-					     elsewhere closes it (the stopPropagation shields the window handler). -->
 					<div
 						class="menu-panel right"
 						role="menu"
@@ -535,7 +521,6 @@
 				{/if}
 			</div>
 		{:else}
-			<!-- Clicking opens the loaded video in mpv; a panel appears only to locate mpv. -->
 			<div class="menu" class:open={openMenu === 'mpv'}>
 				<button
 					class="indicator status-trigger"
@@ -579,7 +564,6 @@
 				{@render dot($ankiStatus.connected ? 'ok' : 'error')}
 			{/if}
 		</span>
-		<!-- Optional (grey, not red, when absent) — gates the one-click mine buttons. -->
 		<span
 			class="indicator"
 			title={$yomitanReachable
@@ -691,7 +675,6 @@
 		margin: 0.3rem 0.4rem;
 		background: color-mix(in srgb, var(--border) 75%, transparent);
 	}
-	/* A column for check marks and state glyphs, so labels line up beside them. */
 	.marked button {
 		position: relative;
 		padding-left: 1.5rem;
@@ -715,7 +698,6 @@
 		font-size: 0.75rem;
 		color: var(--accent);
 	}
-	/* Baseline, so the small label and the name sit on one line of text. */
 	.profile-trigger {
 		display: inline-flex;
 		align-items: baseline;
@@ -752,7 +734,6 @@
 		font-size: 0.7rem;
 		color: var(--text-muted);
 	}
-	/* Flush against the row (left: 100%): any gap would fire the wrapper's mouseleave mid-hover. */
 	.menu-panel.submenu {
 		top: -0.3rem;
 		left: 100%;
@@ -822,7 +803,6 @@
 		align-items: center;
 		gap: 0.2rem;
 	}
-	/* Status indicators that are real buttons (they open a menu panel). */
 	.status-trigger {
 		padding: 0.15rem 0.35rem;
 		background: transparent;
@@ -845,7 +825,6 @@
 	.menu-note.warn {
 		color: var(--warning);
 	}
-	/* The player currently driving seek/mining — a soft pill marks the mode. */
 	.status-trigger.active-mode {
 		background: color-mix(in srgb, var(--accent) 13%, transparent);
 	}
@@ -861,7 +840,6 @@
 	.status-trigger.idle:hover {
 		background: transparent;
 	}
-	/* Right-anchored panel so it doesn't overflow the window edge. */
 	.menu-panel.right {
 		left: auto;
 		right: 0;
@@ -882,7 +860,6 @@
 		font-size: 0.7rem;
 		color: var(--text-muted);
 	}
-	/* Fixed box so the label beside it doesn't shift when the glyph changes. */
 	.dot {
 		display: inline-block;
 		width: 1.1em;

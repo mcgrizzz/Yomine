@@ -1,5 +1,3 @@
-//! Keeps Yomine's copy of the open Anki collection (`db::anki`) in step with Anki.
-
 use std::{
     collections::{
         BTreeMap,
@@ -36,17 +34,11 @@ use crate::{
 
 static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Reads the notes added or edited in the open collection since the last sync, and marks
-/// deleted ones gone, including notes Yomine recorded creating. Returns whether the copy
-/// changed. One sync runs at a time.
 pub async fn sync(model_mapping: &HashMap<String, FieldMapping>) -> Result<bool, AnkiError> {
     let _running = RUNNING.lock().await;
     harvest(model_mapping).await.inspect_err(|_| anki_unreachable())
 }
 
-/// Reads the notes Anki announced changing and marks the ones it announced deleted gone,
-/// including notes Yomine recorded creating. Runs a full `sync` instead when the copy
-/// isn't current for the collection and mapping.
 pub async fn sync_changed(
     model_mapping: &HashMap<String, FieldMapping>,
     changed: &[u64],
@@ -110,11 +102,8 @@ fn mapping_key(model_mapping: &HashMap<String, FieldMapping>) -> String {
         .expect("field mappings are plain data")
 }
 
-/// Collections harvested in full since Yomine started or Anki last stopped answering.
-/// Their next harvests fetch only new and edited notes; intervals refresh with a full one.
 static CURRENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Anki stopped answering, so anything may have changed: the next harvests are full.
 pub(crate) fn anki_unreachable() {
     CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
@@ -183,7 +172,6 @@ async fn harvest(model_mapping: &HashMap<String, FieldMapping>) -> Result<bool, 
     Ok(!fetch.is_empty() || removed || recorded_gone)
 }
 
-/// The vocab cards and sentences of `ids`, with each card's latest interval.
 async fn fetch_vocab(
     anki: &super::Anki,
     ids: &[u64],
@@ -207,7 +195,6 @@ async fn fetch_vocab(
     Ok((cards, sentences))
 }
 
-/// Marks the notes Yomine created in `collection` deleted when Anki no longer has them.
 fn mark_recorded_gone(collection: &str, present: &HashSet<u64>, now: i64) -> bool {
     let result = db::with(|conn| {
         let gone: Vec<u64> = db::notes::live_ids(conn, collection)?
@@ -223,7 +210,6 @@ fn mark_recorded_gone(collection: &str, present: &HashSet<u64>, now: i64) -> boo
     })
 }
 
-/// Vocab cards, by note id, and sentence-field values (issue #3) of the given notes.
 fn read_notes(
     model_mapping: &HashMap<String, FieldMapping>,
     notes: Vec<NoteInfo>,

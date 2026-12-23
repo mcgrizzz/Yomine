@@ -1,7 +1,3 @@
-// Theme system: every theme supplies a value for each semantic token below,
-// applied as `--<token>` inline on :root (overriding app.css's dracula
-// fallback). Adding a built-in theme = dropping a JSON file in ./themes/.
-
 import type { SettingsData, UserTheme } from '$lib/ipc';
 
 export const TOKENS = [
@@ -65,7 +61,6 @@ interface ThemeFile {
 	colors: Record<string, string>;
 }
 
-// app.css's :root fallback block must stay in sync with themes/dracula.json.
 const loaded = Object.values(
 	import.meta.glob('./themes/*.json', { eager: true }) as Record<string, { default: ThemeFile }>
 ).map((m) => m.default);
@@ -86,7 +81,6 @@ const completeTheme = (t: ThemeFile): Theme => ({
 	colors: mergeColors(t.dark, t.colors)
 });
 
-// Dark themes first, then light; the defaults lead their group.
 const builtinGroup = (dark: boolean, pinned: string): Theme[] =>
 	loaded
 		.filter((t) => t.dark === dark)

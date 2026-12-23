@@ -35,11 +35,10 @@ pub struct AnkiState {
     frequency_manager: Arc<FrequencyManager>,
     cards_by_reading: HashMap<String, Vec<usize>>,
     cards_by_term: HashMap<String, Vec<usize>>,
-    known_interval: u32, // From settings, for calculating comprehension
+    known_interval: u32,
 }
 
 impl AnkiState {
-    /// Build an `AnkiState` from an already-fetched vocab list (no network).
     fn from_vocab(
         vocab: Vec<Vocab>,
         frequency_manager: Arc<FrequencyManager>,
@@ -54,8 +53,6 @@ impl AnkiState {
         Self { vocab, frequency_manager, cards_by_reading, cards_by_term, known_interval }
     }
 
-    /// Build an `AnkiState` from the latest harvested collection's cards, if any.
-    /// Returns `None` when there are none so callers can fall back gracefully.
     pub fn from_cache(
         frequency_manager: Arc<FrequencyManager>,
         known_interval: u32,
@@ -202,7 +199,6 @@ impl AnkiState {
         use crate::dictionary::lexical_evidence::ExpressionSelection;
         let evidence = self.frequency_manager.lexical_families(reading);
         let selection = evidence.select_expression(surface, citation);
-        // The lexical fallback must respect the precomputed entry boundary.
         let cards: Vec<_> = self
             .cards_read_as(reading)
             .filter(|card| {
@@ -224,8 +220,6 @@ impl AnkiState {
                 if let Some(card) = cards.iter().copied().find(|card| belongs(family, card)) {
                     return known(card, MatchEvidence::LexicalFamily);
                 }
-                // A kana card must independently resolve to this same expression.
-                // Sharing its reading alone does not establish a duplicate.
                 for card in &cards {
                     if !card.term.as_str().is_kana() {
                         continue;
@@ -238,7 +232,6 @@ impl AnkiState {
                         }
                     }
                 }
-                // A card for a rejected interpretation is not a possible duplicate.
             }
             ExpressionSelection::Ambiguous(families) => {
                 if let Some(card) =
@@ -274,8 +267,6 @@ impl AnkiState {
         self.cards_by_term.get(&term).into_iter().flatten().map(|&i| &self.vocab[i])
     }
 
-    /// A noun and its する verb are one entry, whichever one the card holds: a 勉強する card
-    /// covers 勉強した, and a 旅 card covers 旅する.
     fn classify_suru_pair(&self, term: &Term) -> Option<MatchResult<'_>> {
         use crate::segmentation::word::POS;
         let (form, reading, pos) = match term.part_of_speech {
@@ -343,7 +334,6 @@ impl AnkiState {
             .unwrap_or(result)
     }
 
-    /// Statistics for an extracted term use the same classification as file filtering.
     pub fn term_stats(&self, term: &Term) -> (bool, f32) {
         match self.classify_term(term) {
             MatchResult::Known { card, .. } => {
@@ -519,7 +509,6 @@ mod classification_tests {
         assert!(filtered.is_empty());
         assert!(unknown[0].possible_known_match.is_none());
         assert_eq!(unknown[0].comprehension, 0.0);
-        // The bundled preference is selected independently of the available cards.
         let rare = state(manager, &[("逝く", "いく")]);
         assert!(!rare.word_stats("いく", "いく", &POS::Verb).0);
     }
@@ -558,7 +547,6 @@ mod classification_tests {
     fn written_citation_takes_priority_over_preference_for_kana_source() {
         let manager = Arc::new(FrequencyManager::from_dictionaries(vec![]));
         let anki = state(manager, &[("行く", "いく")]);
-        // The validated citation says 逝く; the common homophone must not replace it.
         assert!(matches!(
             anki.classify("いった", "いった", "逝く", "いく", &POS::Verb, false, None),
             MatchResult::Unmatched
@@ -617,8 +605,6 @@ mod classification_tests {
             .zip(["いぬ", "ねこ", "とり", "さかな", "むし"])
             .map(|(lemma, reading)| term(lemma, reading))
             .collect::<Vec<_>>();
-        // 犬 gained a card, 猫 too but was mined this session, 鳥 was known and lost its
-        // card, 魚 is ignored, 虫 is still unknown.
         let shown = [base[0].clone(), base[1].clone(), base[4].clone()];
         let known_before = std::collections::HashSet::from(["鳥".to_string()]);
         let anki = state(manager, &[("犬", "いぬ"), ("猫", "ねこ")]);
@@ -854,7 +840,6 @@ mod classification_tests {
             let anki = state(manager.clone(), &[(reading, reading)]);
             assert!(anki.word_stats(written, reading, &pos).0);
             assert!(!anki.word_stats(rival, reading, &pos).0);
-            // Even a lone installed rival must not override the compiled preference.
             let partial = Arc::new(FrequencyManager::from_dictionaries(vec![dictionary(
                 "partial",
                 &[(rival, reading, 1), (reading, reading, 2)],

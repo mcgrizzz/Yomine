@@ -1,6 +1,3 @@
-//! Matching a loaded file to its show or film after the load, without holding it up, and
-//! the user's corrections.
-
 use std::{
     collections::{
         HashMap,
@@ -67,14 +64,12 @@ use crate::{
     state::AppState,
 };
 
-/// Uncertain matches by source, for the page to offer until the user answers.
 static SUGGESTIONS: Mutex<Option<HashMap<String, Match>>> = Mutex::new(None);
 
 fn suggestions<T>(f: impl FnOnce(&mut HashMap<String, Match>) -> T) -> T {
     f(SUGGESTIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default())
 }
 
-/// Why sources loaded this session have no match, for the page to show.
 static UNMATCHED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 fn unmatched<T>(f: impl FnOnce(&mut HashMap<String, String>) -> T) -> T {
@@ -89,7 +84,6 @@ struct Unmatched {
     reason: String,
 }
 
-/// Why the source has no match, when it was loaded this session.
 #[tauri::command]
 pub fn get_unmatched_reason(fingerprint: String) -> Option<String> {
     unmatched(|u| u.get(&fingerprint).cloned())
@@ -100,11 +94,9 @@ pub struct MediaMatchDto {
     pub fingerprint: String,
     #[serde(flatten)]
     pub found: Match,
-    /// `name`, `content` or `user` for a link; `suggested` for an uncertain match.
     pub matched_by: &'static str,
 }
 
-/// The source's match, or a suggestion when it has none.
 #[tauri::command]
 pub fn get_media_match(fingerprint: String) -> Option<MediaMatchDto> {
     if let Some((found, by)) =
@@ -117,7 +109,6 @@ pub fn get_media_match(fingerprint: String) -> Option<MediaMatchDto> {
     Some(MediaMatchDto { fingerprint, found, matched_by: "suggested" })
 }
 
-/// The linked matches of these sources, by fingerprint; unmatched sources are left out.
 #[tauri::command]
 pub fn get_media_matches(fingerprints: Vec<String>) -> Result<HashMap<String, Match>, String> {
     db::with(|conn| {
@@ -131,7 +122,6 @@ pub fn get_media_matches(fingerprints: Vec<String>) -> Result<HashMap<String, Ma
     })
 }
 
-/// The season's aired episodes, numbered as its matches are shown; `None` without a TMDB key.
 #[tauri::command]
 pub async fn get_season_episodes(
     app: AppHandle,
@@ -149,7 +139,6 @@ pub struct MinedEpisode {
     pub episode: u32,
 }
 
-/// The episodes the active collection has notes from, numbered as their matches are shown.
 #[tauri::command]
 pub async fn get_mined_episodes() -> Result<Vec<MinedEpisode>, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -174,12 +163,10 @@ pub async fn get_mined_episodes() -> Result<Vec<MinedEpisode>, String> {
 pub struct MediaSearch {
     pub kind: Kind,
     pub results: Vec<Candidate>,
-    /// The season and episode of a pasted episode link.
     pub season: Option<u32>,
     pub episode: Option<u32>,
 }
 
-/// Searches TMDB by title, or finds the entry a pasted TMDB link or ID names.
 #[tauri::command]
 pub async fn search_media(app: AppHandle, text: String, kind: Kind) -> Result<MediaSearch, String> {
     let tmdb = tmdb_client(&app)?;
@@ -192,7 +179,6 @@ pub async fn search_media(app: AppHandle, text: String, kind: Kind) -> Result<Me
     };
     if let Some(r) = &reference {
         search.results.extend(tmdb.details(r.kind, r.tmdb_id).await.map_err(|e| e.to_string())?);
-        // A link has TMDB's numbering; the panel shows the layout's.
         if let (Kind::Tv, Some(season), Some(episode)) = (r.kind, r.season, r.episode) {
             let layout = catalog::layout(&tmdb, r.tmdb_id).await.map_err(|e| e.to_string())?;
             if let Some((season, episode)) = layout.and_then(|l| l.from_tmdb(season, episode)) {
@@ -201,7 +187,6 @@ pub async fn search_media(app: AppHandle, text: String, kind: Kind) -> Result<Me
             }
         }
     }
-    // A bare number may also be a title, like 86.
     if !text.contains("themoviedb.org") {
         let found = catalog::search_titled(&tmdb, kind, &text, None).await;
         for candidate in found.map_err(|e| e.to_string())? {
@@ -213,7 +198,6 @@ pub async fn search_media(app: AppHandle, text: String, kind: Kind) -> Result<Me
     Ok(search)
 }
 
-/// Links the source to what the user named, and points its title's other files there too.
 #[tauri::command]
 pub async fn set_media_match(
     app: AppHandle,
@@ -236,7 +220,6 @@ pub async fn set_media_match(
     Ok(MediaMatchDto { fingerprint, found, matched_by: MatchedBy::User.as_str() })
 }
 
-/// Records that the source isn't a show or film, and neither are its title's other files.
 #[tauri::command]
 pub async fn clear_media_match(app: AppHandle, fingerprint: String) -> Result<(), String> {
     db::with(|conn| works::unlink(conn, &fingerprint, true))?;
@@ -251,7 +234,6 @@ pub async fn clear_media_match(app: AppHandle, fingerprint: String) -> Result<()
     Ok(())
 }
 
-/// The entry's TMDB details, for the match panel.
 #[tauri::command]
 pub async fn get_media_details(
     app: AppHandle,
@@ -261,9 +243,6 @@ pub async fn get_media_details(
     tmdb_client(&app)?.details(kind, tmdb_id).await.map_err(|e| e.to_string())
 }
 
-/// Moves every source matched to the show or film onto the entry the user named, or with
-/// `None` records that none of them is a show or film. The titles they were matched by
-/// follow, so their other files do too.
 #[tauri::command]
 pub async fn rematch_work(
     app: AppHandle,
@@ -299,7 +278,6 @@ pub async fn rematch_work(
             found =
                 catalog::resolve(&tmdb, &query).await.map_err(|e| e.to_string())?.map(|r| r.found);
         }
-        // A file whose name can't be looked up as this kind keeps its old numbers.
         let found = found.unwrap_or_else(|| Match {
             work: work.clone(),
             season: old.season.filter(|_| tv),
@@ -317,18 +295,10 @@ pub struct FoundEpisode {
     pub path: String,
     #[serde(flatten)]
     pub found: Match,
-    /// Whether it has Japanese or untagged subtitles to mine; `None` while that's checked.
     pub subtitles: Option<bool>,
-    /// Whether its subtitles show it was mined before outside Yomine.
     pub mined_before: bool,
 }
 
-/// The episodes in the folders of these opened files, as `(path, show)`, of the shows each
-/// folder's opened files are matched to: its videos, and subtitle files no video pairs with.
-/// What a file is stays known until it changes, and `rescan` looks at every file again.
-/// Each is sent as soon as it's matched, then again once its subtitles are checked. Nothing
-/// found is added to the history. Notes the opened files' subtitles show were mined before
-/// outside Yomine are recorded as mined from them.
 #[tauri::command]
 pub async fn find_episodes(
     app: AppHandle,
@@ -341,7 +311,6 @@ pub async fn find_episodes(
             eprintln!("[catalog] {e}");
         }
     };
-    // Off, files already matched are still found.
     let tmdb = matching_client(&app).ok();
     let mut shows: HashMap<PathBuf, HashSet<i64>> = HashMap::new();
     for (path, show) in &opened {
@@ -401,7 +370,6 @@ pub async fn find_episodes(
                             }
                             (found, Checked::Unknown)
                         }
-                        // Offline or refused: the rest would fail the same way.
                         Err(e) => {
                             eprintln!("[catalog] Matching found files stopped at {path}: {e}");
                             offline = true;
@@ -461,8 +429,6 @@ pub async fn find_episodes(
     .map_err(|e| e.to_string())
 }
 
-/// The lines of a subtitle file, or of the one a video opens with from beside it. Tracks
-/// inside a video aren't read, since that reads the whole video.
 fn subtitle_lines(file: &Path) -> Vec<String> {
     let subtitle = if subtitles::is_video(file) {
         subtitles::default_choice(&subtitles::sidecars(file)).and_then(|c| c.path.clone())
@@ -479,12 +445,10 @@ fn subtitle_lines(file: &Path) -> Vec<String> {
     parser::read(&source).map(|s| s.into_iter().map(|s| s.text).collect()).unwrap_or_default()
 }
 
-/// What's known of a found file's subtitles.
 #[derive(Clone, Copy, PartialEq)]
 enum Checked {
     Unknown,
     Subtitles,
-    /// No usable track inside, though a subtitle file may be added beside it.
     NoTrack,
 }
 
@@ -498,8 +462,6 @@ impl From<&store::FoundFile> for Checked {
     }
 }
 
-/// Probes a video's tracks only once while it's unchanged, since that reads it from what may
-/// be a network share. A subtitle file beside it is looked for every time.
 fn has_minable(file: &Path, path: &str, checked: Checked, ffmpeg: Option<&ffmpeg::Ffmpeg>) -> bool {
     let has = !subtitles::is_video(file)
         || subtitles::has_minable_beside(file)
@@ -530,7 +492,6 @@ fn has_minable_track(file: &Path, path: &str, ffmpeg: &ffmpeg::Ffmpeg) -> bool {
     }
 }
 
-/// Whether this build embeds a TMDB key, so matching works without the user's own.
 #[tauri::command]
 pub fn has_builtin_tmdb_key() -> bool {
     tmdb::api_key(None).is_some()
@@ -543,7 +504,6 @@ fn tmdb_client(app: &AppHandle) -> Result<Tmdb, String> {
     })
 }
 
-/// The client for matching files on their own, which sends their names to TMDB.
 fn matching_client(app: &AppHandle) -> Result<Tmdb, String> {
     if !app.state::<Mutex<AppState>>().lock().unwrap().settings.tmdb_matching {
         return Err("Matching by file name is off in Settings → Show matching.".to_string());
@@ -551,7 +511,6 @@ fn matching_client(app: &AppHandle) -> Result<Tmdb, String> {
     tmdb_client(app)
 }
 
-/// What the user can do about a failed TMDB request.
 fn request_problem(e: &YomineError) -> String {
     match e {
         YomineError::Reqwest(e) if e.status().is_some_and(|s| s.as_u16() == 401) => {
@@ -564,13 +523,11 @@ fn request_problem(e: &YomineError) -> String {
     }
 }
 
-/// What the source's name says it is, from the path it was last opened from.
 fn query_for(fingerprint: &str) -> Result<Option<Query>, String> {
     let path = db::with(|conn| works::opened_path(conn, fingerprint))?;
     Ok(path.as_deref().and_then(Query::from_name))
 }
 
-/// Matches again the sources matched by a name with the corrected query's title.
 async fn relink(tmdb: &Tmdb, corrected: &Query, except: &str) {
     let named = match db::with(|conn| works::matched_by(conn, Some(MatchedBy::Name))) {
         Ok(named) => named,
@@ -596,9 +553,6 @@ async fn relink(tmdb: &Tmdb, corrected: &Query, except: &str) {
     }
 }
 
-/// Matches by name the subtitle sources loaded before matching existed, or while TMDB
-/// couldn't be reached. Uncertain matches are left for the user to make on a load. Also
-/// finds the layout of each matched show without one cached, so its episodes show in it.
 pub fn spawn_past(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let Ok(tmdb) = matching_client(&app) else { return };
@@ -630,7 +584,6 @@ pub fn spawn_past(app: AppHandle) {
                     }
                 }
                 Ok(_) => {}
-                // Offline or refused: the rest would fail the same way.
                 Err(e) => {
                     eprintln!("[catalog] Matching past files stopped at {path}: {e}");
                     break;
@@ -643,9 +596,6 @@ pub fn spawn_past(app: AppHandle) {
     });
 }
 
-/// Matches the source in the background, and emits `media-matched` when it links one or has
-/// a suggestion, or `media-unmatched` with why it can't. `name` is what was opened: the
-/// video, or the subtitle file.
 pub fn spawn(app: AppHandle, fingerprint: String, name: String, lines: Vec<String>) {
     tauri::async_runtime::spawn(async move {
         match find(&app, &fingerprint, &name, &lines).await {
@@ -664,8 +614,6 @@ pub fn spawn(app: AppHandle, fingerprint: String, name: String, lines: Vec<Strin
     });
 }
 
-/// A new link for the source, or a suggestion; `None` when it's already matched. The error
-/// says why it can't be matched.
 async fn find(
     app: &AppHandle,
     fingerprint: &str,

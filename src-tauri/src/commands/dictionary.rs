@@ -1,5 +1,3 @@
-//! Frequency-dictionary commands (contracts/commands.md "Frequency dictionaries").
-
 use std::{
     collections::HashMap,
     sync::{
@@ -36,8 +34,6 @@ use crate::{
     state::AppState,
 };
 
-/// The live per-dictionary `{ name, weight, enabled }` set, sorted by name for a
-/// stable list. Empty until tools are loaded.
 #[tauri::command]
 pub fn list_dictionaries(state: State<'_, Mutex<AppState>>) -> Vec<DictionaryStateDto> {
     let guard = state.lock().unwrap();
@@ -54,8 +50,6 @@ pub fn list_dictionaries(state: State<'_, Mutex<AppState>>) -> Vec<DictionarySta
     dicts
 }
 
-/// Update one dictionary's weight/enabled/hidden and persist it. The manager gets
-/// `weight.max(0.1)`; settings keep the raw value (egui parity).
 #[tauri::command]
 pub async fn set_dictionary_state(
     app: AppHandle,
@@ -73,7 +67,6 @@ pub async fn set_dictionary_state(
     .await
 }
 
-/// Commit all modal edits together, then reprocess the loaded file once.
 #[tauri::command]
 pub async fn set_dictionary_states(
     app: AppHandle,
@@ -115,7 +108,6 @@ pub async fn set_dictionary_states(
             .collect();
         manager.set_dictionary_states(&states).map_err(|e| e.to_string())?;
         if let Err(error) = persistence::save_json(&settings_to_save, "settings.json") {
-            // A failed write must not leave live settings different from disk.
             manager.set_dictionary_states(&previous_states).map_err(|e| e.to_string())?;
             guard.invalidate_anki_cache();
             return Err(error.to_string());
@@ -130,22 +122,16 @@ pub async fn set_dictionary_states(
     Ok(())
 }
 
-/// Zip import via native multi-`.zip` picker. Returns the number of newly
-/// copied archives — 0 (cancelled, or every filename already present) skips
-/// the reload entirely.
 #[tauri::command]
 pub async fn load_frequency_dictionaries(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,
     progress: Channel<LoadingMessage>,
 ) -> Result<usize, String> {
-    // The reload swaps the manager inside the live tools, so they must exist
-    // (the frontend gates its entry points on tools-ready too).
     if state.lock().unwrap().language_tools.is_none() {
         return Err("Language tools are still loading".to_string());
     }
 
-    // Native multi-file picker (egui's `select_frequency_dictionary_zips`).
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -158,23 +144,19 @@ pub async fn load_frequency_dictionaries(
     let zip_paths: Vec<std::path::PathBuf> =
         chosen.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect();
     if zip_paths.is_empty() {
-        return Ok(0); // Dialog cancelled.
+        return Ok(0);
     }
 
     let copied =
         frequency_utils::copy_frequency_dictionaries(zip_paths).map_err(|e| e.to_string())?;
     if copied == 0 {
-        return Ok(0); // Everything already existed — egui skips the reload too.
+        return Ok(0);
     }
 
     reload_and_swap(&app, &state, &progress).await?;
     Ok(copied)
 }
 
-/// Rebuild the frequency manager from the dict dir and swap it into the live
-/// tools — the shared tail of every dictionary mutation. Reprocesses the loaded
-/// sentences because dictionary evidence affects segmentation and promotion as
-/// well as ranking and Anki matching.
 pub(crate) async fn reload_and_swap(
     app: &AppHandle,
     state: &State<'_, Mutex<AppState>>,
@@ -228,9 +210,6 @@ pub(crate) async fn reload_and_swap(
     Ok(())
 }
 
-/// Recompute from the in-memory, already-cleaned sentence text. This also works
-/// for unsaved asbplayer subtitles and does not reapply non-idempotent text
-/// filters, query live Anki, or write the user's Anki snapshot.
 pub(crate) async fn refresh_loaded_file(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<Mutex<AppState>>();
     let (tools, sentences, anki, file_revision, input_revision) = {
@@ -269,7 +248,6 @@ pub(crate) async fn refresh_loaded_file(app: &AppHandle) -> Result<(), String> {
     if Arc::ptr_eq(&guard.input_revision, &input_revision) {
         guard.dictionary_refresh_pending = None;
     }
-    // A later dictionary/settings change or completed file load owns the UI now.
     if !guard.file_update_is_current(&file_revision, &input_revision) {
         return Ok(());
     }
@@ -282,7 +260,6 @@ pub(crate) async fn refresh_loaded_file(app: &AppHandle) -> Result<(), String> {
     file.base_terms = base_terms;
     file.sentences = sentences;
     file.file_comprehension = comprehension;
-    // Emit while holding the lock so a later file result cannot overtake this event.
     if let Some(payload) = super::file::load_result(file) {
         let _ = app.emit(names::TERMS_REFRESHED, payload);
     }
@@ -335,7 +312,6 @@ mod tests {
         assert!(!fresh[0].segments.is_empty());
 
         let mut refreshed = fresh.clone();
-        // Repeated dictionary edits must never accumulate old segmentation.
         for _ in 0..2 {
             refreshed[0].comprehension = 1.0;
             refreshed = sentences_for_refresh(&refreshed);

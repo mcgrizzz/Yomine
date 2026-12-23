@@ -49,7 +49,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct FrequencyAnalysisResult {
-    pub frequencies: HashMap<(String, Option<String>), u32>, // (lemma_form, lemma_reading) -> count
+    pub frequencies: HashMap<(String, Option<String>), u32>,
     pub total_terms: usize,
     pub unique_terms: usize,
     pub skipped_files: Vec<(String, String)>,
@@ -65,27 +65,13 @@ fn should_exclude_token(lemma_form: &str) -> bool {
     }
 
     const EXCLUDED_TOKENS: &[&str] = &[
-        "。", "｡", "、", "！", "？", "‼", "⁉", // Japanese punctuation
-        "・", "･", "…", "～", "〜", "ー", // Japanese symbols
-        "「", "」", "『", "』", "【", "】", // Japanese brackets
-        "（", "）", "｟", "｠", "《", "》", // More brackets
-        "(", ")", "[", "]", "{", "}", // ASCII brackets
-        ",", ".", "!", "?", ";", ":", // ASCII punctuation
-        "\"", "'", "`", "´", "“", "”", // Quotes
-        "-", "–", "—", "―", "_", "＿", // Dashes and underscores
-        "/", "\\", "|", "｜", // Slashes and pipes
-        "*", "＊", "※", "☆", "★", // Stars and symbols
-        "♪", "♬", "♫", "♩", // Music symbols
-        "→", "←", "↑", "↓", "➡", "⇒", // Arrows
-        "○", "●", "◯", "◎", "□", "■", // Shapes
-        "◆", "◇", "△", "▲", "▽", "▼",  // More shapes
-        "　", // Full-width space
-        "＃", "#", "&", "＆", "@", "＠", // Symbols
-        "+", "＋", "=", "＝", "<", ">", // Math symbols
-        "＜", "＞", "≪", "≫", // More comparison symbols
-        "%", "％", "$", "￥", "¥", // Currency/percent
-        "°", "℃", "℉", // Degrees
-        "〒", "§", // Special symbols
+        "。", "｡", "、", "！", "？", "‼", "⁉", "・", "･", "…", "～", "〜", "ー", "「", "」", "『",
+        "』", "【", "】", "（", "）", "｟", "｠", "《", "》", "(", ")", "[", "]", "{", "}", ",",
+        ".", "!", "?", ";", ":", "\"", "'", "`", "´", "“", "”", "-", "–", "—", "―", "_", "＿", "/",
+        "\\", "|", "｜", "*", "＊", "※", "☆", "★", "♪", "♬", "♫", "♩", "→", "←", "↑", "↓", "➡",
+        "⇒", "○", "●", "◯", "◎", "□", "■", "◆", "◇", "△", "▲", "▽", "▼", "　", "＃", "#", "&",
+        "＆", "@", "＠", "+", "＋", "=", "＝", "<", ">", "＜", "＞", "≪", "≫", "%", "％", "$",
+        "￥", "¥", "°", "℃", "℉", "〒", "§",
     ];
 
     EXCLUDED_TOKENS.contains(&lemma_form)
@@ -104,7 +90,6 @@ pub fn analyze_files(
     let mut skipped_files: Vec<(String, String)> = Vec::new();
 
     for (idx, file_path) in file_paths.iter().enumerate() {
-        // Check for cancellation
         if let Some(ref flag) = cancel_flag {
             if flag.load(Ordering::Relaxed) {
                 return Err(YomineError::Custom("Analysis cancelled by user".to_string()));
@@ -135,7 +120,6 @@ pub fn analyze_files(
         let mut sentences = match parser::read(&source_file) {
             Ok(s) => s,
             Err(e) => {
-                // Track skipped files and continue processing
                 skipped_files.push((file_name.clone(), e.to_string()));
                 if let Some(ref callback) = progress_callback {
                     callback(idx + 1, format!("⚠ Skipped {}: {}", file_name, e), 0);
@@ -148,7 +132,6 @@ pub fn analyze_files(
             continue;
         }
 
-        // Extract terms from this file
         let file_terms = extract_words_for_frequency(
             &language_tools.tokenizer,
             &mut sentences,
@@ -156,16 +139,13 @@ pub fn analyze_files(
             None,
         );
 
-        // Count unique terms within this file only
         let mut file_surface_frequencies: HashMap<(String, String), u32> = HashMap::new();
 
         for term in file_terms {
-            // Skip excluded tokens (punctuation, symbols, etc.)
             if should_exclude_token(&term.surface_form) {
                 continue;
             }
 
-            // Skip onomatopoeia and pure numbers
             use crate::segmentation::word::POS;
             if matches!(term.part_of_speech, POS::Onomatopoeia | POS::Number) {
                 continue;
@@ -173,17 +153,14 @@ pub fn analyze_files(
 
             total_terms += 1;
 
-            // Count the main word (surface_form)
             let main_key = (term.surface_form.clone(), term.surface_reading.clone());
             *file_surface_frequencies.entry(main_key.clone()).or_insert(0) += 1;
             unique_terms.entry(main_key).or_insert(term.clone());
 
-            // Also count the full compound if it's different from the main word
             if !term.full_segment.is_empty() && term.full_segment != term.surface_form {
                 let full_key = (term.full_segment.clone(), term.full_segment_reading.clone());
                 *file_surface_frequencies.entry(full_key.clone()).or_insert(0) += 1;
 
-                // Create a term for the full segment (preserve POS from main word)
                 let mut full_term = term.clone();
                 full_term.surface_form = term.full_segment.clone();
                 full_term.surface_reading = term.full_segment_reading.clone();
@@ -191,7 +168,6 @@ pub fn analyze_files(
             }
         }
 
-        // Merge into global counts
         for (key, count) in file_surface_frequencies {
             *global_surface_frequencies.entry(key).or_insert(0) += count;
         }
@@ -201,7 +177,6 @@ pub fn analyze_files(
         return Err(YomineError::Custom("No terms found in any of the files".to_string()));
     }
 
-    // Check for cancellation before deinflection phase
     if let Some(ref flag) = cancel_flag {
         if flag.load(Ordering::Relaxed) {
             return Err(YomineError::Custom("Analysis cancelled by user".to_string()));
@@ -216,7 +191,6 @@ pub fn analyze_files(
         );
     }
 
-    // Batch deinflect
     let terms_vec: Vec<Term> = unique_terms.into_values().collect();
     let deinflection_map = batch_deinflect_terms(&terms_vec, &language_tools.frequency_manager);
 
@@ -224,7 +198,6 @@ pub fn analyze_files(
         callback(total_files, "Merging counts by deinflected forms...".to_string(), 0);
     }
 
-    // Merge surface form counts into deinflected forms
     let mut frequencies: HashMap<(String, Option<String>), u32> = HashMap::new();
 
     for ((surface_form, surface_reading), count) in global_surface_frequencies {
@@ -256,9 +229,9 @@ fn calculate_ranks(counts: &[u32]) -> Vec<u32> {
 
     for (idx, &count) in counts.iter().enumerate() {
         let rank_value = if prev_count.is_some() && prev_count.unwrap() == count {
-            current_rank // Same count = same rank
+            current_rank
         } else {
-            current_rank = (idx + 1) as u32; // New count = new rank based on position
+            current_rank = (idx + 1) as u32;
             current_rank
         };
         prev_count = Some(count);
@@ -339,8 +312,6 @@ pub fn export_yomitan_zip(
     for (((lemma_form, reading), _count), rank_value) in
         filtered_frequencies.iter().zip(ranks.iter())
     {
-        // Standardize reading: convert to hiragana and normalize long vowels
-        // Only apply normalization if lemma contains kanji (not pure kana)
         let standardized_reading = reading.as_ref().map(|r| {
             if lemma_form.as_str().is_kana() {
                 r.clone()
@@ -378,7 +349,6 @@ pub fn export_yomitan_zip(
     Ok(())
 }
 
-/// Export frequency data as a CSV file
 pub fn export_csv(
     result: &FrequencyAnalysisResult,
     output_path: &Path,

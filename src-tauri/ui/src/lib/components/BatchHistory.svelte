@@ -9,15 +9,12 @@
 
 	type Group = { key: string; show: string; batches: BatchRecord[] };
 
-	// The episode suffix the file-name parser's display_title adds.
 	const EPISODE = / - (S\d+E\d+|Episode [\d.]+)$/;
 
 	let batches = $state<BatchRecord[] | null>(null);
-	/** Matched sources' shows and episodes, by fingerprint. */
 	let media = $state<Record<string, Media>>({});
 	let error = $state<string | null>(null);
 	let selected = $state<string | null>(null);
-	/** Groups opened or closed against the default, by their newest batch's id. */
 	let toggled = $state(new Set<string>());
 
 	listBatches().then(
@@ -30,13 +27,11 @@
 		(e) => (error = String(e))
 	);
 
-	// The newest batch changes when it's undone or retried.
 	const rows = $derived((batches ?? []).map((b) => (b.id === $lastBatch?.id ? $lastBatch : b)));
 	const shown = $derived(rows.find((b) => b.id === selected));
 	const groups = $derived.by(() => {
 		const out: Group[] = [];
 		const named = (batch: BatchRecord) => batch.source.title.replace(EPISODE, '');
-		// An unmatched batch joins the show a matched batch of the same name is matched to.
 		const works = new Map<string, Media['work']>();
 		for (const batch of rows) {
 			const matched = media[batch.source.fingerprint];

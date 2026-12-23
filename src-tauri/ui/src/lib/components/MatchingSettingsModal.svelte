@@ -24,7 +24,6 @@
 	});
 	const draft = $derived(form.value);
 
-	/** Starts open when a key of the user's own is saved. */
 	let ownKey = $state(false);
 	$effect(() => {
 		if ($matchingModalOpen) untrack(() => (ownKey = !!$settings?.tmdb_api_key));

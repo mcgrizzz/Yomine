@@ -17,13 +17,10 @@
 		entryIndex?: number;
 		scanText?: string;
 		formatName?: string;
-		/** Null for entries not in the table and for words no frequency list ranks. */
 		score: ScoreParts | null;
 		ticked: boolean;
 	}
 
-	/** Unticked rows stay listed, across closing the dialog, until the file changes or the
-	 * picks are mined; ticking one restores its settings. */
 	let dropped = $state<Map<string, { row: Row; option?: QueuedMineOption; adhoc?: AdhocQueued }>>(
 		new Map()
 	);
@@ -146,7 +143,6 @@
 			.filter((d) => !shown.has(d.row.key))
 			.map((d) => ({ ...d.row, ticked: false }));
 		const all = [...live, ...adhoc, ...unticked];
-		// Auto mode's picks read best first; a selection reads in the order it plays.
 		return review
 			? all.sort(
 					(a, b) => (b.score ? total(b.score) : -Infinity) - (a.score ? total(a.score) : -Infinity)
@@ -200,7 +196,6 @@
 		focusedKey = key;
 	}
 
-	/** Segments of the row's sentence, with the mined word marked. */
 	function sentenceParts(row: Row): { text: string; hit: boolean }[] {
 		const occ = row.occs[row.occIdx];
 		if (row.term && occ) {
@@ -219,8 +214,6 @@
 		];
 	}
 
-	// Yomitan entries by scan text, and each row's default entry.
-	/** `null` when Yomitan didn't answer. */
 	let entries = $state<Record<string, DefinitionEntry[] | null>>({});
 	let defaults = $state<Record<string, number | null>>({});
 	const requested = new Set<string>();
@@ -254,7 +247,6 @@
 			);
 	}
 
-	/** `undefined` while Yomitan or the default entry is still loading. */
 	function entryOf(row: Row): DefinitionEntry | null | undefined {
 		const list = entries[scanOf(row)];
 		const index = row.entryIndex ?? defaults[row.key];
@@ -272,7 +264,6 @@
 		else setAdhocFormat(row.key, name);
 	}
 
-	// Shift+hover on a term opens the definitions, as in the table.
 	let picker = $state<{ row: Row; anchor: DOMRect } | null>(null);
 	let hovered: { row: Row; el: HTMLElement } | null = null;
 
@@ -300,7 +291,6 @@
 		el?.scrollIntoView({ block: 'nearest' });
 	}
 
-	// Local mode shows frames; the cutter keeps the clips for mining.
 	const showFrames = $derived($miningMode === 'local' && $localVideo !== null);
 	let frames = $state<Record<string, string | null>>({});
 	const requestedFrames = new Set<string>();
@@ -317,7 +307,6 @@
 		void prepareMedia(fresh)
 			.catch(() => {})
 			.then(async () => {
-				// One at a time, so they don't all start ffmpeg at once.
 				for (const c of fresh) frames[cueKey(c)] = await getLineMedia(c, 'frame').catch(() => null);
 			});
 	});
@@ -326,7 +315,6 @@
 	let enlarged = $state(false);
 	let scoreOpen = $state(false);
 	let audio: HTMLAudioElement | null = null;
-	/** The line whose audio is playing, by `cueKey`. */
 	let playing = $state<string | null>(null);
 
 	function stopAudio() {
@@ -337,7 +325,6 @@
 
 	$effect(() => stopAudio);
 
-	// Each newly focused term opens at the top.
 	$effect(() => {
 		void focused?.key;
 		untrack(() => {
@@ -348,7 +335,6 @@
 		});
 	});
 
-	/** Local mode plays the cut audio; otherwise the player seeks to the line. */
 	async function play(row: Row) {
 		const cue = row.sentence?.timestamp;
 		if (!cue) return;
@@ -758,7 +744,6 @@
 	.split {
 		display: grid;
 		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-		/* Fixed, so moving through the list doesn't resize the dialog. */
 		height: 40rem;
 		min-height: 0;
 		border-top: 1px solid var(--border);
@@ -790,7 +775,6 @@
 	.row.focused {
 		background: color-mix(in srgb, var(--accent) 10%, transparent);
 	}
-	/* Outlines the whole row, tick box included, when its button has focus. */
 	.row:has(.row-main:focus-visible) {
 		outline: 2px solid var(--accent);
 		outline-offset: -2px;

@@ -32,7 +32,6 @@
 
 	const actionModalOpen = $derived($ankiModalOpen || $websocketModalOpen || $frequencyModalOpen);
 
-	// untrack: the refresh reads stores that must not re-trigger this effect.
 	$effect(() => {
 		if ($setupModalOpen && !actionModalOpen) untrack(() => refreshSetupStatus());
 	});
@@ -42,14 +41,11 @@
 		const loading = st === null || !$settings;
 		const s = (complete: boolean): ItemStatus =>
 			loading ? 'pending' : complete ? 'complete' : 'incomplete';
-		// Both read off `language_tools` (commands/setup.rs) — unknowable until it loads.
 		const fromTools = (complete: boolean): ItemStatus =>
 			$languageToolsStatus === 'loading' ? 'installing' : s(complete);
 		const mappingsEmpty = !$settings || Object.keys($settings.anki_model_mappings).length === 0;
 		const count = st?.frequency_dict_count ?? 0;
 
-		// Only the Anki connection has a helpUrl: the README anchors the others pointed at no
-		// longer exist. Restore them against the docs site, not the README.
 		return [
 			{
 				title: 'Tokenizer Installed',
@@ -128,7 +124,6 @@
 	});
 
 	function iconFor(item: CheckItem): { icon: string; cls: string } {
-		// ◐ / --status-busy is TopBar's `busy` kind, for the same "still checking" state.
 		if (item.status === 'installing') return { icon: '', cls: 'pending' };
 		if (item.status === 'pending') return { icon: '◐', cls: 'pending' };
 		if (item.status === 'complete') return { icon: '✓', cls: 'complete' };

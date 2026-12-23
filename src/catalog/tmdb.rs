@@ -17,7 +17,6 @@ use crate::core::YomineError;
 
 const API: &str = "https://api.themoviedb.org/3";
 
-/// A user's own key, otherwise the one release builds embed from CI.
 pub fn api_key(user: Option<&str>) -> Option<String> {
     user.map(str::trim)
         .filter(|k| !k.is_empty())
@@ -33,7 +32,6 @@ pub struct Candidate {
     pub original_title: String,
     pub original_language: String,
     pub release_date: String,
-    /// What tells a show's anime from its live-action drama, which share a title.
     pub genres: Vec<String>,
 }
 
@@ -54,10 +52,8 @@ struct RawCandidate {
     original_language: String,
     #[serde(default, alias = "first_air_date")]
     release_date: String,
-    /// A search result's genres.
     #[serde(default)]
     genre_ids: Vec<i64>,
-    /// An entry's details' genres.
     #[serde(default)]
     genres: Vec<Genre>,
 }
@@ -131,7 +127,6 @@ pub struct Episode {
     pub air_date: Option<String>,
 }
 
-/// One of a show's episode groups: another split of its episodes, which contributors add.
 #[derive(Debug, Deserialize)]
 pub struct EpisodeGroup {
     pub id: String,
@@ -140,7 +135,6 @@ pub struct EpisodeGroup {
     pub kind: u32,
 }
 
-/// A group's part, like `Season 2`, with its episodes' TMDB season and number, in order.
 #[derive(Debug, Deserialize)]
 pub struct GroupPart {
     pub name: String,
@@ -167,7 +161,6 @@ impl Tmdb {
         Self { client, key }
     }
 
-    /// `None` when TMDB has no such entry.
     async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -240,7 +233,6 @@ impl Tmdb {
         Ok(titles.map_or_else(Vec::new, |t| t.results.into_iter().map(|t| t.title).collect()))
     }
 
-    /// Each season's number and episode count, in order, without season 0's specials.
     pub async fn seasons(&self, show: i64) -> Result<Vec<(u32, u32)>, YomineError> {
         #[derive(Deserialize)]
         struct Show {

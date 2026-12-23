@@ -129,14 +129,10 @@ impl CorpusBalancer {
             let size_mb = *total_size as f64 / BYTES_TO_MB;
 
             if *total_size <= trimmed_mean_bytes {
-                // Include all files from sources at or below trimmed mean
                 for (path, _) in files {
                     balanced_files.push(path.clone());
                 }
             } else {
-                // Randomly sample files until we reach approximately the trimmed mean. Seeded
-                // by the source's name, so a source's sample is the same every run and doesn't
-                // change when another source gains or loses files.
                 let mut rng = StdRng::seed_from_u64(fnv1a(source_name));
                 let mut shuffled = files.clone();
                 shuffled.shuffle(&mut rng);

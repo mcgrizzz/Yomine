@@ -266,8 +266,6 @@ pub(super) async fn attach(
     update_fields(anki, note_id, &with_references(&note.fields, references)).await
 }
 
-/// The fields `references` go in, each with its reference appended unless it's already
-/// there, so attaching a file again doesn't add it twice.
 fn with_references(
     note: &HashMap<String, String>,
     references: Vec<(String, String)>,

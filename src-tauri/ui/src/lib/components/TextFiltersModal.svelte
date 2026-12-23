@@ -1,6 +1,4 @@
 <script lang="ts">
-	// Staged edits; Save persists AND re-processes the loaded file so the new
-	// filters take effect immediately (issue #92).
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
@@ -43,8 +41,6 @@
 	});
 	const draft = $derived(form.value);
 
-	// Live preview + validation, debounced. Runs even with an empty sample —
-	// the command validates every enabled pattern before filtering.
 	$effect(() => {
 		if (!$textFiltersModalOpen) return;
 		const { presets: p, filters: f } = $state.snapshot(draft);

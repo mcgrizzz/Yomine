@@ -1,12 +1,8 @@
-//! Global event names + payload structs (contracts/events.md). Ambient state
-//! changes only — per-operation progress uses a `tauri::ipc::Channel` instead.
-
 use serde::{
     Deserialize,
     Serialize,
 };
 
-/// Event-name constants. Frontend `listen`s to these; backend `app.emit`s them.
 pub mod names {
     pub const LANGUAGE_TOOLS_STATUS: &str = "language-tools-status";
     pub const ANKI_STATUS: &str = "anki-status";
@@ -30,8 +26,6 @@ pub mod names {
     pub const ERROR: &str = "error";
 }
 
-/// Progress payload for long-running commands. A `null` message clears the
-/// overlay (mirrors `MessageOverlay::clear_message`).
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct LoadingMessage {
     pub message: Option<String>,
@@ -47,8 +41,6 @@ impl LoadingMessage {
     }
 }
 
-/// Tools load lifecycle. Serializes to `"loading"` / `"ready"` / `{ "error": "…" }`
-/// (externally-tagged + lowercase variant names match the TS union in data-model.md).
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "lowercase")]
 pub enum LanguageToolsStatus {
@@ -67,21 +59,12 @@ pub struct AnkiStatus {
 pub struct PlayerStatus {
     pub mpv_connected: bool,
     pub ws_clients: usize,
-    /// The mining mode: `"local"` | `"asbplayer"`.
     pub mode: String,
-    /// WebSocket server state: `"running"` | `"starting"` | `"error"` | `"stopped"`.
-    /// Lets the asbplayer dot distinguish a bind failure from "waiting".
     pub server_state: String,
-    /// Error message when `server_state == "error"` (e.g. a bind failure), else `None`.
     pub server_error: Option<String>,
-    /// Start-seconds of player-acknowledged seeks (drives the 👁 button state).
-    /// Stable insertion order, so `PartialEq` change-detection fires exactly on
-    /// new confirmations.
     pub confirmed_timestamps: Vec<f32>,
 }
 
-/// asbplayer target awareness — bound media ids are mined/seeked directly;
-/// without one, commands fall through to asbplayer's active tab.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
 pub struct AsbplayerContext {
     pub has_active_tab: bool,
@@ -94,14 +77,12 @@ pub struct AsbplayerContext {
     pub loaded_has_subtitles: bool,
 }
 
-/// `export-complete` payload.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ExportComplete {
     pub ok: bool,
     pub message: String,
 }
 
-/// `error` payload — a failure the UI should surface as a modal (was `ErrorModal`).
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ErrorPayload {
     pub title: String,

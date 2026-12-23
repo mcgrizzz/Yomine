@@ -3,16 +3,13 @@
 
 pub struct KnownNoteType {
     pub name: &'static str,
-    /// Lowercase text found in the note type's name in Anki.
     name_contains: &'static str,
-    /// Besides the role fields, what identifies a renamed copy.
     signature: &'static [&'static str],
     pub term: &'static str,
     pub reading: &'static str,
     pub sentence: &'static str,
     pub sentence_audio: &'static str,
     pub picture: Option<&'static str>,
-    /// Where the note type keeps what a card was mined from.
     pub source: Option<&'static str>,
 }
 
@@ -105,11 +102,9 @@ const KNOWN: &[KnownNoteType] = &[
     },
 ];
 
-/// By name, otherwise by fields for a copy the user renamed.
 pub fn detect(model_name: &str, fields: &[String]) -> Option<&'static KnownNoteType> {
     let name = model_name.to_lowercase();
     let has = |f: &&str| fields.iter().any(|field| field == f);
-    // The longest match, so "Lapis Simplified" isn't taken for Lapis.
     KNOWN
         .iter()
         .filter(|k| name.contains(k.name_contains))
@@ -163,7 +158,6 @@ mod tests {
     #[test]
     fn general_guesses_agree_with_the_known_maps() {
         let no_templates = HashMap::new();
-        // Core keeps its sentence in Expression, which only its known map finds.
         for f in fixtures().into_iter().filter(|f| f.name != "Core 2k/6k") {
             let known = detect(&f.name, &f.fields).unwrap();
             let guesses = (

@@ -1,4 +1,3 @@
-//! Grammatical words, which phrase promotion files as grammar rather than vocabulary.
 use wana_kana::IsJapaneseStr;
 
 use crate::segmentation::{
@@ -9,7 +8,6 @@ use crate::segmentation::{
     },
 };
 
-/// Nouns that only carry grammar (ことになる, わけがない).
 const FORMAL_NOUNS: &[&str] = &["事", "物", "所", "訳", "筈"];
 
 /// Subsidiary verbs and the subsidiary adjective (補助動詞, 補助形容詞), which follow a て-form
@@ -37,7 +35,6 @@ const SUBSIDIARIES: &[&str] = &[
     "欲しい",
 ];
 
-/// Particles, copulas, bound words (ない, なる, ある) and formal nouns.
 pub(super) fn is_grammatical(word: &Word) -> bool {
     matches!(word.part_of_speech, POS::Postposition | POS::Copula)
         || word.tokens.first().is_some_and(|t| {
@@ -46,7 +43,6 @@ pub(super) fn is_grammatical(word: &Word) -> bool {
         })
 }
 
-/// One of `SUBSIDIARIES`; whether it follows a て-form is the caller's to check.
 pub(super) fn is_subsidiary(word: &Word) -> bool {
     word.tokens.first().is_some_and(|t| {
         matches!(t.pos1, UnidicTag::Doushi | UnidicTag::Keiyoushi)

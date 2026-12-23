@@ -1,5 +1,3 @@
-//! The shows and films sources are matched to, and how each source was matched.
-
 use rusqlite::{
     params,
     Connection,
@@ -18,9 +16,7 @@ use crate::catalog::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchedBy {
-    /// The file's name, looked up on TMDB.
     Name,
-    /// Another file with the same episode's text.
     Content,
     User,
 }
@@ -44,8 +40,6 @@ impl MatchedBy {
     }
 }
 
-/// Links the source to the match's work and episode. A link the user made stays until the
-/// user changes it.
 pub fn link(
     conn: &Connection,
     fingerprint: &str,
@@ -70,8 +64,6 @@ pub fn link(
     .map(|_| ())
 }
 
-/// Clears the source's link. `by_user` records that the user said it isn't a show or film,
-/// so automatic matching leaves it alone.
 pub fn unlink(conn: &Connection, fingerprint: &str, by_user: bool) -> rusqlite::Result<()> {
     if !by_user && user_decided(conn, fingerprint)? {
         return Ok(());
@@ -84,7 +76,6 @@ pub fn unlink(conn: &Connection, fingerprint: &str, by_user: bool) -> rusqlite::
     .map(|_| ())
 }
 
-/// Whether the user linked the source, or said it isn't a show or film.
 pub fn user_decided(conn: &Connection, fingerprint: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sources WHERE fingerprint = ?1 AND matched_by = ?2)",
@@ -93,7 +84,6 @@ pub fn user_decided(conn: &Connection, fingerprint: &str) -> rusqlite::Result<bo
     )
 }
 
-/// The path the source was last opened from.
 pub fn opened_path(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT o.path FROM opens o JOIN sources s ON s.id = o.source_id
@@ -104,8 +94,6 @@ pub fn opened_path(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Opt
     .optional()
 }
 
-/// Subtitle sources matched this way, or unmatched for `None`, with the path each was last
-/// opened from.
 pub fn matched_by(
     conn: &Connection,
     by: Option<MatchedBy>,
@@ -121,16 +109,12 @@ pub fn matched_by(
     .collect()
 }
 
-/// The TMDB IDs of the shows sources are matched to.
 pub fn shows(conn: &Connection) -> rusqlite::Result<Vec<i64>> {
     conn.prepare("SELECT DISTINCT tmdb_id FROM works WHERE kind = 'tv' AND tmdb_id IS NOT NULL")?
         .query_map([], |r| r.get(0))?
         .collect()
 }
 
-/// The episodes, as `(show, season, episode)` in TMDB's numbering, that the collection has
-/// notes from that Yomine hasn't seen deleted. Notes from before collections were recorded
-/// count for every collection.
 pub fn mined_episodes(
     conn: &Connection,
     collection: &str,
@@ -205,7 +189,6 @@ fn episode_id(
     }
 }
 
-/// The source's work and episode, and how it was matched.
 pub fn source_match(
     conn: &Connection,
     fingerprint: &str,
@@ -226,7 +209,6 @@ pub fn source_match(
     .map(Option::flatten)
 }
 
-/// The sources matched to the show or film, with their matches.
 pub fn sources_of(
     conn: &Connection,
     kind: Kind,
@@ -241,14 +223,12 @@ pub fn sources_of(
     .collect()
 }
 
-/// The columns [`read_match`] reads, from a source `s` joined with [`MATCH_JOINS`].
 pub(super) const MATCH_COLUMNS: &str =
     "w.kind, w.tmdb_id, w.title, w.original_title, e.season, e.number, e.title";
 pub(super) const MATCH_JOINS: &str =
     "LEFT JOIN works w ON w.id = s.work_id AND w.tmdb_id IS NOT NULL
      LEFT JOIN episodes e ON e.id = s.episode_id";
 
-/// The match in [`MATCH_COLUMNS`], starting at column `at`; `None` for an unmatched source.
 pub(super) fn read_match(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Option<Match>> {
     let Some(kind) = r.get::<_, Option<String>>(at)?.as_deref().and_then(Kind::from_key) else {
         return Ok(None);
@@ -279,7 +259,6 @@ pub fn set_signature(
     .map(|_| ())
 }
 
-/// The match of another linked source holding the same episode's text, if there is one.
 pub fn same_episode(
     conn: &Connection,
     fingerprint: &str,

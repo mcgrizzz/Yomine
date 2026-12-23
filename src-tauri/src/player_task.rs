@@ -1,8 +1,3 @@
-//! The player is owned by this task, never by the `AppState` lock:
-//! `PlayerManager::update()` does blocking-ish I/O (socket reconnects, server
-//! restarts), so a player tick must not stall UI commands or vice versa.
-//! Commands reach it over a channel.
-
 use std::time::Duration;
 
 use tauri::{
@@ -30,11 +25,8 @@ use crate::events::{
     PlayerStatus,
 };
 
-/// How often the task polls player connectivity. Seeks are immediate (channel),
-/// so this only bounds how fast a connect/disconnect is reflected in the UI.
 const UPDATE_INTERVAL: Duration = Duration::from_millis(250);
 
-// A failed bind still yields a server object, so `update`'s `is_some()` restart arm never fires.
 const REBIND_INTERVAL_TICKS: u32 = 4;
 const REBIND_MAX_ATTEMPTS: u32 = 5;
 
@@ -50,19 +42,14 @@ pub enum PlayerCommand {
     },
     SetPort(u16),
     SetMode(MiningMode),
-    /// asbplayer `get-bound-media` (issue #105). Runs on `spawn_blocking` off
-    /// the task loop — the request blocks up to its timeout.
     GetBoundMedia {
         reply: oneshot::Sender<Result<Vec<BoundMedia>, String>>,
     },
-    /// asbplayer `get-subtitles` for one media (all tracks when `track_numbers`
-    /// is `None`).
     GetSubtitles {
         media_id: Option<String>,
         track_numbers: Option<Vec<u32>>,
         reply: oneshot::Sender<Result<Vec<RemoteSubtitle>, String>>,
     },
-    /// asbplayer `mine-subtitle` (one-click mining, issue #105).
     MineSubtitle {
         fields: std::collections::HashMap<String, String>,
         post_mine_action: u8,
@@ -72,7 +59,6 @@ pub enum PlayerCommand {
     },
 }
 
-/// Cheap-to-clone handle commands hold to reach the player task.
 #[derive(Clone)]
 pub struct PlayerHandle(mpsc::UnboundedSender<PlayerCommand>);
 
@@ -147,7 +133,6 @@ impl PlayerHandle {
     }
 }
 
-/// Spawn the player task and return a handle to it. Call once at app setup.
 pub fn spawn(app: AppHandle, websocket_port: u16, mode: MiningMode) -> PlayerHandle {
     let (tx, rx) = mpsc::unbounded_channel();
     tauri::async_runtime::spawn(run(app, websocket_port, mode, rx));
@@ -161,8 +146,6 @@ fn current_status(player: &PlayerManager) -> PlayerStatus {
         MiningMode::Local => "local",
         MiningMode::Asbplayer => "asbplayer",
     };
-    // Include the server's own state so the asbplayer dot can show
-    // Starting/Error/Stopped, not just "waiting".
     let server = match player.mode {
         MiningMode::Asbplayer => player.ws.get_server_state(),
         MiningMode::Local => ServerState::Stopped,
@@ -175,13 +158,10 @@ fn current_status(player: &PlayerManager) -> PlayerStatus {
     };
     PlayerStatus {
         mpv_connected,
-        // The engine tracks presence (bool), not a precise count.
         ws_clients: if has_clients { 1 } else { 0 },
         mode: mode.to_string(),
         server_state: server_state.to_string(),
         server_error,
-        // Refreshed by `player.update()` each tick, so a confirmation reaches the
-        // UI within one UPDATE_INTERVAL.
         confirmed_timestamps: player.get_confirmed_timestamps(),
     }
 }
@@ -285,8 +265,6 @@ async fn run(
                         port = new_port;
                         rebind_attempts = 0;
                         ticks_since_rebind = 0;
-                        // Move a running server to the new port now; if none is
-                        // running, the next `update()` tick uses the new port.
                         if player.ws.server.is_some() {
                             if let Err(e) = player.ws.restart_server(port) {
                                 eprintln!("[Player] Failed to restart WebSocket server on port {}: {}", port, e);

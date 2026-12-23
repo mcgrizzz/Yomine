@@ -1,5 +1,3 @@
-//! Ambient background loops; each pushes its event only on change.
-
 use std::{
     collections::HashSet,
     sync::{
@@ -44,17 +42,10 @@ use crate::{
     state::AppState,
 };
 
-/// Same 5s cadence egui throttled the Anki probe to.
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
-/// The knowledge check when idle is just a lock + atomic read, so it can spin
-/// fast — the summary then lands within ~1s of the tools (or a dirty flag).
 const KNOWLEDGE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-// Polling because asbplayer has no push for media changes; the cadence setting
-// is re-read every iteration, clamped to ≥1s.
-
-/// Spawn the background poll loops. Call once at app setup.
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(poll_anki(app.clone()));
     tauri::async_runtime::spawn(poll_yomitan(app.clone()));
@@ -63,8 +54,6 @@ pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(poll_asbplayer_follow(app));
 }
 
-/// Anki connectivity probe: emit `anki-status` only on change (initial poll
-/// fires at t=0).
 async fn poll_anki(app: AppHandle) {
     let mut last_connected: Option<bool> = None;
     let mut tick = tokio::time::interval(POLL_INTERVAL);
@@ -83,13 +72,11 @@ async fn poll_anki(app: AppHandle) {
     }
 }
 
-/// Saves a Tsunagi found on its default port while the connection is still the default.
 async fn adopt_default_tsunagi(app: &AppHandle) -> bool {
     let current = app.state::<Mutex<AppState>>().lock().unwrap().settings.anki_connection.clone();
     let Some(found) = anki::default_tsunagi(&current).await else { return false };
     let state = app.state::<Mutex<AppState>>();
     let mut guard = state.lock().unwrap();
-    // The user may have saved a connection during the probe.
     if guard.settings.anki_connection != current {
         return false;
     }
@@ -106,7 +93,6 @@ async fn adopt_default_tsunagi(app: &AppHandle) -> bool {
     true
 }
 
-/// yomitan-api reachability probe: emit `yomitan-status` on change.
 async fn poll_yomitan(app: AppHandle) {
     let mut last: Option<YomitanStatusDto> = None;
     let mut tick = tokio::time::interval(POLL_INTERVAL);
@@ -148,18 +134,13 @@ pub(crate) async fn refresh_knowledge_summary(app: &AppHandle) {
     })
     .await
     {
-        // Cached for the one-shot pull; pushed to any live webview.
         let mut dto = KnowledgeSummaryDto::from_summary(summary);
         {
             let state = app.state::<Mutex<AppState>>();
             let mut guard = state.lock().unwrap();
-            // Measured from inputs that have since changed; `knowledge_dirty` stays set, so
-            // the next poll measures the new ones.
             if !Arc::ptr_eq(&guard.input_revision, &revision) {
                 return;
             }
-            // The horizon only moves outward: a dip in coverage (a batch of new cards,
-            // retired ones) mustn't pull auto mode back to commoner words.
             if Arc::ptr_eq(&guard.horizon_revision, &revision) {
                 let reached = guard.knowledge_summary.as_ref().and_then(|s| s.horizon);
                 dto.horizon = dto.horizon.max(reached);
@@ -206,20 +187,14 @@ fn asbplayer_context(
     }
 }
 
-/// Set by a manual asbplayer load: follow mode then treats every video already open as
-/// seen, so it doesn't swap the pick for another tab.
 pub static MANUAL_PICK: AtomicBool = AtomicBool::new(false);
 
-/// Set by switching to asbplayer mode with nothing to restore: follow-active-tab then loads
-/// the active tab without waiting for it to change.
 pub static LOAD_ACTIVE_TAB: AtomicBool = AtomicBool::new(false);
 
-/// Cuts the follow poll's wait short, for a mode switch or a newly connected asbplayer.
 pub static FOLLOW_WAKE: Notify = Notify::const_new();
 
-/// asbplayer follow mode + the `asbplayer-context` awareness event.
+/// Polls because asbplayer has no push for media changes.
 async fn poll_asbplayer_follow(app: AppHandle) {
-    // `None` = disarmed; `Some(ids)` = armed with the media ids already seen.
     let mut seen: Option<HashSet<String>> = None;
     let mut prev_actives: Option<HashSet<String>> = None;
     let mut last_ctx: Option<crate::events::AsbplayerContext> = None;
@@ -261,8 +236,6 @@ async fn poll_asbplayer_follow(app: AppHandle) {
         };
 
         let player = app.state::<PlayerHandle>();
-        // Only ask asbplayer when someone consumes the answer (follow or an
-        // asbplayer session) and a client is actually connected.
         let relevant =
             asbplayer_mode && (follow_new || follow_active || current_media_id.is_some());
         let clients = player.status().await.map(|s| s.ws_clients).unwrap_or(0);
@@ -275,7 +248,8 @@ async fn poll_asbplayer_follow(app: AppHandle) {
             }
             continue;
         }
-        // Extension too old for get-bound-media → clear stale context, keep waiting.
+        // get-bound-media failed (timeout, disconnect, or an extension without it): clear the
+        // context and keep polling.
         let Ok(media) = player.get_bound_media().await else {
             seen = None;
             prev_actives = None;
@@ -335,7 +309,6 @@ async fn poll_asbplayer_follow(app: AppHandle) {
         let just_armed = seen.is_none();
         prev_actives = Some(actives_now.clone());
         if just_armed {
-            // Just armed: everything currently bound is old news.
             seen = Some(media.iter().map(|m| m.id.clone()).collect());
             if !load_active {
                 continue;
@@ -343,9 +316,7 @@ async fn poll_asbplayer_follow(app: AppHandle) {
         }
         let seen_ids = seen.as_mut().expect("seeded above");
 
-        // 1) New media in the active tab, once its subtitles are loaded (they often land a
-        //    poll or two after the video appears). A video opened in the background stays
-        //    unseen until its tab is active.
+        // Subtitles often land a poll or two after the video appears.
         let mut target = None;
         if follow_new {
             target = media
@@ -353,15 +324,12 @@ async fn poll_asbplayer_follow(app: AppHandle) {
                 .find(|m| !seen_ids.contains(&m.id) && m.active && !m.loaded_subtitles.is_empty());
         }
 
-        // 2) Active-tab follow: the loaded video is no longer (one of) the
-        //    active-with-subtitles tabs → switch to the first one that is.
         if target.is_none() && follow_active {
             let current_is_active =
                 current_media_id.as_ref().is_some_and(|id| actives_now.contains(id));
             let should_switch = if current_media_id.is_some() {
                 !current_is_active
             } else {
-                // File-sourced session: only a fresh activation switches away.
                 actives_changed || load_active
             };
             if should_switch {
@@ -369,8 +337,6 @@ async fn poll_asbplayer_follow(app: AppHandle) {
             }
         }
 
-        // 3) The loaded video swapped its subtitle track → reload it (the
-        //    same-file guard below filters out the unchanged case).
         if target.is_none() {
             target = media.iter().find(|m| {
                 current_media_id.as_deref() == Some(m.id.as_str()) && !m.loaded_subtitles.is_empty()
@@ -386,13 +352,10 @@ async fn poll_asbplayer_follow(app: AppHandle) {
         {
             let state = app.state::<Mutex<AppState>>();
             let mut guard = state.lock().unwrap();
-            // A video loaded during this poll (a manual pick) makes its target stale.
             if guard.file.asbplayer_media_id != current_media_id {
                 continue;
             }
             seen_ids.insert(next.id.clone());
-            // Same subtitle file already loaded (e.g. the same episode in another
-            // tab) → adopt the new media id instead of re-downloading.
             if file_name
                 .as_deref()
                 .zip(guard.file.asbplayer_subtitle_file.as_deref())
@@ -414,8 +377,6 @@ async fn poll_asbplayer_follow(app: AppHandle) {
         .await
         {
             Ok(payload) => {
-                // Auto mode mines as soon as the load event lands and decides recording from
-                // this context, so it has to describe the new video first.
                 let ctx = asbplayer_context(&media, Some(&next.id));
                 let _ = app.emit(names::ASBPLAYER_CONTEXT, ctx.clone());
                 last_ctx = Some(ctx);

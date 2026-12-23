@@ -1,7 +1,4 @@
 <script lang="ts">
-	// Weight edits are staged (Cancel reverts but stays open — egui behavior);
-	// install/update/import/remove are immediate and re-hydrate the list, keeping staged
-	// edits for the dictionaries still installed.
 	import { untrack } from 'svelte';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
@@ -23,17 +20,12 @@
 	let loaded = $state(false);
 	let hiddenCollapsed = $state(true);
 
-	// The recommended catalog is checked at launch + the manual button only (it
-	// hits the network). `busyTitle` serializes every mutating action.
 	let checking = $state(false);
 	let opError = $state<string | null>(null);
 	let busyTitle = $state<string | null>(null);
 	let busyMsg = $state<string | null>(null);
 	let confirmRemove = $state<string | null>(null);
 
-	// Hydrate each time the modal opens.
-	// untrack: hydrate reads $settings, which must not become a dependency
-	// (a tracked read would re-hydrate and clobber staged edits while open).
 	$effect(() => {
 		if ($frequencyModalOpen)
 			untrack(() => {
@@ -63,7 +55,7 @@
 			const copied = await ipc.loadFrequencyDictionaries((m) => (busyMsg = m.message));
 			if (copied > 0) {
 				await hydrate(true);
-				await checkUpdates(); // imported zips can change recommended install states
+				await checkUpdates();
 			}
 		} catch (err) {
 			opError = String(err);
@@ -101,7 +93,6 @@
 		opError = null;
 		try {
 			await ipc.removeDictionary(name, (m) => (busyMsg = m.message));
-			// Mirror the dropped weight entry into the local settings store.
 			const s = $settings;
 			if (s) {
 				const frequency_weights = { ...s.frequency_weights };
@@ -126,7 +117,6 @@
 		const weights = $settings?.frequency_weights ?? {};
 		let list: DictionaryRow[];
 		if (dicts.length > 0) {
-			// Live manager states, with any persisted setting taking precedence.
 			list = dicts.map((d) => ({
 				name: d.name,
 				weight: Math.max(weights[d.name]?.weight ?? d.weight, MIN_WEIGHT),
@@ -134,7 +124,6 @@
 				hidden: weights[d.name]?.hidden ?? false
 			}));
 		} else {
-			// Tools not loaded yet: fall back to the persisted settings (egui parity).
 			list = Object.entries(weights)
 				.map(([name, w]) => ({
 					name,
@@ -157,7 +146,6 @@
 	const visibleRows = $derived(entries.filter((e) => !e.hidden));
 	const hiddenRows = $derived(entries.filter((e) => e.hidden));
 
-	// egui's Slider is logarithmic over 0.1..=5.0; map it onto a linear 0..1000 range.
 	const SLIDER_STEPS = 1000;
 	const LOG_SPAN = Math.log(MAX_WEIGHT / MIN_WEIGHT);
 	const toSlider = (w: number) => Math.round((Math.log(w / MIN_WEIGHT) / LOG_SPAN) * SLIDER_STEPS);
@@ -181,14 +169,11 @@
 	}
 
 	async function save() {
-		// egui saves the whole map; the per-dictionary command makes the changed
-		// subset the minimal equivalent commit.
 		const changed = entries.filter(changedFromOriginal);
 		if (await saveDictionaryStates(changed.map((e) => ({ ...e })))) {
 			form.commit();
 			frequencyModalOpen.set(false);
 		}
-		// On failure the lastError banner shows; staged state stays for a retry.
 	}
 
 	function restoreDefault() {
@@ -372,7 +357,6 @@
 		padding: 0 1rem;
 		color: var(--text-muted);
 	}
-	/* Recommended section. */
 	.recommended {
 		display: flex;
 		flex-direction: column;
@@ -450,7 +434,6 @@
 		font-size: 0.8rem;
 		color: var(--danger);
 	}
-	/* Per-row remove (two-step confirm). */
 	.del {
 		display: inline-flex;
 		justify-content: flex-end;

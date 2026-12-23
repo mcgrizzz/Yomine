@@ -1,5 +1,3 @@
-//! Sources, their loads (the recent-files list) and the EPUB parts seen.
-
 use rusqlite::{
     params,
     Connection,
@@ -16,12 +14,18 @@ use crate::core::{
     settings::MiningMode,
 };
 
-/// The source's row id, adding a bare row for a fingerprint not seen before.
 pub fn id(conn: &Connection, fingerprint: &str) -> rusqlite::Result<i64> {
     conn.execute("INSERT OR IGNORE INTO sources (fingerprint) VALUES (?1)", params![fingerprint])?;
     conn.query_row("SELECT id FROM sources WHERE fingerprint = ?1", params![fingerprint], |r| {
         r.get(0)
     })
+}
+
+pub fn find(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Option<i64>> {
+    conn.query_row("SELECT id FROM sources WHERE fingerprint = ?1", params![fingerprint], |r| {
+        r.get(0)
+    })
+    .optional()
 }
 
 pub struct SourceInfo<'a> {
@@ -33,7 +37,7 @@ pub struct SourceInfo<'a> {
     pub runtime_ms: Option<i64>,
 }
 
-fn upsert(conn: &Connection, info: &SourceInfo) -> rusqlite::Result<i64> {
+pub fn upsert(conn: &Connection, info: &SourceInfo) -> rusqlite::Result<i64> {
     let id = id(conn, info.fingerprint)?;
     conn.execute(
         "UPDATE sources SET kind = ?2, title = ?3, creator = ?4, char_count = ?5, runtime_ms = ?6
@@ -43,7 +47,6 @@ fn upsert(conn: &Connection, info: &SourceInfo) -> rusqlite::Result<i64> {
     Ok(id)
 }
 
-/// The video paired with the source, if it still exists.
 pub fn video(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Option<String>> {
     let path: Option<String> = conn
         .query_row("SELECT video FROM sources WHERE fingerprint = ?1", params![fingerprint], |r| {
@@ -54,7 +57,6 @@ pub fn video(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Option<St
     Ok(path.filter(|p| std::path::Path::new(p).is_file()))
 }
 
-/// The source last opened from `path`.
 pub fn opened_from(conn: &Connection, path: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT s.fingerprint FROM opens o JOIN sources s ON s.id = o.source_id
@@ -74,8 +76,6 @@ pub fn set_title(conn: &Connection, id: i64, title: &str) -> rusqlite::Result<()
     conn.execute("UPDATE sources SET title = ?2 WHERE id = ?1", params![id, title]).map(|_| ())
 }
 
-/// Whether auto mode mined the source into this Anki profile, and the notes it mined
-/// aren't all deleted, by Undo or in Anki.
 pub fn is_auto_processed(
     conn: &Connection,
     fingerprint: &str,
@@ -97,7 +97,6 @@ pub fn is_auto_processed(
     )
 }
 
-/// `None` lets auto mode process the source again in that profile.
 pub fn set_auto_processed(
     conn: &Connection,
     fingerprint: &str,
@@ -118,7 +117,6 @@ pub fn set_auto_processed(
     .map(|_| ())
 }
 
-/// One load of a file, as the recent-files list shows it.
 pub struct Open<'a> {
     pub path: &'a str,
     pub title: &'a str,
@@ -172,13 +170,7 @@ pub fn record_open(
     mark_parts_seen(conn, open.path, epub_parts.iter().map(|p| *p as i64))
 }
 
-/// Each source's latest load in each mining mode, most recent first. A video and the
-/// subtitles it loads are one source, so opening the episode either way leaves one entry
-/// per mode; a book has one entry and no mode, since it mines the same in both.
 pub fn recent(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<RecentFileEntry>> {
-    // Loads from before modes were recorded: asbplayer's subtitles are saved under
-    // asbplayer_subtitles, and anything else was opened from disk. Loads imported
-    // without a source are told apart as books by their extension.
     // SQLite takes the other columns from the row holding max(opened_at).
     conn.prepare(&format!(
         "WITH loads AS (
@@ -290,7 +282,6 @@ mod tests {
         load(&conn, "ep1", "subtitles", "D:/anime/ep1.srt", 3, MiningMode::Local);
         load(&conn, "book", "epub", "D:/books/a.epub", 4, MiningMode::Local);
         load(&conn, "book", "epub", "D:/books/a.epub", 5, MiningMode::Asbplayer);
-        // A load from before modes were recorded.
         let old = Open {
             path: "C:/data/asbplayer_subtitles/ep2.srt",
             title: "ep2",
@@ -346,7 +337,6 @@ mod tests {
         assert!(is_auto_processed(&conn, "ep1", "main").unwrap());
         super::super::notes::mark_deleted(&conn, &[2], 5).unwrap();
         assert!(!is_auto_processed(&conn, "ep1", "main").unwrap());
-        // Auto mode found nothing to mine in it, so no notes say otherwise.
         assert!(is_auto_processed(&conn, "empty", "main").unwrap());
         drop(conn);
         std::fs::remove_dir_all(dir).unwrap();

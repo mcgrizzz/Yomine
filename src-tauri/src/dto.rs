@@ -1,6 +1,3 @@
-//! Wire DTOs (data-model.md). Domain types serialize directly when cheap; a
-//! DTO exists only where the domain type is awkward on the wire.
-
 use std::collections::{
     HashMap,
     HashSet,
@@ -24,16 +21,12 @@ use yomine::{
     },
 };
 
-/// Already-mined state (issue #3): lemmas mined from the loaded file + normalized
-/// sentence keys.
 #[derive(Serialize, Clone)]
 pub struct MinedStateDto {
     pub mined_terms: Vec<String>,
     pub mined_sentences: Vec<String>,
 }
 
-/// `index` is `None` when no entry matches the whole term; `matched` is then the longest
-/// start an entry matched.
 #[derive(Serialize)]
 pub struct DefaultEntryDto {
     pub index: Option<usize>,
@@ -60,28 +53,18 @@ pub struct FilterPresetDto {
     pub description: String,
 }
 
-/// One Yomitan dictionary entry for the definition popover (issue #113).
-/// The `*_html` fields are Yomitan-rendered markers, sanitized frontend-side.
 #[derive(Serialize, Clone)]
 pub struct DefinitionEntryDto {
-    /// Position in Yomitan's entry list (pre-filter) — a batch item's `entry_index`.
     pub index: usize,
     pub expression: String,
     pub reading: String,
-    /// `mined::entry_key` of this entry.
     pub key: String,
-    /// This exact (expression, reading) is already in the vocab cache.
     pub known: bool,
-    /// `{furigana}` — the expression as `<ruby>` markup for the header.
     pub furigana_html: String,
-    /// `{frequencies}` — `<ul><li>Dict: rank</li>…</ul>`, restyled into chips.
     pub frequencies_html: String,
     pub glossary_html: String,
 }
 
-/// One `<ruby>` span. `surface` is pre-sliced and `reading` pre-converted to
-/// hiragana so the UI never slices by UTF-8 byte offsets in JS; `start`/`end`
-/// remain for the in-sentence term-highlight overlap test.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SegmentDto {
     pub surface: String,
@@ -89,12 +72,9 @@ pub struct SegmentDto {
     pub pos: POS,
     pub start: usize,
     pub end: usize,
-    /// Anki knowledge of the covering term (underline coloring, issue #94);
-    /// `None` for segments no extracted term covers (particles, punctuation).
     pub knowledge: Option<SegmentKnowledge>,
 }
 
-/// Anki state of a term, least → most known (`Ord` picks the worst overlap).
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum SegmentKnowledge {
@@ -105,9 +85,6 @@ pub enum SegmentKnowledge {
 }
 
 impl SegmentKnowledge {
-    /// `in_anki` = the Anki filter matched the lemma; within that, comprehension
-    /// encodes the card interval (0 = unreviewed, ≥1 = past the known interval).
-    /// Outside Anki, comprehension 1.0 means ignored — user-declared known.
     fn classify(in_anki: bool, comprehension: f32) -> Self {
         match (in_anki, comprehension) {
             (true, c) if c >= 1.0 => Self::Mature,
@@ -119,11 +96,8 @@ impl SegmentKnowledge {
     }
 }
 
-/// One term occurrence as `(start, end, knowledge)` byte offsets.
 pub type TermSpan = (usize, usize, SegmentKnowledge);
 
-/// Group every term occurrence by sentence id. Expressions span their full
-/// segment — must match `isTermSeg` in `SentenceView.svelte`.
 pub fn term_spans_by_sentence(
     terms: &[Term],
     anki_lemmas: &HashSet<String>,
@@ -145,8 +119,6 @@ pub fn term_spans_by_sentence(
     map
 }
 
-/// Seconds (for seeking, FR-008) + human-readable labels (for display). Replaces
-/// the internal `TimeStamp` which wraps non-serializable `time::Time`.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct TimeStampDto {
     pub start_secs: f32,
@@ -177,8 +149,6 @@ impl SentenceDto {
                 pos: *pos,
                 start: *start,
                 end: *end,
-                // Min over covering terms: an unknown compound outweighs a
-                // known component word.
                 knowledge: term_spans
                     .iter()
                     .filter(|(ts, te, _)| ts < end && te > start)
@@ -204,31 +174,23 @@ impl SentenceDto {
     }
 }
 
-/// The payload for `process_file`/`get_terms`/`terms-refreshed` (contracts/commands.md).
 #[derive(Serialize, Deserialize, Clone)]
 pub struct FileLoadResult {
     pub source_file: SourceFile,
     pub terms: Vec<Term>,
     pub sentences: Vec<SentenceDto>,
     pub file_comprehension: f32,
-    /// Whether Anki filtering removed any terms — gates the per-sentence
-    /// comprehension indicator`).
     pub anki_filter_active: bool,
-    /// Total terms before filtering (`base_terms`), for the file summary's
-    /// "shown / known / total" counts.
     pub total_terms: usize,
-    /// Terms hidden by the ignore list — the known-count hover breakdown.
     pub ignored_terms: usize,
     pub batch_source: crate::batches::BatchSource,
     pub local_video: Option<String>,
     pub subtitle_tracks: Vec<yomine::media::subtitles::SubtitleChoice>,
     pub subtitle_track: Option<String>,
-    /// Notes found already mined from the file outside Yomine.
     #[serde(default)]
     pub mined_before: Option<yomine::anki::mined::MinedBefore>,
 }
 
-/// Persisted `IgnoreFile` fields plus the display-only `exists` + `term_count`.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct IgnoreFileView {
     pub path: String,
@@ -237,16 +199,12 @@ pub struct IgnoreFileView {
     pub term_count: usize,
 }
 
-/// Full ignore-list state that hydrates the modal (`IgnoreListView`): the manual
-/// lemma terms plus the file pills.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct IgnoreListView {
     pub terms: Vec<String>,
     pub files: Vec<IgnoreFileView>,
 }
 
-/// Static POS metadata for filter/label rendering (`get_pos_catalog`). `key` is
-/// `POS::as_key()` (matches `settings.pos_filters` keys); `display_name` is the label.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct PosInfo {
     pub key: String,
@@ -259,8 +217,6 @@ impl PosInfo {
     }
 }
 
-/// The engine keys `DictionaryState` by name; this folds the key in so the
-/// modal gets a flat `{ name, weight, enabled }`.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct DictionaryStateDto {
     pub name: String,
@@ -268,8 +224,6 @@ pub struct DictionaryStateDto {
     pub enabled: bool,
 }
 
-/// `eta_secs` is smoothed backend-side (alpha=0.3, `null` until the first byte
-/// lands); `current_file` is 1-based.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AnalysisProgressDto {
     pub total_files: usize,
@@ -280,8 +234,6 @@ pub struct AnalysisProgressDto {
     pub eta_secs: Option<f32>,
 }
 
-/// `reading` is `None` for pure kana; `count` aliases `frequency` so the UI
-/// can label "occurrences" without re-deriving it.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AnalysisPreviewEntry {
     pub term: String,
@@ -290,13 +242,9 @@ pub struct AnalysisPreviewEntry {
     pub count: u32,
 }
 
-/// Only this lightweight view crosses IPC — the full result (for export) stays
-/// in `AppState.last_analysis`. `total` is the unique-lemma count before the cap.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AnalysisPreview {
     pub entries: Vec<AnalysisPreviewEntry>,
-    /// The lowest-frequency slice (last ≤`PREVIEW_LIMIT` of the same
-    /// frequency-descending list) for the UI's Bottom 250 radio.
     pub bottom: Vec<AnalysisPreviewEntry>,
     pub total: usize,
 }
@@ -318,39 +266,29 @@ pub struct ProfileMutationDto {
     pub requires_relaunch: bool,
 }
 
-/// Aggregated readiness for the setup checklist/banner (`get_setup_status`).
-/// Each field mirrors the matching egui `check_*` in `setup_checklist_modal.rs`.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SetupStatus {
     pub tools_loaded: bool,
     pub anki_connected: bool,
     pub has_field_mapping: bool,
     pub has_frequency_dict: bool,
-    /// ≥1 answers "default dict installed"; >1 answers "additional dicts installed".
     pub frequency_dict_count: usize,
-    /// What the mining mode needs for card media: asbplayer connected, or ffmpeg found.
     pub media_ready: bool,
-    /// yomitan-api reachable (optional item — enables one-click mining).
     pub yomitan_connected: bool,
 }
 
-/// Names the engine's positional `(JlptLevel, BandStats)` tuple — a bare tuple
-/// lands as a JS array.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct JlptBand {
     pub level: String,
     pub stats: BandStats,
 }
 
-/// One frequency band of the knowledge summary; flattens `(String, BandStats)`
-/// to `{ label, stats }` (the label is already the display string, e.g. "<1.5k").
 #[derive(Serialize, Deserialize, Clone)]
 pub struct FrequencyBand {
     pub label: String,
     pub stats: BandStats,
 }
 
-/// Names the engine's tuple vectors so TS deserializes objects, not arrays.
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct KnowledgeSummaryDto {
     pub jlpt: Vec<JlptBand>,
@@ -377,8 +315,6 @@ impl KnowledgeSummaryDto {
     }
 }
 
-/// `status`: `"not-installed"` | `"installed"` (present, latest revision
-/// unknown) | `"up-to-date"` | `"update-available"`.
 #[derive(Serialize, Clone)]
 pub struct RecommendedDictionaryDto {
     pub name: String,
@@ -389,16 +325,13 @@ pub struct RecommendedDictionaryDto {
     pub status: String,
 }
 
-/// A video in the queue, with the show and episode its file name gives, if any.
 #[derive(Serialize, Clone)]
 pub struct QueuedVideoDto {
     pub path: String,
     pub show: Option<String>,
-    /// `S01E05`, or `Episode 5` without a season.
     pub episode: Option<String>,
 }
 
-/// One selectable chapter slice; `id` is what `process_file` takes back, `seen` = mined before.
 #[derive(Serialize, Clone)]
 pub struct EpubPartDto {
     pub id: usize,
@@ -406,7 +339,6 @@ pub struct EpubPartDto {
     pub seen: bool,
 }
 
-/// One ToC chapter for the EPUB picker; oversized chapters carry >1 part.
 #[derive(Serialize, Clone)]
 pub struct EpubChapterDto {
     pub title: String,
@@ -414,25 +346,21 @@ pub struct EpubChapterDto {
     pub parts: Vec<EpubPartDto>,
 }
 
-/// `get_epub_chapters` payload: metadata title + pickable chapters.
 #[derive(Serialize, Clone)]
 pub struct EpubBookDto {
     pub title: String,
     pub chapters: Vec<EpubChapterDto>,
 }
 
-/// One subtitle track of a bound media (issue #105, snake_case for the wire).
 #[derive(Serialize, Clone)]
 pub struct SubtitleTrackDto {
     pub track_number: u32,
     pub file_name: String,
 }
 
-/// Media asbplayer is tracking (`get-bound-media`), for the picker modal.
 #[derive(Serialize, Clone)]
 pub struct BoundMediaDto {
     pub id: String,
-    /// `"streaming"` | `"local"`.
     pub media_type: String,
     pub title: Option<String>,
     pub favicon_url: Option<String>,
@@ -487,8 +415,6 @@ mod tests {
     fn segment_knowledge_from_term_spans() {
         use SegmentKnowledge::*;
 
-        // 気になる人がよく来る: expression 気になる (0..12) overlaps mature 気
-        // (0..3); が (15..18) belongs to no term.
         let sentence = Sentence {
             id: 1,
             source_id: 3,
@@ -506,11 +432,11 @@ mod tests {
             comprehension: 0.0,
         };
         let terms = vec![
-            term("気になる", POS::Expression, 0.2, 0), // not in Anki → Unknown
-            term("気", POS::Noun, 1.0, 0),             // mature, masked by the expression
-            term("人", POS::Noun, 0.0, 12),            // in Anki, unreviewed → New
-            term("よく", POS::Adverb, 1.0, 18),        // ignored (not in Anki) → Mature
-            term("来る", POS::Verb, 0.4, 24),          // in Anki, short interval → Young
+            term("気になる", POS::Expression, 0.2, 0),
+            term("気", POS::Noun, 1.0, 0),
+            term("人", POS::Noun, 0.0, 12),
+            term("よく", POS::Adverb, 1.0, 18),
+            term("来る", POS::Verb, 0.4, 24),
         ];
         let anki: HashSet<String> = ["気", "人", "来る"].iter().map(|s| s.to_string()).collect();
 
@@ -522,7 +448,7 @@ mod tests {
         assert_eq!(
             knowledge,
             vec![
-                Some(Unknown), // the unknown expression outweighs mature 気
+                Some(Unknown),
                 Some(Unknown),
                 Some(Unknown),
                 Some(New),

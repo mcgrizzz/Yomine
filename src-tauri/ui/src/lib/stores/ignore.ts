@@ -4,8 +4,6 @@ import { lastError } from './ui';
 import { languageToolsStatus } from './status';
 import { fileResult } from './file';
 
-/** Drives the term cell's greyed state. Updated optimistically on toggle; the
- * row itself is only dropped from the table on the next refresh. */
 export const ignoredLemmas = writable<Set<string>>(new Set());
 
 export async function refreshIgnoredLemmas(): Promise<void> {
@@ -33,7 +31,6 @@ export async function toggleIgnore(lemma: string): Promise<void> {
 	}
 }
 
-/** The backend re-filters; a returned file means the table updates in place. */
 export async function saveIgnore(terms: string[], files: ipc.IgnoreFile[]): Promise<boolean> {
 	try {
 		const result = await ipc.saveIgnoreList(terms, files);

@@ -1,5 +1,4 @@
 import { showPossibleKnownMatches } from './knowledgeView';
-// The backend owns settings; this store is a local mirror synced on each save.
 
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
@@ -8,13 +7,11 @@ import { type FreqFilterState, posEnabled } from './controls';
 import { refreshMinedState } from './mining';
 
 export const settings = writable<ipc.SettingsData | null>(null);
-/** Every setting's default (`SettingsData::default()`), for Restore Default. */
 export const defaultSettings = writable<ipc.SettingsData | null>(null);
 settings.subscribe((s) => showPossibleKnownMatches.set(s?.show_possible_known_matches ?? true));
 export const setShowPossibleKnownMatches = (show: boolean) =>
 	patchSettings({ show_possible_known_matches: show });
 
-/** Returns false when settings haven't hydrated yet, or when the save failed. */
 async function patchSettings(patch: Partial<ipc.SettingsData>): Promise<boolean> {
 	const s = get(settings);
 	if (!s) return false;
@@ -36,13 +33,11 @@ export async function toggleDarkMode(): Promise<void> {
 	await patchSettings({ dark_mode: !s.dark_mode });
 }
 
-/** Assigns a theme to its preferred slot and switches to it. */
 export const setPreferredTheme = (slot: 'dark' | 'light', id: string) =>
 	patchSettings(
 		slot === 'dark' ? { theme_dark: id, dark_mode: true } : { theme_light: id, dark_mode: false }
 	);
 
-/** Repoints the slots that named a renamed or deleted user theme. */
 export const setThemeSlots = (slots: { theme_dark?: string; theme_light?: string }) =>
 	patchSettings(slots);
 
@@ -52,7 +47,6 @@ export async function toggleSerifFont(): Promise<void> {
 	await patchSettings({ use_serif_font: !s.use_serif_font });
 }
 
-/** One write so a mid-sequence failure can't leave appearance half-applied. */
 export async function saveAppearance(
 	fontScale: number,
 	definitionScale: number,
@@ -70,7 +64,6 @@ export async function saveAppearance(
 export const setMpvPath = (path: string) => patchSettings({ mpv_path: path });
 
 export const miningMode = derived(settings, ($s) => $s?.mining_mode ?? 'asbplayer');
-/** After the backend switched modes, which saved the setting itself. */
 export const mirrorMiningMode = (mode: ipc.MiningMode) =>
 	settings.update((s) => s && { ...s, mining_mode: mode });
 export const setAutoReview = (on: boolean) =>
@@ -93,7 +86,22 @@ export const setAutoMine = (prefs: ipc.AutoMine) =>
 			max_cards: prefs.max_cards === null ? null : Math.max(1, Math.round(prefs.max_cards) || 1),
 			pos_points: { ...prefs.pos_points },
 			jlpt_points: { ...prefs.jlpt_points },
-			skip: { ...prefs.skip }
+			skip: { ...prefs.skip },
+			warn_mined_cards:
+				prefs.warn_mined_cards === null
+					? null
+					: Math.max(1, Math.round(prefs.warn_mined_cards) || 1)
+		}
+	});
+
+export const setPoolMine = (pool: ipc.PoolMine) =>
+	patchSettings({
+		pool: {
+			roots: [...pool.roots],
+			excluded: [...pool.excluded],
+			skip_mined_cards:
+				pool.skip_mined_cards === null ? null : Math.max(1, Math.round(pool.skip_mined_cards) || 1),
+			max_cards: pool.max_cards === null ? null : Math.max(1, Math.round(pool.max_cards) || 1)
 		}
 	});
 
@@ -106,7 +114,6 @@ export const saveShowMatching = (key: string, matching: boolean) =>
 export const setAsbplayerPollSecs = (secs: number) =>
 	patchSettings({ asbplayer_poll_secs: Math.max(1, Math.round(secs) || 1) });
 
-/** Persists the port AND restarts a running server on it. */
 export async function saveWebsocketPort(port: number): Promise<boolean> {
 	try {
 		await ipc.setWebsocketPort(port);
@@ -164,7 +171,6 @@ export const saveTextFilters = (
 		text_filters: filters.map((f) => ({ ...f }))
 	});
 
-/** Saving both persists the defaults and applies them to the live table. */
 export async function savePosFilters(filters: Record<string, boolean>): Promise<boolean> {
 	try {
 		if (!(await patchSettings({ pos_filters: { ...filters } }))) return false;

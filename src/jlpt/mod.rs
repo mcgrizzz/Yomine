@@ -10,7 +10,6 @@ use crate::segmentation::word::POS;
 
 const JLPT_JSON: &str = include_str!("../../assets/jlpt_vocab.json");
 
-/// Declaration order is easiest → hardest, so `Ord::min` picks the easier level.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum JlptLevel {
     N5,
@@ -21,7 +20,6 @@ pub enum JlptLevel {
 }
 
 impl JlptLevel {
-    /// Display order, easiest (N5) to hardest (N1).
     pub const ALL: [JlptLevel; 5] =
         [JlptLevel::N5, JlptLevel::N4, JlptLevel::N3, JlptLevel::N2, JlptLevel::N1];
 
@@ -38,7 +36,6 @@ impl JlptLevel {
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct JlptEntry {
-    /// Kanji form. May be empty for kana-only words.
     pub kanji: String,
     pub kana: String,
     pub level: JlptLevel,
@@ -47,7 +44,6 @@ pub struct JlptEntry {
 
 pub struct JlptDatabase {
     entries: Vec<JlptEntry>,
-    /// (form, hiragana reading) → level; keyed under both kanji and kana spellings.
     index: HashMap<(String, String), JlptLevel>,
 }
 

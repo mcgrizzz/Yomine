@@ -38,10 +38,10 @@
 			Object.entries(a.pos_points).filter(([key]) => !(key in POS_ALIASES))
 		),
 		jlpt_points: Object.fromEntries(JLPT_LEVELS.map((l) => [l, a.jlpt_points[l] ?? 0])),
-		skip: { ...a.skip }
+		skip: { ...a.skip },
+		warn_mined_cards: a.warn_mined_cards
 	});
 
-	// Replaced from the saved settings each time the dialog opens.
 	const form = settingsDraft<AutoMine>({
 		open: autoModalOpen,
 		initial: {
@@ -58,7 +58,8 @@
 				english_loanword: false,
 				made_in_japan_loanword: false,
 				other_loanword: false
-			}
+			},
+			warn_mined_cards: null
 		},
 		load: () => {
 			const saved = $settings?.auto_mine ?? $defaultSettings?.auto_mine;
@@ -76,6 +77,8 @@
 			draft.limit <= 50 &&
 			Number.isInteger(draft.min_score) &&
 			(draft.max_cards === null || (Number.isInteger(draft.max_cards) && draft.max_cards >= 1)) &&
+			(draft.warn_mined_cards === null ||
+				(Number.isInteger(draft.warn_mined_cards) && draft.warn_mined_cards >= 1)) &&
 			[...Object.values(draft.pos_points), ...Object.values(draft.jlpt_points)].every(pointsValid)
 	);
 
@@ -134,8 +137,6 @@
 
 		<section>
 			<h3>Cards per video</h3>
-			<!-- Each card's radio carries keyboard selection; clicks and typing anywhere in the
-			     card select it too. -->
 			<div class="choices" role="radiogroup" aria-label="Cards per video">
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 				<div
@@ -319,9 +320,37 @@
 				</div>
 			</div>
 		</section>
+
+		<section>
+			<div class="section-head">
+				<h3>Mined before</h3>
+				<span class="hint">Cards in Anki from the video, mined in Yomine or elsewhere.</span>
+			</div>
+			<div class="row flush">
+				Ask before mining a video with
+				<input
+					type="number"
+					min="1"
+					aria-label="Cards mined before"
+					disabled={draft.warn_mined_cards === null}
+					value={draft.warn_mined_cards ?? ''}
+					oninput={(e) => (draft.warn_mined_cards = e.currentTarget.valueAsNumber)}
+				/>
+				or more cards
+				<label class="check">
+					<input
+						type="checkbox"
+						checked={draft.warn_mined_cards === null}
+						onchange={(e) => (draft.warn_mined_cards = e.currentTarget.checked ? null : 1)}
+					/>
+					Never ask
+				</label>
+			</div>
+		</section>
 		{#if !valid}
 			<p class="invalid">
-				⚠ Cards per video must be 1–50, the cap at least 1, and points between -50 and 50
+				⚠ Cards per video must be 1–50, the cap and mined-before count at least 1, and points
+				between -50 and 50
 			</p>
 		{/if}
 	</div>
@@ -413,6 +442,9 @@
 		padding-left: 1.55rem;
 		font-size: 0.875rem;
 	}
+	.row.flush {
+		padding-left: 0;
+	}
 	.skips {
 		display: flex;
 		flex-direction: column;
@@ -468,7 +500,6 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		column-gap: 1rem;
 	}
-	/* Name, points and remove share one track set, so inputs align across every column. */
 	.point-row {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 4.25rem 1.75rem;

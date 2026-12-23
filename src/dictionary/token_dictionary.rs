@@ -51,13 +51,10 @@ impl DictType {
         }
     }
 
-    // lemma_form index, lemma_reading index
     pub fn lemma_indices(&self) -> (usize, usize) {
         match self {
             DictType::Unidic => (10, 11),
-            DictType::Ipadic => {
-                (6, 8) //8 is the surface form reading.. sometimes? Let's use unidic for now
-            }
+            DictType::Ipadic => (6, 8),
         }
     }
 }
@@ -66,7 +63,6 @@ fn cleanup_files(folder_path: &Path, keep_files: &[&str]) -> Result<(), YomineEr
     let keep_paths: Vec<PathBuf> = keep_files.iter().map(|f| folder_path.join(f)).collect();
     println!("Cleaning up intermediate files...");
 
-    // Iterate through all files and directories in the folder
     for entry in fs::read_dir(folder_path).map_err(|e| {
         YomineError::Custom(format!("Failed to read directory during cleanup: {}", e))
     })? {
@@ -75,12 +71,10 @@ fn cleanup_files(folder_path: &Path, keep_files: &[&str]) -> Result<(), YomineEr
         })?;
         let path = entry.path();
 
-        // Skip the files we want to keep
         if keep_paths.contains(&path) {
             continue;
         }
 
-        // Remove directories or files
         if path.is_dir() {
             fs::remove_dir_all(&path).map_err(|e| {
                 YomineError::Custom(format!(
@@ -158,7 +152,6 @@ fn extract_and_finalize(
     fs::rename(inner_path.join("NOTICE"), extract_path.join("NOTICE"))
         .map_err(|e| YomineError::Custom(format!("Failed to move NOTICE file: {}", e)))?;
 
-    //Clean up extra files
     callback_message("Cleaning up temporary files", progress_callback);
     let keep_files = ["system.dic.zst", "BSD", "NOTICE"];
     cleanup_files(extract_path, &keep_files)?;
@@ -241,8 +234,6 @@ fn callback_message(message: &str, callback: &Option<Box<dyn Fn(String) + Send>>
 }
 
 pub fn is_all_kana(word: &str) -> bool {
-    word.chars().all(|c| {
-        (c >= '\u{3040}' && c <= '\u{309F}') || //Hiragana
-            (c >= '\u{30A0}' && c <= '\u{30FF}') //Katakana
-    })
+    word.chars()
+        .all(|c| (c >= '\u{3040}' && c <= '\u{309F}') || (c >= '\u{30A0}' && c <= '\u{30FF}'))
 }

@@ -27,7 +27,7 @@ pub enum POS {
     Adverb,
     Determiner,
     Preposition,
-    Postposition, // Like auxiliary verbs
+    Postposition,
     Verb,
     SuruVerb,
     Copula,
@@ -141,7 +141,6 @@ impl POS {
         }
     }
 
-    /// Every variant, in display order. Canonical source for POS catalogs/filters.
     pub fn all() -> &'static [POS] {
         use POS::*;
         &[
@@ -180,7 +179,6 @@ pub enum CitationProvenance {
     ValidatedDeinflection,
     AuxiliaryHead,
     LexicalException,
-    /// A derived verb the user mines as its own term (読める, not 読む).
     DerivedForm,
 }
 
@@ -199,7 +197,7 @@ pub struct Word {
     pub lemma_hatsuon: String,
     pub part_of_speech: POS,
     pub tokens: Vec<UnidicToken>,
-    pub main_word: Option<UnidicToken>, // Optional core for the word (e.g., "勉強" in "勉強します")
+    pub main_word: Option<UnidicToken>,
 }
 
 impl Word {
@@ -211,7 +209,6 @@ impl Word {
         self.main_word.as_ref().map_or_else(|| self.byte_span(), |m| (m.start_byte, m.end_byte))
     }
 
-    /// Byte span of the whole word in its source sentence.
     pub fn byte_span(&self) -> (usize, usize) {
         (
             self.tokens.first().map_or(0, |t| t.start_byte),

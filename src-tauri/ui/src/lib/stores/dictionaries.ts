@@ -6,7 +6,6 @@ import { settings } from './settings';
 
 export type DictionaryRow = ipc.DictionaryState & { hidden: boolean };
 
-/** Saves the batch; the backend publishes the reprocessed file via `terms-refreshed`. */
 export async function saveDictionaryStates(entries: DictionaryRow[]): Promise<boolean> {
 	try {
 		await ipc.setDictionaryStates(
@@ -35,11 +34,8 @@ export async function saveDictionaryStates(entries: DictionaryRow[]): Promise<bo
 	}
 }
 
-/** `null` until the first successful check. Checked at launch and via the
- * modal's manual button only — the check hits the network. */
 export const recommendedDicts = writable<ipc.RecommendedDictionary[] | null>(null);
 
-/** A failed check keeps the previous value; the modal surfaces failures inline. */
 export async function refreshRecommendedDicts(): Promise<void> {
 	if (get(languageToolsStatus) !== 'ready') return;
 	try {

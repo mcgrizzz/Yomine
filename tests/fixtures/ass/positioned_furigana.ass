@@ -1,0 +1,32 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Text,M PLUS 1 Medium,64.9,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2.5,0,7,0,0,0,1
+Style: Furigana,M PLUS 1 Medium,25.9,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1.9,0,7,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 1,0:00:02.77,0:00:04.61,Text,,0,0,0,,{\pos(694.3,973.3)}（
+Dialogue: 1,0:00:02.77,0:00:04.61,Text,,0,0,0,,{\pos(739.1,973.3)}剣聖
+Dialogue: 2,0:00:02.77,0:00:04.61,Furigana,,0,0,0,,{\pos(744.5,957.3)}けんせい
+Dialogue: 1,0:00:02.77,0:00:04.61,Text,,0,0,0,,{\pos(828.7,973.3)}）ねえねえ\hあの
+Dialogue: 1,0:00:02.77,0:00:04.61,Text,,0,0,0,,{\pos(1154.7,973.3)}子
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(780.1,884.8)}我
+Dialogue: 2,0:05:31.31,0:05:34.89,Furigana,,0,0,0,,{\pos(794.1,868.1)}わ
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(824.9,884.8)}が
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(869.7,884.8)}輩
+Dialogue: 2,0:05:31.31,0:05:34.89,Furigana,,0,0,0,,{\pos(873.8,868.1)}はい
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(914.5,884.8)}に
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(1004.1,884.8)}てれば
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(959.3,884.8)}勝
+Dialogue: 2,0:05:31.31,0:05:34.89,Furigana,,0,0,0,,{\pos(972.6,868.1)}か
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(869.4,973.9)}称号
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(735,973.9)}勇者
+Dialogue: 2,0:05:31.31,0:05:34.89,Furigana,,0,0,0,,{\pos(745,957.9)}ゆうしゃ
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(824.6,973.9)}の
+Dialogue: 2,0:05:31.31,0:05:34.89,Furigana,,0,0,0,,{\pos(868.3,957.9)}しょうごう
+Dialogue: 1,0:05:31.31,0:05:34.89,Text,,0,0,0,,{\pos(959,973.9)}をやろうぞ

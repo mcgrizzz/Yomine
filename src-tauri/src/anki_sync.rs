@@ -1,6 +1,3 @@
-//! Syncs Yomine's copy of the Anki collection, then brings the loaded file's table and the
-//! mined state up to date with it.
-
 use std::{
     collections::HashSet,
     sync::{
@@ -47,20 +44,15 @@ use crate::{
 };
 
 pub(crate) enum Refresh {
-    /// After Anki changed: rows mined or ignored since the last full refresh stay shown.
     Live,
-    /// 🔄: the ignore list and Anki's cards both apply to every row.
     Full,
 }
 
 pub(crate) enum RefreshOutcome {
     Done,
-    /// Yomine's copy has no cards; only 🔄 reports it, to avoid a banner before setup.
     NoVocab,
 }
 
-/// Syncs, and refreshes the table live when the copy changed. `progress` shows the Anki
-/// spinner while it runs.
 pub(crate) async fn sync(app: &AppHandle, progress: bool) -> Result<(), String> {
     let mapping =
         app.state::<Mutex<AppState>>().lock().unwrap().settings.anki_model_mappings.clone();
@@ -78,12 +70,10 @@ pub(crate) async fn sync(app: &AppHandle, progress: bool) -> Result<(), String> 
     Ok(())
 }
 
-/// Set while Tsunagi's event stream is connected, which makes background syncs unneeded.
 static FOLLOWING: AtomicBool = AtomicBool::new(false);
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 
-/// A sync in the background, for a moment Anki may have changed.
 pub(crate) fn hint(app: &AppHandle) {
     if FOLLOWING.load(Ordering::Relaxed) {
         return;
@@ -91,8 +81,6 @@ pub(crate) fn hint(app: &AppHandle) {
     sync_in_background(app);
 }
 
-/// A sync in the background even while following Tsunagi, whose events report changes made
-/// in Anki, not Yomine's own (new mappings).
 pub(crate) fn sync_in_background(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -102,9 +90,6 @@ pub(crate) fn sync_in_background(app: &AppHandle) {
     });
 }
 
-/// Follows Tsunagi's event stream while the configured connection is Tsunagi, so changes
-/// reach Yomine's copy as they happen. Logs only when following starts or stops, or the
-/// reason it can't changes.
 pub(crate) fn follow_events(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut last_failure = None;
@@ -143,7 +128,6 @@ async fn apply_events(
     mut receiver: tokio::sync::mpsc::UnboundedReceiver<NoteEvent>,
 ) {
     while let Some(first) = receiver.recv().await {
-        // Messages that arrived during the last sync are applied together.
         let mut events = vec![first];
         while let Ok(event) = receiver.try_recv() {
             events.push(event);
@@ -184,14 +168,11 @@ async fn apply_events(
     }
 }
 
-/// Rebuilds the known words from Yomine's copy, re-filters the loaded file against them
-/// and pushes the mined state.
 pub(crate) async fn refresh(app: &AppHandle, mode: Refresh) -> Result<RefreshOutcome, String> {
     let state = app.state::<Mutex<AppState>>();
     let (tools, frequency_manager, known_interval) = {
         let guard = state.lock().unwrap();
         let Some(tools) = guard.language_tools.clone() else {
-            // Known words are built from the copy once the tools load.
             return match mode {
                 Refresh::Live => Ok(RefreshOutcome::Done),
                 Refresh::Full => Err("Language tools are still loading".to_string()),
@@ -280,8 +261,6 @@ pub(crate) async fn refresh(app: &AppHandle, mode: Refresh) -> Result<RefreshOut
     Ok(RefreshOutcome::Done)
 }
 
-/// Lemmas mined from a source: Yomine's record of the notes it created, and those the
-/// running batch hasn't recorded yet.
 fn mined_lemmas(fingerprint: &str) -> Vec<String> {
     let mut lemmas = mined::mined_terms(fingerprint);
     if let Ok(collection) = db::with(|conn| db::anki::active_collection(conn)) {

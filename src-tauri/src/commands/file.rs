@@ -1,5 +1,3 @@
-//! File / mining commands (contracts/commands.md "File / mining").
-
 use std::{
     path::PathBuf,
     sync::{
@@ -69,13 +67,10 @@ use crate::{
     },
 };
 
-/// egui uses id 3 for ad-hoc opened files; match it so downstream ids align.
 const DEFAULT_SOURCE_FILE_ID: u32 = 3;
 
-/// Build a `FileLoadResult` from the stored file state (sentences → DTOs).
 pub(crate) fn load_result(file: &FileData) -> Option<FileLoadResult> {
     let source_file = file.source_file.clone()?;
-    // base_terms (not the filtered `terms`) so known/ignored words color too.
     let spans = term_spans_by_sentence(&file.base_terms, &file.anki_known_lemmas);
     Some(FileLoadResult {
         source_file,
@@ -97,9 +92,6 @@ pub(crate) fn load_result(file: &FileData) -> Option<FileLoadResult> {
     })
 }
 
-/// Construct a `SourceFile` from a filesystem path, parsing title/creator from the
-/// path, its folders included. EPUBs prefer the metadata title
-/// and carry the picker's selection label for the top bar and recents to render.
 fn source_file_from_path(
     path: &str,
     epub_chapters: Option<Vec<usize>>,
@@ -143,7 +135,6 @@ async fn pick_path(
     Ok(chosen.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
-/// Native open dialog (FR: file selection). Returns the chosen paths, empty if cancelled.
 #[tauri::command]
 pub async fn open_file_dialog(app: AppHandle) -> Result<Vec<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -177,25 +168,22 @@ pub async fn open_folder_dialog(app: AppHandle) -> Result<Option<String>, String
     Ok(chosen.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
-/// The videos among opened files and folders, in the order the queue plays them.
 #[tauri::command]
 pub async fn list_videos(paths: Vec<PathBuf>) -> Vec<QueuedVideoDto> {
-    subtitles::videos_in(&paths)
-        .iter()
-        .map(|path| {
-            let path = path.display().to_string();
-            let media = filename_parser::parse_filename(&path);
-            match (&media, media.episode_label()) {
-                (MediaType::TvShow { title, .. }, Some(episode)) => {
-                    QueuedVideoDto { path, show: Some(title.clone()), episode: Some(episode) }
-                }
-                _ => QueuedVideoDto { path, show: None, episode: None },
-            }
-        })
-        .collect()
+    subtitles::videos_in(&paths).iter().map(|path| queued_video(path)).collect()
 }
 
-/// Book title + pickable chapters for the EPUB chapter picker.
+pub(crate) fn queued_video(path: &std::path::Path) -> QueuedVideoDto {
+    let path = path.display().to_string();
+    let media = filename_parser::parse_filename(&path);
+    match (&media, media.episode_label()) {
+        (MediaType::TvShow { title, .. }, Some(episode)) => {
+            QueuedVideoDto { path, show: Some(title.clone()), episode: Some(episode) }
+        }
+        _ => QueuedVideoDto { path, show: None, episode: None },
+    }
+}
+
 #[tauri::command]
 pub async fn get_epub_chapters(path: String) -> Result<EpubBookDto, String> {
     let (title, chapters) = yomine::epub::list_chapters(&path).map_err(|e| e.to_string())?;
@@ -221,7 +209,6 @@ pub async fn get_epub_chapters(path: String) -> Result<EpubBookDto, String> {
     })
 }
 
-/// Part ids already mined for this book.
 fn epub_history(path: &str) -> Vec<usize> {
     db::with(|conn| db::sources::epub_parts_seen(conn, path)).unwrap_or_else(|e| {
         eprintln!("{e}");
@@ -229,7 +216,6 @@ fn epub_history(path: &str) -> Vec<usize> {
     })
 }
 
-/// Video picker for the MPV launcher (issue #89).
 #[tauri::command]
 pub async fn open_video_dialog(app: AppHandle) -> Result<Option<String>, String> {
     pick_path(
@@ -241,7 +227,6 @@ pub async fn open_video_dialog(app: AppHandle) -> Result<Option<String>, String>
     .await
 }
 
-/// Executable picker for the MPV launcher's "Locate mpv…" flow (issue #89).
 #[tauri::command]
 pub async fn open_executable_dialog(app: AppHandle) -> Result<Option<String>, String> {
     let dialog = app.dialog().file();
@@ -250,8 +235,6 @@ pub async fn open_executable_dialog(app: AppHandle) -> Result<Option<String>, St
     pick_path(dialog).await
 }
 
-/// Parse + segment + filter a source file (cached Anki snapshot, offline-safe) and
-/// return the minable terms + sentence DTOs. Stores the result in `AppState`.
 #[tauri::command]
 pub async fn process_file(
     app: AppHandle,
@@ -265,16 +248,12 @@ pub async fn process_file(
     load_file(app, state, source_file, None, progress).await
 }
 
-/// A file opened as a video: its subtitles, and the id of the one to load.
 struct OpenedVideo {
     path: PathBuf,
     tracks: Vec<SubtitleChoice>,
     track: String,
 }
 
-/// Opens a video by loading its subtitles (a file beside it, or an embedded track) with the
-/// video paired. `track` picks a subtitle by id; `None` takes the Japanese one with the most
-/// lines.
 #[tauri::command]
 pub async fn open_video(
     app: AppHandle,
@@ -287,67 +266,86 @@ pub async fn open_video(
     let ffmpeg_path = { state.lock().unwrap().settings.ffmpeg_path.clone() };
     let video = PathBuf::from(&path);
     let found = video.clone();
-    let wanted = track.clone();
-    // Extracting an embedded track reads the whole video, so files beside it come first,
-    // then the probe's language and cue counts decide, and only the chosen track is
-    // extracted.
-    let (all, tracks, chosen) = tauri::async_runtime::spawn_blocking(move || {
-        let beside = subtitles::sidecars(&found);
-        let (all, ffmpeg) = if beside.iter().any(subtitles::is_candidate) {
-            (beside, None)
-        } else {
-            let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
-            let ffmpeg = ffmpeg::find(configured.map(std::path::Path::new)).ok_or(
-                "Opening a video needs ffmpeg. Download it in Settings → Local media.".to_string(),
-            )?;
-            let info = ffmpeg.probe(&found).map_err(|e| e.to_string())?;
-            let mut all = beside;
-            all.extend(subtitles::embedded(&found, &info).map_err(|e| e.to_string())?);
-            (all, Some(ffmpeg))
-        };
-        let mut tracks: Vec<SubtitleChoice> =
-            all.iter().filter(|t| subtitles::is_candidate(t)).cloned().collect();
-        let loadable = || tracks.iter().filter(|t| t.path.is_some());
-        let uncounted = loadable().count() > 1 && loadable().any(|t| t.lines == 0);
-        if let (Some(ffmpeg), true, None) = (&ffmpeg, uncounted, &wanted) {
-            subtitles::extract(ffmpeg, &found, &mut tracks).map_err(|e| e.to_string())?;
-        }
-        let chosen = match &wanted {
-            Some(id) => tracks.iter().position(|t| &t.id == id && t.path.is_some()),
-            None => subtitles::default_choice(&tracks)
-                .and_then(|c| tracks.iter().position(|t| t.id == c.id)),
-        };
-        if let (Some(ffmpeg), Some(i)) = (&ffmpeg, chosen) {
-            subtitles::extract(ffmpeg, &found, &mut tracks[i..=i]).map_err(|e| e.to_string())?;
-        }
-        Ok::<_, String>((all, tracks, chosen))
+    let VideoSubtitles { all, tracks, chosen } = tauri::async_runtime::spawn_blocking(move || {
+        video_subtitles(&found, track.as_deref(), &ffmpeg_path)
     })
     .await
     .map_err(|e| e.to_string())??;
-
-    let chosen = chosen.map(|i| &tracks[i]);
-    let Some(chosen) = chosen else {
-        let name = video.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(path);
-        let others = subtitles::other_languages(&all);
-        let has = if others.is_empty() {
-            "no .srt or .ass file beside it with the same name, and no embedded text track".into()
-        } else {
-            format!("only {} subtitles", others.join(", "))
-        };
-        return Err(format!(
-            "{name} has no Japanese subtitles to mine ({has}). Put a Japanese .srt or .ass \
-             beside it with the same name."
-        ));
+    let Some(chosen) = chosen.map(|i| &tracks[i]) else {
+        return Err(no_japanese_subtitles(&video, &all));
     };
-    let subtitle_path =
-        chosen.path.clone().expect("chosen tracks have a file").display().to_string();
-    let mut source_file = source_file_from_path(&subtitle_path, None, None);
-    let named = source_file_from_path(&path, None, None);
-    source_file.title = named.title;
-    source_file.creator = named.creator;
+    let source_file = video_source_file(&path, chosen);
     let track = chosen.id.clone();
     load_file(app, state, source_file, Some(OpenedVideo { path: video, tracks, track }), progress)
         .await
+}
+
+pub(crate) struct VideoSubtitles {
+    pub all: Vec<SubtitleChoice>,
+    pub tracks: Vec<SubtitleChoice>,
+    pub chosen: Option<usize>,
+}
+
+pub(crate) fn video_subtitles(
+    video: &std::path::Path,
+    wanted: Option<&str>,
+    ffmpeg_path: &str,
+) -> Result<VideoSubtitles, String> {
+    let beside = subtitles::sidecars(video);
+    let (all, ffmpeg) = if beside.iter().any(subtitles::is_candidate) {
+        (beside, None)
+    } else {
+        let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
+        let ffmpeg = ffmpeg::find(configured.map(std::path::Path::new)).ok_or(
+            "Opening a video needs ffmpeg. Download it in Settings → Local media.".to_string(),
+        )?;
+        let info = ffmpeg.probe(video).map_err(|e| e.to_string())?;
+        let mut all = beside;
+        all.extend(subtitles::embedded(video, &info).map_err(|e| e.to_string())?);
+        (all, Some(ffmpeg))
+    };
+    let mut tracks: Vec<SubtitleChoice> =
+        all.iter().filter(|t| subtitles::is_candidate(t)).cloned().collect();
+    let loadable = || tracks.iter().filter(|t| t.path.is_some());
+    let uncounted = loadable().count() > 1 && loadable().any(|t| t.lines == 0);
+    if let (Some(ffmpeg), true, None) = (&ffmpeg, uncounted, wanted) {
+        subtitles::extract(ffmpeg, video, &mut tracks).map_err(|e| e.to_string())?;
+    }
+    let chosen = match wanted {
+        Some(id) => tracks.iter().position(|t| t.id == id && t.path.is_some()),
+        None => subtitles::default_choice(&tracks)
+            .and_then(|c| tracks.iter().position(|t| t.id == c.id)),
+    };
+    if let (Some(ffmpeg), Some(i)) = (&ffmpeg, chosen) {
+        subtitles::extract(ffmpeg, video, &mut tracks[i..=i]).map_err(|e| e.to_string())?;
+    }
+    Ok(VideoSubtitles { all, tracks, chosen })
+}
+
+pub(crate) fn no_japanese_subtitles(video: &std::path::Path, all: &[SubtitleChoice]) -> String {
+    let name = video
+        .file_name()
+        .map_or_else(|| video.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let others = subtitles::other_languages(all);
+    let has = if others.is_empty() {
+        "no .srt or .ass file beside it with the same name, and no embedded text track".into()
+    } else {
+        format!("only {} subtitles", others.join(", "))
+    };
+    format!(
+        "{name} has no Japanese subtitles to mine ({has}). Put a Japanese .srt or .ass beside \
+         it with the same name."
+    )
+}
+
+pub(crate) fn video_source_file(video: &str, chosen: &SubtitleChoice) -> SourceFile {
+    let subtitle_path =
+        chosen.path.clone().expect("chosen tracks have a file").display().to_string();
+    let mut source_file = source_file_from_path(&subtitle_path, None, None);
+    let named = source_file_from_path(video, None, None);
+    source_file.title = named.title;
+    source_file.creator = named.creator;
+    source_file
 }
 
 async fn load_file(
@@ -375,8 +373,6 @@ async fn load_file(
 
     let _ = progress.send(LoadingMessage::new("Processing file..."));
 
-    // Segmentation blocks the async runtime briefly, but the UI is a separate
-    // webview process — nothing user-visible freezes.
     let (base_terms, filter_result, sentences, file_comprehension) =
         process_source_file(&source_file, &tools, &filters, anki_state)
             .await
@@ -403,8 +399,6 @@ async fn load_file(
     let (subtitle_tracks, subtitle_track) =
         video.map_or((Vec::new(), None), |v| (v.tracks, Some(v.track)));
 
-    // Lemmas Anki already knew — kept so an ignore-list change can re-filter
-    // without re-querying Anki.
     let anki_known_lemmas =
         filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
 
@@ -431,8 +425,6 @@ async fn load_file(
     payload.mined_before = mined_before;
     drop(guard);
 
-    // The table shows the cached Anki snapshot immediately; if Anki is live,
-    // refresh against it in the background via `terms-refreshed`.
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
         if yomine::anki::reachable().await {
@@ -453,10 +445,6 @@ async fn load_file(
     Ok(payload)
 }
 
-/// Fetch a media's subtitles from asbplayer and run them through the same
-/// pipeline as a file (cue timings preserved, so seek/👁 work). Cues are also
-/// saved as an `.srt` so the session lands in recents and reopens without
-/// asbplayer. `track_numbers = None` loads all tracks.
 #[tauri::command]
 pub async fn load_asbplayer_media(
     app: AppHandle,
@@ -527,8 +515,6 @@ fn without_page_title<'a>(stem: &'a str, page_title: &str) -> &'a str {
     }
 }
 
-/// The shared asbplayer-load path — the command above (picker, with progress)
-/// and the follow-mode background loop (no progress channel) both use it.
 pub(crate) async fn load_asbplayer_into_state(
     app: &AppHandle,
     player: &PlayerHandle,
@@ -580,8 +566,6 @@ pub(crate) async fn load_asbplayer_into_state(
             .to_string());
     }
 
-    // Save the cues as a real .srt (best-effort): the session then lands in
-    // recents and reopens without asbplayer.
     let title = if title.trim().is_empty() { "asbplayer video".to_string() } else { title };
     let (stem, display_title, creator) = match &file_name {
         Some(name) => {
@@ -665,7 +649,6 @@ pub(crate) async fn load_asbplayer_into_state(
     let payload = load_result(&guard.file).expect("file just stored has a source_file");
     drop(guard);
 
-    // Same background live-Anki refresh as `process_file`.
     let app_handle = app.clone();
     tauri::async_runtime::spawn(async move {
         if yomine::anki::reachable().await {
@@ -688,8 +671,6 @@ pub(crate) async fn load_asbplayer_into_state(
     Ok(payload)
 }
 
-/// Manual "reapply ignorelist and Anki filters" (egui's top-bar 🔄 / F5 / Cmd+R
-/// → `RequestRefresh`). The updated file arrives via the `terms-refreshed` event.
 #[tauri::command]
 pub async fn refresh_terms(app: AppHandle) -> Result<(), String> {
     anki_sync::sync(&app, true).await?;
@@ -701,13 +682,11 @@ pub async fn refresh_terms(app: AppHandle) -> Result<(), String> {
     }
 }
 
-/// Re-fetch the currently loaded file (e.g. after a UI reload). `null` if none.
 #[tauri::command]
 pub fn get_terms(state: State<'_, Mutex<AppState>>) -> Option<FileLoadResult> {
     load_result(&state.lock().unwrap().file)
 }
 
-/// Re-run the full pipeline on the loaded file from its on-disk source
 #[tauri::command]
 pub async fn reload_current_file(
     app: AppHandle,
@@ -789,36 +768,66 @@ pub async fn reload_current_file(
     Ok(payload)
 }
 
-/// Records the load in history: the source, the recent-files entry, and any EPUB
-/// parts, and returns the video paired with the source. Failures are only logged, so
-/// history never fails an otherwise-good load.
+pub(crate) struct SourceRecord {
+    fingerprint: String,
+    kind: &'static str,
+    title: String,
+    creator: Option<String>,
+    char_count: usize,
+    runtime_ms: Option<i64>,
+    lines: Vec<String>,
+}
+
+impl SourceRecord {
+    pub fn new(source_file: &SourceFile, sentences: &[Sentence]) -> Self {
+        Self {
+            fingerprint: crate::batches::BatchSource::new(source_file, sentences).fingerprint,
+            kind: match source_file.file_type {
+                SourceFileType::SRT | SourceFileType::SSA => "subtitles",
+                SourceFileType::TXT => "text",
+                SourceFileType::EPUB => "epub",
+                SourceFileType::Other(_) => "other",
+            },
+            title: source_file.title.clone(),
+            creator: source_file.creator.clone(),
+            char_count: sentences.iter().map(|s| s.text.chars().count()).sum(),
+            runtime_ms: sentences
+                .iter()
+                .filter_map(|s| s.timestamp.as_ref())
+                .map(|t| (t.to_secs().1 * 1000.0).round() as i64)
+                .max(),
+            lines: sentences.iter().map(|s| s.text.clone()).collect(),
+        }
+    }
+
+    fn info(&self) -> db::sources::SourceInfo<'_> {
+        db::sources::SourceInfo {
+            fingerprint: &self.fingerprint,
+            kind: self.kind,
+            title: &self.title,
+            creator: self.creator.as_deref(),
+            char_count: self.char_count,
+            runtime_ms: self.runtime_ms,
+        }
+    }
+
+    fn spawn_match(&self, app: &AppHandle, name: &str) {
+        if self.kind == "subtitles" {
+            let (fingerprint, lines) = (self.fingerprint.clone(), self.lines.clone());
+            crate::media_match::spawn(app.clone(), fingerprint, name.to_string(), lines);
+        }
+    }
+}
+
 fn record_open(
     app: &AppHandle,
     source_file: &SourceFile,
     sentences: &[Sentence],
     term_count: usize,
-    // What the user opened: the video, for subtitles loaded from one.
     opened: &str,
     mode: MiningMode,
 ) -> Option<PathBuf> {
-    let fingerprint = crate::batches::BatchSource::new(source_file, sentences).fingerprint;
-    let info = db::sources::SourceInfo {
-        fingerprint: &fingerprint,
-        kind: match source_file.file_type {
-            SourceFileType::SRT | SourceFileType::SSA => "subtitles",
-            SourceFileType::TXT => "text",
-            SourceFileType::EPUB => "epub",
-            SourceFileType::Other(_) => "other",
-        },
-        title: &source_file.title,
-        creator: source_file.creator.as_deref(),
-        char_count: sentences.iter().map(|s| s.text.chars().count()).sum(),
-        runtime_ms: sentences
-            .iter()
-            .filter_map(|s| s.timestamp.as_ref())
-            .map(|t| (t.to_secs().1 * 1000.0).round() as i64)
-            .max(),
-    };
+    let record = SourceRecord::new(source_file, sentences);
     let path = opened;
     let open = db::sources::Open {
         path,
@@ -832,19 +841,27 @@ fn record_open(
     };
     let parts = source_file.epub_chapters.as_deref().unwrap_or_default();
     let recorded = db::with(|conn| {
-        db::sources::record_open(conn, &info, &open, parts)?;
-        db::sources::video(conn, &fingerprint)
+        db::sources::record_open(conn, &record.info(), &open, parts)?;
+        db::sources::video(conn, &record.fingerprint)
     });
-    if info.kind == "subtitles" {
-        let lines = sentences.iter().map(|s| s.text.clone()).collect();
-        crate::media_match::spawn(app.clone(), fingerprint.clone(), opened.to_string(), lines);
-    }
+    record.spawn_match(app, opened);
     recorded
         .unwrap_or_else(|e| {
             eprintln!("Failed to record the file in history: {e}");
             None
         })
         .map(PathBuf::from)
+}
+
+pub(crate) fn record_unopened(app: &AppHandle, record: &SourceRecord, video: &str) {
+    let recorded = db::with(|conn| {
+        db::sources::upsert(conn, &record.info())?;
+        db::sources::set_video(conn, &record.fingerprint, Some(video))
+    });
+    if let Err(e) = recorded {
+        eprintln!("Failed to record the source in history: {e}");
+    }
+    record.spawn_match(app, video);
 }
 
 fn remember_video(
@@ -859,8 +876,6 @@ fn remember_video(
     }
 }
 
-/// Switches the mining mode. The loaded file is kept for the mode left, and `restore`
-/// brings back the one kept for `mode`; otherwise, or with none kept, nothing is loaded.
 #[tauri::command]
 pub fn switch_mining_mode(
     app: AppHandle,
@@ -897,7 +912,6 @@ pub fn switch_mining_mode(
     drop(guard);
     crate::background::FOLLOW_WAKE.notify_one();
     let _ = app.emit(names::SETTINGS_CHANGED, settings);
-    // The kept file missed any Anki changes made meanwhile.
     tauri::async_runtime::spawn(async move {
         if let Err(e) = anki_sync::refresh(&app, anki_sync::Refresh::Live).await {
             eprintln!("Anki refresh: {e}");
@@ -906,8 +920,6 @@ pub fn switch_mining_mode(
     Ok(result)
 }
 
-/// Pairs a video with the loaded file, or unpairs it with `None`. The pairing is kept
-/// with the source, so reopening the same subtitles finds the video again.
 #[tauri::command]
 pub fn pair_video(
     state: State<'_, Mutex<AppState>>,
@@ -923,8 +935,6 @@ pub fn pair_video(
     Ok(load_result(&guard.file))
 }
 
-/// Recent files, most recent first: each path's latest load,
-/// for paths that still exist.
 #[tauri::command]
 pub async fn get_recent_files() -> Vec<RecentFileEntry> {
     // Checking a path on a network share can take a while, and would hold up the window.
@@ -942,9 +952,6 @@ pub async fn get_recent_files() -> Vec<RecentFileEntry> {
     recent.await.unwrap_or_default()
 }
 
-/// Write cues to `<app data>/asbplayer_subtitles/<sanitized title>.srt`
-/// (overwriting — reloading the same video updates its recents entry in place).
-/// Best-effort: a write failure just skips the recents integration.
 fn save_subtitles_srt(
     subtitles: &[yomine::websocket::RemoteSubtitle],
     title: &str,

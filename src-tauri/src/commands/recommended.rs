@@ -1,10 +1,10 @@
-//! Dictionary-manager commands (issue #100). Every mutation ends in
-//! `dictionary::reload_and_swap` so manager, per-term frequencies, and
-//! knowledge summary stay consistent.
-
 use std::{
     collections::HashMap,
     fs,
+    path::{
+        Path,
+        PathBuf,
+    },
     sync::Mutex,
 };
 
@@ -32,9 +32,6 @@ use crate::{
     state::AppState,
 };
 
-/// Catalog with install/update state resolved. Remote manifest first, baked
-/// copy as offline fallback; cached in `AppState` so installs can resolve
-/// their download URL by title.
 #[tauri::command]
 pub async fn get_recommended_dictionaries(
     state: State<'_, Mutex<AppState>>,
@@ -48,7 +45,6 @@ pub async fn get_recommended_dictionaries(
             .unwrap_or_default()
     };
 
-    // Manifest + update-index fetches are blocking reqwest calls — off the runtime.
     let entries =
         tauri::async_runtime::spawn_blocking(move || -> Result<Vec<RecommendedEntry>, String> {
             let mut entries = http::fetch_text(MANIFEST_URL)
@@ -57,7 +53,6 @@ pub async fn get_recommended_dictionaries(
                 .map_or_else(|| parse_manifest(BAKED_MANIFEST), Ok)?;
             for entry in &mut entries {
                 let Some(url) = &entry.index_url else { continue };
-                // Unreachable index just leaves the manifest's static revision.
                 if let Some(rev) = http::fetch_text(url)
                     .ok()
                     .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
@@ -95,9 +90,6 @@ pub async fn get_recommended_dictionaries(
         .collect())
 }
 
-/// Download to a temp file, then replace any installed artifacts of the same
-/// title — an update's new zip name would otherwise extract beside the old
-/// folder and load a duplicate.
 #[tauri::command]
 pub async fn install_recommended_dictionary(
     app: AppHandle,
@@ -124,8 +116,6 @@ pub async fn install_recommended_dictionary(
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let stem = sanitize_stem(&entry.title);
         let dest = dir.join(format!("{stem}.zip"));
-        // Download to `.part` first so a failed update never deletes the working
-        // copy (`.part` is inert: the loader only extracts `*.zip`).
         let tmp = dir.join(format!("{stem}.zip.part"));
 
         let _ = progress_dl.send(LoadingMessage::new(format!("Downloading {}...", entry.name)));
@@ -151,9 +141,6 @@ pub async fn install_recommended_dictionary(
     reload_and_swap(&app, &state, &progress).await
 }
 
-/// Remove any installed dictionary (folder + zip + persisted weight) and
-/// reload. Removing the *last* one makes the reload re-download the engine's
-/// default (JPDB) — engine behavior.
 #[tauri::command]
 pub async fn remove_dictionary(
     app: AppHandle,
@@ -174,7 +161,6 @@ pub async fn remove_dictionary(
         return Err(format!("No installed dictionary titled '{title}' was found on disk"));
     }
 
-    // The dict is gone; its persisted weight/enabled entry goes with it.
     let settings_to_save = {
         let mut guard = state.lock().unwrap();
         guard.settings.frequency_weights.remove(&title);
@@ -185,8 +171,6 @@ pub async fn remove_dictionary(
     reload_and_swap(&app, &state, &progress).await
 }
 
-/// Delete every extracted folder whose `index.json` title matches, plus the
-/// same-stem zip that produced it (the extractor names folders after zip stems).
 fn remove_dictionary_files(title: &str) -> Result<bool, String> {
     let dir = get_frequency_dict_dir();
     let Ok(entries) = fs::read_dir(&dir) else { return Ok(false) };
@@ -206,7 +190,7 @@ fn remove_dictionary_files(title: &str) -> Result<bool, String> {
         }
         fs::remove_dir_all(&path)
             .map_err(|e| format!("Failed to remove {}: {e}", path.display()))?;
-        let zip = path.with_extension("zip");
+        let zip = source_zip(&path);
         if zip.exists() {
             let _ = fs::remove_file(&zip);
         }
@@ -215,7 +199,24 @@ fn remove_dictionary_files(title: &str) -> Result<bool, String> {
     Ok(removed)
 }
 
-/// Strip filesystem-hostile characters from a zip stem (unicode like ㋕ is fine).
 fn sanitize_stem(title: &str) -> String {
     title.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect()
+}
+
+fn source_zip(folder: &Path) -> PathBuf {
+    let mut zip = folder.as_os_str().to_owned();
+    zip.push(".zip");
+    zip.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::source_zip;
+
+    #[test]
+    fn source_zip_keeps_dots_in_the_folder_name() {
+        assert_eq!(source_zip(Path::new("dicts/JPDB v2.2")), Path::new("dicts/JPDB v2.2.zip"));
+    }
 }

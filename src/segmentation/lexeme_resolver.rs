@@ -1,5 +1,3 @@
-//! Which word a spelling denotes *at a given reading*.
-
 use std::sync::Arc;
 
 use vibrato::Tokenizer;
@@ -7,7 +5,6 @@ use vibrato::Tokenizer;
 use super::token_models::UnidicToken;
 use crate::core::utils::normalize_japanese_text;
 
-// (spelling, reading, canonical form, source entry). These do not apply at other readings.
 const SPELLING_ALIASES: &[(&str, &str, &str, &str)] = &[
     ("大人しい", "おとなしい", "大人しい", "JMdict 1414190"),
     ("温和しい", "おとなしい", "大人しい", "JMdict 1414190"),
@@ -28,9 +25,7 @@ pub(crate) fn documented_alias(spelling: &str, normalized_reading: &str) -> Opti
 /// Enough paths to surface a spelling's minority readings; 甘い needs four to reach ウマイ.
 const NBEST_PATHS: usize = 12;
 
-/// Resolves spelling and reading pairs lazily; 甘い at あまい and うまい are distinct.
 pub struct CandidateLexemeResolver {
-    /// `None` only in tests that exercise the non-lexical evidence path.
     tokenizer: Option<Arc<Tokenizer>>,
 }
 
@@ -44,9 +39,6 @@ impl CandidateLexemeResolver {
         Self { tokenizer: None }
     }
 
-    /// The unique lexeme in the inspected N-best paths, or `None` when those paths
-    /// offer no such reading or conflicting words. This bounded search does not
-    /// prove that every possible analysis has been inspected.
     pub fn resolve(&self, spelling: &str, reading: &str) -> Option<String> {
         let reading = normalize_japanese_text(reading);
         if let Some(canonical) = documented_alias(spelling, &reading) {
@@ -67,7 +59,6 @@ impl CandidateLexemeResolver {
             };
             let tokens: Vec<UnidicToken> =
                 iter.map(|t| UnidicToken::from_parts(t.surface(), t.feature(), 0..0)).collect();
-            // A spelling that only parses as several words is not one lexeme.
             let [token] = tokens.as_slice() else {
                 continue;
             };
@@ -154,8 +145,6 @@ mod tests {
         // 橋 and 端 also parse as the ハシ given name, so neither answer is identity.
         assert_eq!(r.resolve("橋", "はし"), None);
         assert_eq!(r.resolve("端", "はし"), None);
-        // UniDic has no answer for these spellings, but documented lexical
-        // aliases now provide the missing evidence at this specific reading.
         assert_eq!(r.resolve("温柔しい", "おとなしい").as_deref(), Some("大人しい"));
         assert_eq!(r.resolve("温和しい", "おとなしい").as_deref(), Some("大人しい"));
     }

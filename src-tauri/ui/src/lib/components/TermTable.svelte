@@ -71,8 +71,6 @@
 
 	let { terms, sentences }: { terms: Term[]; sentences: SentenceDto[] } = $props();
 
-	// The column headers ARE the sort controls; the Sentence header owns three
-	// modes, cycled via its chip while active.
 	const SENTENCE_MODES: { field: SortField; label: string; name: string }[] = [
 		{ field: 'chronological', label: '🕒 Chronological', name: 'Chronological' },
 		{ field: 'sentenceCount', label: '# Sentence Count', name: 'Sentence Count' },
@@ -109,8 +107,6 @@
 		tableSort.update((s) => ({ field: next, dir: s.dir }));
 	}
 
-	// Ignored terms stay visible but greyed; the row only disappears on the next
-	// refresh, so the toggle is undoable in place (egui parity).
 	async function openMenu(e: MouseEvent, term: Term) {
 		e.preventDefault();
 		const lemma = term.lemma_form;
@@ -142,12 +138,11 @@
 		label: string;
 		anchor: DOMRect;
 		mineable: { term: Term; occs: Occurrence[] } | null;
-		/** The hovered span, so an entry with no table Term is still mineable. */
 		segment: { sentence: SentenceDto; surface: string } | null;
 	} | null>(null);
 	let hovered: (() => void) | null = null;
 
-	// Shift+Hover definition popover (issue #113). Pressing Shift while already
+	// Shift+Hover definition popover. Pressing Shift while already
 	// hovering is handled in trackMods — mouseenter won't re-fire for it.
 	function termEnter(e: MouseEvent, term: Term) {
 		const el = e.currentTarget as HTMLElement;
@@ -184,15 +179,13 @@
 		};
 	}
 
-	// Ctrl (Win/Linux) or Cmd (macOS) + click toggles ignore; a plain click is left
-	// alone so text selection still works. (On macOS Ctrl+Click opens the menu instead.)
+	// macOS opens the context menu on Ctrl+Click, so Cmd toggles there.
 	function termClick(e: MouseEvent, term: Term) {
 		if (!e.ctrlKey && !e.metaKey) return;
 		e.preventDefault();
 		toggleIgnore(term.lemma_form);
 	}
 
-	// Pointing-hand cursor while Ctrl/Cmd is held (the click-to-ignore affordance).
 	let ctrlHeld = $state(false);
 	function trackMods(e: KeyboardEvent) {
 		ctrlHeld = e.ctrlKey || e.metaKey;
@@ -202,7 +195,6 @@
 		}
 	}
 
-	// key → display label ("Postposition" → "Particle"), from get_pos_catalog.
 	const posLabels = $derived(Object.fromEntries($posCatalog.map((p) => [p.key, p.display_name])));
 
 	function freqLabel(term: Term): string {
@@ -212,7 +204,6 @@
 
 	const occurrencesOf = (term: Term): Occurrence[] => occurrencesFor(term, sentences);
 
-	// Each row's displayed occurrence - a queued term mines its pin instead.
 	let occIdx = $state<Record<string, number>>({});
 
 	let userChosen = $state<Record<string, boolean>>({});
@@ -227,7 +218,6 @@
 		if ($selectedTerms.has(key)) pinOccurrence(key, { occIdx: index, userChosen: true });
 	}
 
-	// Must precede the search effect: on load this clears, then that repopulates.
 	let lastFile: unknown = null;
 	$effect(() => {
 		const file = $fileResult;
@@ -239,7 +229,6 @@
 		});
 	});
 
-	// A search matching inside a sentence jumps the row to that sentence.
 	$effect(() => {
 		const q = $tableSearch.trim();
 		if (!q) return;
@@ -250,7 +239,6 @@
 		}
 	});
 
-	// Show sentences pinned in the review dialog or by auto mode's picks.
 	$effect(() => {
 		for (const [key, option] of Object.entries($queuedMineOptions)) {
 			if (!$selectedTerms.has(key)) continue;
@@ -261,7 +249,6 @@
 
 	const isMined = (t: Term): boolean => isMinedTerm(t, $minedTerms);
 
-	/** Only the row whose term IS this entry — `termCoversSegment` merely overlaps. */
 	function rowFor(entry: DefinitionEntry): { term: Term; occs: Occurrence[] } | null {
 		const p = defPopover;
 		if (!p?.mineable) return null;
@@ -352,7 +339,6 @@
 
 	const CHECKING_PICKS = 'Checking the picks in Yomitan…';
 
-	// Mining needs Yomitan (renders the card) + AnkiConnect (stores it).
 	const canMine = $derived($yomitanReachable && $ankiStatus.connected);
 	const busyReason = $derived(
 		$miningTerm !== null
@@ -363,7 +349,6 @@
 					: 'Waiting for asbplayer to finish recording the mined line…'
 				: null
 	);
-	// asbplayer records from its ACTIVE tab; local mining cuts from the paired video.
 	const mediaNote = $derived.by(() => {
 		if ($miningMode === 'local')
 			return $localVideo === null ? ' — pair a video to add audio and a screenshot' : '';
@@ -372,7 +357,6 @@
 			return ' — the loaded video has no subtitles in asbplayer; cards will get no audio/screenshot';
 		if ($backgroundTab)
 			return " — ⚠ the video's tab isn't active; cards will get no audio/screenshot";
-		// Timestamp-less sources (EPUB/TXT) never enrich, so no target note.
 		const subtitleFile =
 			$fileResult?.source_file.file_type === 'SRT' || $fileResult?.source_file.file_type === 'SSA';
 		if (!$asbContext.loaded_from_asbplayer && subtitleFile)
@@ -386,13 +370,9 @@
 	const someSelected = $derived(selectableKeys.some((k) => $selectedTerms.has(k)));
 
 	function rowClick(e: MouseEvent, term: Term) {
-		// Rows see the popover-dismissing click before the popover's own
-		// window listener closes it — that click must not toggle selection.
 		if (defPopover) return;
 		if (!canMine || isMined(term)) return;
 		if (e.ctrlKey || e.metaKey) return;
-		// Text wrappers and their padding belong to the row; only actual controls
-		// own their clicks. Dragging to select text is handled below.
 		const target = e.target as Element;
 		if (
 			target.closest(
@@ -406,16 +386,12 @@
 	}
 
 	let batchEntries = $state<BatchEntry[] | null>(null);
-	// The conflicts were found in one file's sentences; mining them against another file would
-	// pair its source with these timestamps.
 	const loadedSource = $derived($fileResult?.batch_source.fingerprint);
 	$effect(() => {
 		void loadedSource;
 		untrack(() => (batchEntries = null));
 	});
 
-	// Selections survive filter changes, so the batch must draw from ALL terms —
-	// `terms` is only the filtered view and would silently drop hidden picks.
 	const hiddenSelected = $derived(
 		$selectedTerms.size - terms.filter((t) => $selectedTerms.has(termKey(t))).length
 	);
@@ -469,7 +445,6 @@
 					alternatives
 				};
 			});
-		// explicit + no alternatives: the conflict modal keeps their sentence and moves the row.
 		const adhoc: BatchEntry[] = $adhocQueue.map((a) => ({
 			lemma: a.lemma,
 			key: a.key,
@@ -505,10 +480,8 @@
 	}
 
 	function conflictsResolved(items: QueueItem[], occIdxPatch: Record<string, number>) {
-		// Sync the rows to any reassigned occurrences so display = mined.
 		for (const [key, idx] of Object.entries(occIdxPatch)) {
 			occIdx[key] = idx;
-			// Not `true`: auto-swap reassigns without the user choosing.
 			pinOccurrence(key, { occIdx: idx, userChosen: userChosen[key] ?? false });
 		}
 		batchEntries = null;
@@ -703,8 +676,6 @@
 				{#if id === 'term'}
 					<span class="term-cell">
 						<span class="term-copy">
-							<!-- svelte-ignore a11y_click_events_have_key_events -- Ctrl/Cmd+Click is a
-						     mouse-modifier ignore toggle (egui parity); no keyboard equivalent. -->
 							<span
 								class="term"
 								class:mined-term={isMined(term)}
@@ -837,12 +808,8 @@
 		align-items: center;
 		gap: 0.35rem;
 	}
-	/* One shared track list (rows subgrid it) so the max-content term column is
-	   sized globally — per-row grids each size their own and misalign. The
-	   template itself is inline (built from the column config, issue #122). */
 	.table {
 		display: grid;
-		/* Subgrid rows inherit this; a gap on .row would be ignored. */
 		column-gap: 0.75rem;
 		font-variant-numeric: tabular-nums;
 	}
@@ -854,7 +821,6 @@
 		padding: 0.5rem;
 		border-bottom: 1px solid var(--border);
 	}
-	/* Box-centred, not baseline-centred: an inline child rides ~1px low on the strut. */
 	.sel,
 	.jlpt-cell:not(.head-cell) {
 		display: inline-flex;
@@ -876,7 +842,6 @@
 	.row.selectable {
 		cursor: pointer;
 	}
-	/* The row the batch queue is currently mining. */
 	.row.mining {
 		outline: 2px dashed var(--accent);
 		outline-offset: -2px;
@@ -891,7 +856,6 @@
 		text-transform: uppercase;
 		letter-spacing: 0.03em;
 	}
-	/* Sortable column headers. */
 	.head-cell {
 		display: inline-flex;
 		align-items: center;
@@ -914,7 +878,6 @@
 		letter-spacing: inherit;
 		cursor: pointer;
 	}
-	/* Active-column highlight. */
 	.head-btn.active {
 		background: color-mix(in srgb, var(--accent) 10%, transparent);
 		color: var(--text);
@@ -926,8 +889,6 @@
 	.arrow.active {
 		color: var(--accent);
 	}
-	/* Sortable-column affordance: a dim ⇅ that swaps to the default-direction
-	   preview arrow on hover. */
 	.arrow.hint {
 		opacity: 0.55;
 	}
@@ -940,7 +901,6 @@
 	.head-btn:hover .arrow.preview {
 		display: inline;
 	}
-	/* The Sentence sort-mode chip (egui's small weak-text 🕒/#/📊 cycle label). */
 	.mode {
 		padding: 0.05rem 0.3rem;
 		background: transparent;
@@ -973,17 +933,12 @@
 		   0.056em below this line box's centre; pad twice that to cancel it. */
 		padding-bottom: 0.112em;
 	}
-	/* The furigana annotation only adds height ABOVE the base text; pad the same
-	   amount below (rt is 0.5em at line-height 1) so row-centering keeps the base
-	   text centered instead of pushing it down. */
 	.term :global(.word:has(rt)) {
 		padding-bottom: 0.5em;
 	}
-	/* Kept above .ignored so an ignored term still greys out. */
 	.term.mined-term {
 		color: var(--success);
 	}
-	/* Every chip state shares one footprint so a completed mine doesn't shift the row. */
 	.chip {
 		display: inline-flex;
 		align-items: center;
@@ -1007,7 +962,6 @@
 	.mined.openable:hover {
 		background: color-mix(in srgb, var(--success) 25%, transparent);
 	}
-	/* Note exists but asbplayer media never landed — click retries the enrichment. */
 	.warn {
 		color: var(--warning);
 		background: color-mix(in srgb, var(--warning) 12%, transparent);
@@ -1026,11 +980,9 @@
 		background: color-mix(in srgb, var(--text-muted) 12%, transparent);
 		cursor: help;
 	}
-	/* Ignored-in-place: greyed until the next refresh drops the row. */
 	.term.ignored {
 		color: var(--text-muted);
 	}
-	/* Pointing-hand while Ctrl/Cmd is held (the click-to-ignore affordance). */
 	.term.ignorable {
 		cursor: pointer;
 	}
@@ -1046,8 +998,6 @@
 		border-radius: var(--radius);
 		white-space: nowrap;
 	}
-	/* Floating selection/queue bar (issue #114): fixed so appearing/disappearing
-	   never reflows the table (the header would jump under the pointer). */
 	.bulk-bar {
 		position: fixed;
 		bottom: 1.25rem;

@@ -60,7 +60,6 @@
 	);
 	const retryCount = $derived(retryIndices(batch).length);
 	const mediaCount = $derived(retryIndices(batch, true).length);
-	// The backend retries and undoes only the profile's newest batch.
 	const latest = $derived(batch.id === $lastBatch?.id);
 	const sourceMatches = $derived(sameSource(batch, $fileResult));
 	const blocked = $derived($playerBusy || !!$batchSaveError || !sourceMatches);
@@ -341,7 +340,6 @@
 </Modal>
 
 <style>
-	/* The list shrinks to fit the dialog, so only it scrolls, never the dialog. */
 	.body {
 		display: flex;
 		flex-direction: column;

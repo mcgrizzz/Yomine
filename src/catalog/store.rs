@@ -1,6 +1,3 @@
-//! TMDB's answers kept on disk and shared by every profile, so a show is searched once, what
-//! the files found beside opened episodes are, and the user's corrections.
-
 use std::sync::Mutex;
 
 use rusqlite::{
@@ -25,12 +22,9 @@ const FILE: &str = "catalog.db";
 const DAY_MS: i64 = 86_400_000;
 /// TMDB's terms allow keeping its data for six months.
 const KEPT_MS: i64 = 180 * DAY_MS;
-/// A title TMDB had nothing for is searched again after this, in case it was added.
 const NOT_FOUND_KEPT_MS: i64 = 7 * DAY_MS;
-/// A season without a file's episode may still be airing.
 const SEASON_STALE_MS: i64 = DAY_MS;
 
-/// Only a cache: a different `VERSION` drops these tables rather than migrating them.
 const VERSION: i64 = 3;
 const CACHE_SCHEMA: &str = "
 DROP TABLE IF EXISTS titles;
@@ -38,11 +32,9 @@ DROP TABLE IF EXISTS seasons;
 DROP TABLE IF EXISTS shows;
 DROP TABLE IF EXISTS layouts;
 DROP TABLE IF EXISTS found_files;
--- A searched title, keyed by kind, normalized title and year.
 CREATE TABLE titles (
     key TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
-    -- NULL when TMDB had no result.
     tmdb_id INTEGER,
     title TEXT,
     original_title TEXT,
@@ -52,51 +44,39 @@ CREATE TABLE titles (
 CREATE TABLE seasons (
     show_id INTEGER NOT NULL,
     season INTEGER NOT NULL,
-    -- JSON: [{number, name}].
     episodes TEXT NOT NULL,
     fetched_at INTEGER NOT NULL,
     PRIMARY KEY (show_id, season)
 );
 CREATE TABLE shows (
     show_id INTEGER PRIMARY KEY,
-    -- JSON: [[season, episode_count]].
     seasons TEXT NOT NULL,
     fetched_at INTEGER NOT NULL
 );
 CREATE TABLE layouts (
     show_id INTEGER PRIMARY KEY,
-    -- JSON `Layout`; NULL when TMDB's own seasons stand.
     layout TEXT,
     fetched_at INTEGER NOT NULL
 );
--- A file is looked at again when its size or modified time changes.
 CREATE TABLE found_files (
     path TEXT PRIMARY KEY,
     size INTEGER NOT NULL,
     modified INTEGER,
-    -- The title key its match came from, so a correction to that title drops it.
     key TEXT NOT NULL,
-    -- JSON `Match`; NULL when TMDB had nothing for it.
     found TEXT,
-    -- Set once it's seen to have Japanese or untagged subtitles.
     subtitles INTEGER NOT NULL DEFAULT 0,
-    -- Set once ffmpeg has found no such track in it.
     probed INTEGER NOT NULL DEFAULT 0
 );
 ";
-/// The user's answers, kept across cache versions until the user changes them.
 const CORRECTIONS_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS corrections (
     key TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
-    -- NULL when the user said the title isn't a show or film.
     tmdb_id INTEGER,
     title TEXT,
     original_title TEXT,
     at INTEGER NOT NULL
 );
--- Where a title's season numbering lands on TMDB: the file's season (0 for none) becomes
--- `tmdb_season`, and its episode numbers move by `episode_offset`.
 CREATE TABLE IF NOT EXISTS season_corrections (
     key TEXT NOT NULL,
     season INTEGER NOT NULL,
@@ -134,7 +114,6 @@ fn now() -> i64 {
 }
 
 pub struct CachedTitle {
-    /// `None` when TMDB had no result.
     pub work: Option<Work>,
     pub exact: bool,
 }
@@ -241,7 +220,6 @@ pub fn seasons(show: i64) -> Result<Option<Vec<(u32, u32)>>, YomineError> {
         .optional()
     })?;
     match row {
-        // A show still airing adds seasons.
         Some((seasons, fetched_at)) if now() - fetched_at <= SEASON_STALE_MS => {
             Ok(Some(serde_json::from_str(&seasons)?))
         }
@@ -281,7 +259,6 @@ pub fn layout(show: i64) -> Result<Option<CachedLayout>, YomineError> {
     }
     Ok(Some(CachedLayout {
         layout: layout.as_deref().map(serde_json::from_str).transpose()?,
-        // An airing season's episodes are added to the group as they're announced.
         stale: age > SEASON_STALE_MS,
     }))
 }
@@ -297,7 +274,6 @@ pub fn set_layout(show: i64, layout: Option<&Layout>) -> Result<(), YomineError>
     })
 }
 
-/// The user's answer for a title: `Some(None)` when they said it isn't a show or film.
 pub fn correction(key: &str) -> Result<Option<Option<Work>>, YomineError> {
     with(|conn| {
         conn.query_row(
@@ -320,7 +296,6 @@ pub fn correction(key: &str) -> Result<Option<Option<Work>>, YomineError> {
     })
 }
 
-/// Season corrections stay while the title keeps its work.
 pub fn set_correction(key: &str, kind: Kind, work: Option<&Work>) -> Result<(), YomineError> {
     with(|conn| {
         let current: Option<Option<i64>> = conn
@@ -346,7 +321,6 @@ pub fn set_correction(key: &str, kind: Kind, work: Option<&Work>) -> Result<(), 
     })
 }
 
-/// The TMDB season and episode offset for a title's season, as the user corrected it.
 pub fn season_correction(key: &str, season: u32) -> Result<Option<(u32, i64)>, YomineError> {
     with(|conn| {
         conn.query_row(
@@ -376,23 +350,18 @@ pub fn set_season_correction(
     })
 }
 
-/// A file as it was when it was last looked at.
 #[derive(Clone, Copy, PartialEq)]
 pub struct FileStamp {
     pub size: u64,
-    /// Milliseconds since the Unix epoch.
     pub modified: Option<i64>,
 }
 
 pub struct FoundFile {
-    /// `None` when TMDB had nothing for it.
     pub found: Option<Match>,
     pub subtitles: bool,
-    /// ffmpeg found no Japanese or untagged text track in it.
     pub probed: bool,
 }
 
-/// What the file was found to be, unless it has changed since.
 pub fn found_file(path: &str, stamp: FileStamp) -> Result<Option<FoundFile>, YomineError> {
     let row = with(|conn| {
         conn.query_row(

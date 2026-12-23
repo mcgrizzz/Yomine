@@ -3,19 +3,14 @@
 
 	interface Props {
 		form: { dirty: boolean; armed: boolean };
-		/** Runs on Save, unless Save submits `submits`, a form's id. */
 		onsave?: () => void;
 		submits?: string;
 		oncancel: () => void;
 		restore?: { label: string; title: string; run: () => void };
-		/** Disables Save even when there are changes. */
 		invalid?: boolean;
-		/** Shown instead of the modified notice. */
 		problem?: string | null;
-		/** Disables every button while a save runs. */
 		busy?: boolean;
 		saveLabel?: string;
-		/** Extra buttons, placed before the reset button. */
 		children?: Snippet;
 	}
 

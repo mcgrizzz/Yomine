@@ -22,7 +22,6 @@
 		id: number;
 		title: string;
 		original_title: string;
-		/** Genres and year, once known. */
 		about: string;
 	}
 
@@ -35,7 +34,6 @@
 		fingerprint?: string;
 		match?: MediaMatch | null;
 		fileTitle: string;
-		/** A show or film to move every file of, in place of one file's match. */
 		work?: Media['work'] | null;
 	} = $props();
 
@@ -58,7 +56,6 @@
 	let loading = $state(false);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
-	/** The genres and year of the entry matched now. */
 	let current = $state('');
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 	let latestSearch = 0;
