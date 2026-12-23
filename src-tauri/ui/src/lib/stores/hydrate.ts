@@ -31,46 +31,46 @@ export async function hydrate(): Promise<void> {
 	let ankiEventSeen = false;
 	let knowledgeEventSeen = false;
 	let fileEventSeen = false;
-	ipc.onLanguageToolsStatus((s) => languageToolsStatus.set(s));
-	ipc.onMinedState(applyMinedState);
-	ipc.onAnkiStatus((s) => {
+	void ipc.onLanguageToolsStatus((s) => languageToolsStatus.set(s));
+	void ipc.onMinedState(applyMinedState);
+	void ipc.onAnkiStatus((s) => {
 		ankiEventSeen = true;
 		ankiStatus.set(s);
 	});
-	ipc.onPlayerStatus((s) => {
+	void ipc.onPlayerStatus((s) => {
 		playerEventSeen = true;
 		playerStatus.set(s);
 	});
-	ipc.onKnowledgeSummary((s) => {
+	void ipc.onKnowledgeSummary((s) => {
 		knowledgeEventSeen = true;
 		knowledge.set(s);
 	});
-	ipc.onYomitanStatus((s) => yomitanReachable.set(s.reachable));
-	ipc.onTermsRefreshed((r) => {
+	void ipc.onYomitanStatus((s) => yomitanReachable.set(s.reachable));
+	void ipc.onTermsRefreshed((r) => {
 		fileEventSeen = true;
 		fileResult.set(r);
 	});
-	ipc.onError((e) => lastError.set(e));
-	ipc.onAsbplayerMediaLoaded((r) => {
+	void ipc.onError((e) => lastError.set(e));
+	void ipc.onAsbplayerMediaLoaded((r) => {
 		fileEventSeen = true;
 		fileResult.set(r);
 		void refreshMinedState(true);
 		showNotice(`Loaded from asbplayer: ${r.source_file.title}`);
 		onNewVideo();
 	});
-	ipc.onAsbplayerContext((c) => asbContext.set(c));
-	ipc.onMediaMatched((m) => {
+	void ipc.onAsbplayerContext((c) => asbContext.set(c));
+	void ipc.onMediaMatched((m) => {
 		if (get(fileResult)?.batch_source.fingerprint === m.fingerprint) {
 			mediaMatch.set(m);
 			matchProblem.set(null);
 		}
 		if (m.matched_by !== 'suggested') void ipc.getRecentFiles().then((r) => recentFiles.set(r));
 	});
-	ipc.onThemesClosed(() => settingsHidden.set(false));
-	ipc.onMediaUnmatched((u) => {
+	void ipc.onThemesClosed(() => settingsHidden.set(false));
+	void ipc.onMediaUnmatched((u) => {
 		if (get(fileResult)?.batch_source.fingerprint === u.fingerprint) matchProblem.set(u.reason);
 	});
-	ipc.onPastMediaMatched(() => void ipc.getRecentFiles().then((r) => recentFiles.set(r)));
+	void ipc.onPastMediaMatched(() => void ipc.getRecentFiles().then((r) => recentFiles.set(r)));
 	let matchedFor: string | null = null;
 	fileResult.subscribe((r) => {
 		const fingerprint = r?.batch_source.fingerprint ?? null;
@@ -86,8 +86,8 @@ export async function hydrate(): Promise<void> {
 			if (reason && matchedFor === fingerprint) matchProblem.set(reason);
 		});
 	});
-	ipc.onDictionariesChanged(() => {
-		refreshSetupStatus();
+	void ipc.onDictionariesChanged(() => {
+		void refreshSetupStatus();
 	});
 
 	let selectedIn: string | null = null;
@@ -103,7 +103,7 @@ export async function hydrate(): Promise<void> {
 	});
 
 	const toolsUsable = () => typeof get(languageToolsStatus) !== 'object';
-	ipc.onDragDrop({
+	void ipc.onDragDrop({
 		onEnter: (paths) => dragHovering.set(toolsUsable() && paths.length > 0),
 		onDrop: (paths) => {
 			dragHovering.set(false);
@@ -141,9 +141,9 @@ export async function hydrate(): Promise<void> {
 		initProgress.set(null);
 	}
 
-	refreshSetupStatus();
-	refreshIgnoredLemmas();
-	refreshRecommendedDicts();
+	void refreshSetupStatus();
+	void refreshIgnoredLemmas();
+	void refreshRecommendedDicts();
 	void refreshMinedState(true);
 	void loadLastBatch();
 	void ipc.setBatchRunning(false);

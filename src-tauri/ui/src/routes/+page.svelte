@@ -99,7 +99,7 @@
 	function onKeydown(e: KeyboardEvent) {
 		if (e.key === 'F5' || ((e.key === 'r' || e.key === 'R') && (e.ctrlKey || e.metaKey))) {
 			e.preventDefault();
-			refreshTerms();
+			void refreshTerms();
 		}
 	}
 </script>

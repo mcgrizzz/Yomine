@@ -33,7 +33,7 @@
 	const actionModalOpen = $derived($ankiModalOpen || $websocketModalOpen || $frequencyModalOpen);
 
 	$effect(() => {
-		if ($setupModalOpen && !actionModalOpen) untrack(() => refreshSetupStatus());
+		if ($setupModalOpen && !actionModalOpen) void untrack(() => refreshSetupStatus());
 	});
 
 	const items = $derived.by<CheckItem[]>(() => {

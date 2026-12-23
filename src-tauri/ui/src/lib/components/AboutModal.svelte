@@ -35,7 +35,7 @@
 
 	function openLink(event: MouseEvent) {
 		event.preventDefault();
-		openExternal((event.currentTarget as HTMLAnchorElement).href);
+		void openExternal((event.currentTarget as HTMLAnchorElement).href);
 	}
 
 	function close() {

@@ -229,7 +229,7 @@
 				}
 				if (row.term && !(row.key in defaults)) {
 					defaults[row.key] = -1;
-					defaultEntry(row.key, row.lemma, row.scanText ?? null).then(
+					void defaultEntry(row.key, row.lemma, row.scanText ?? null).then(
 						(d) => (defaults[row.key] = d ? d.index : 0)
 					);
 				}
