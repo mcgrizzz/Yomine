@@ -4,9 +4,9 @@
 //   node scripts/check.mjs               everything
 //   node scripts/check.mjs ui repo       only those parts: engine, app, ui, repo
 
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,7 +29,7 @@ function run(command, args, { cwd = ROOT, env = {} } = {}) {
 	return new Promise((resolve) => {
 		const child = spawn(command, args, {
 			cwd,
-			env: { ...process.env, ...env },
+			env: { ...process.env, NO_COLOR: '1', ...env },
 			stdio: ['ignore', 'pipe', 'pipe']
 		});
 		let output = '';
@@ -38,6 +38,15 @@ function run(command, args, { cwd = ROOT, env = {} } = {}) {
 		child.on('error', (error) => resolve({ ok: false, output: String(error) }));
 		child.on('close', (code) => resolve({ ok: code === 0, output }));
 	});
+}
+
+/** The project's files matching a Git pattern, new ones included. */
+function tracked(pattern) {
+	const listed = execFileSync('git', ['ls-files', '-co', '--exclude-standard', pattern], {
+		cwd: ROOT,
+		encoding: 'utf8'
+	});
+	return listed.split('\n').filter((file) => file && existsSync(join(ROOT, file)));
 }
 
 async function require(command, args, install) {
@@ -59,8 +68,27 @@ async function check(name, command, args, { problem = () => null, ...options } =
 		return true;
 	}
 	failed = true;
-	console.log(`FAIL  ${name} (${secs}s)\n${output}${wrong ? `\n${wrong}\n` : ''}`);
+	const readable = output.replace(/^\{"reason".*\n/gm, '');
+	console.log(`FAIL  ${name} (${secs}s)\n${readable}${wrong ? `\n${wrong}\n` : ''}`);
 	return false;
+}
+
+/** Cargo ignores a file no module or target names, and any test in it. */
+function unusedRustFiles(output) {
+	const used = new Set();
+	for (const line of output.split('\n').filter((l) => l.startsWith('{'))) {
+		const { executable } = JSON.parse(line);
+		if (!executable) continue;
+		const inputs = readFileSync(executable.replace(/\.exe$/, '') + '.d', 'utf8');
+		for (const [path] of inputs.matchAll(/\S+\.rs(?=\s|:)/g)) used.add(relative(ROOT, resolve(ROOT, path)));
+	}
+	const unused = tracked('*.rs').filter((file) => {
+		const part = file.startsWith('src-tauri/') ? 'app' : 'engine';
+		return wants(part) && !file.endsWith('build.rs') && !used.has(file);
+	});
+	return unused.length > 0
+		? `Nothing compiles these files. Add a \`mod\` line for each, or delete it:\n${unused.join('\n')}`
+		: null;
 }
 
 async function rustChecks() {
@@ -69,8 +97,12 @@ async function rustChecks() {
 	// Tauri's build reads this folder even when nothing is bundled.
 	mkdirSync(join(UI, 'build'), { recursive: true });
 	await check('clippy', 'cargo', [
-		'clippy', ...packages, '--all-targets', '--', '-D', 'warnings', '-A', 'deprecated', '-A', 'clippy::all'
+		'clippy', ...packages, '--all-targets', '--', '-D', 'warnings', '-A', 'deprecated', '-A', 'clippy::all',
+		'-D', 'clippy::correctness', '-D', 'clippy::suspicious', '-D', 'clippy::dbg_macro', '-D', 'clippy::todo'
 	]);
+	await check('Rust files in use', 'cargo', ['test', ...packages, '--all-targets', '--no-run', '--message-format=json-render-diagnostics'], {
+		problem: unusedRustFiles
+	});
 	// The tests share one UniDic dictionary, downloaded on the first run. Tests that start
 	// together would each download it.
 	const ready = await check('UniDic', 'cargo', ['run', '-q', '-p', 'yomine', '--example', 'segment', '--', '日本語']);
@@ -81,22 +113,35 @@ async function rustChecks() {
 	});
 }
 
+/** A pattern or filter left in Vitest's settings makes it skip files or tests. */
+function skippedUiTests(output) {
+	const files = tracked('src-tauri/ui/tests').filter((file) => !file.includes('/planted/'));
+	const ran = Number(output.match(/Test Files\s+(\d+) passed/)?.[1] ?? 0);
+	if (ran !== files.length) return `Only ${ran} of the ${files.length} files in src-tauri/ui/tests ran.`;
+	return /\d+ (skipped|todo)/.test(output) ? 'Some UI tests were skipped.' : null;
+}
+
 async function uiChecks() {
 	await Promise.all([
 		check('svelte-check', 'pnpm', ['run', 'check'], { cwd: UI }),
-		check('Prettier', 'pnpm', ['run', 'format:check'], { cwd: UI })
+		check('ESLint', 'pnpm', ['run', 'lint'], { cwd: UI }),
+		check('Prettier', 'pnpm', ['run', 'format:check'], { cwd: UI }),
+		check('UI tests', 'pnpm', ['run', 'test'], { cwd: UI, problem: skippedUiTests })
 	]);
 }
 
 async function repoChecks() {
+	const scripts = tracked('.github/scripts/*.js');
+	const generatorTests = tracked('research/*test*.py');
 	await Promise.all([
-		check('GitHub script syntax', 'sh', ['-ec', 'for f in .github/scripts/*.js; do node --check "$f"; done']),
-		check('GitHub script tests', 'node', ['--test', '.github/scripts/*.test.js'], {
+		...scripts.map((file) => check(`${file} syntax`, 'node', ['--check', file])),
+		check('GitHub script tests', 'node', ['--test', ...scripts.filter((file) => file.endsWith('.test.js'))], {
 			problem: (output) => (/tests [1-9]/.test(output) ? null : 'No GitHub script test ran.')
 		}),
-		check('Python generator tests', 'python3', [
-			'-m', 'unittest', 'discover', '-s', 'research/lexical', '-p', '*test*.py'
-		], { problem: (output) => (/Ran [1-9]/.test(output) ? null : 'No Python test ran.') })
+		check('Python generator tests', 'python3', ['-m', 'unittest', ...generatorTests], {
+			env: { PYTHONPATH: join(ROOT, 'research/lexical') },
+			problem: (output) => (/Ran [1-9]/.test(output) ? null : 'No Python test ran.')
+		})
 	]);
 }
 

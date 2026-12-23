@@ -111,9 +111,8 @@ pub async fn mine_batch_item(
         batches::OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
     let started = Instant::now();
     let mut steps = Steps::default();
-    let mut batch = batches::load(&batch_id)?;
     let at = Instant::now();
-    batches::require_profile(&batch, "continue it").await?;
+    let mut batch = batches::load_for_profile(&batch_id, "continue it").await?;
     steps.since("profile", at);
     let item = batch.items.get(item_index).ok_or("Batch item not found")?.clone();
     let (url, source, local_mappings, lexeme) = {
@@ -642,7 +641,7 @@ async fn create(
         id,
         &item.sentence,
         &item.lemma,
-        Some(batch.source.fingerprint.as_str()),
+        &batch.source.fingerprint,
         Some(batch.id.as_str()),
         collection.as_deref(),
     );

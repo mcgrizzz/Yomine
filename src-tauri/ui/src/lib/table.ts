@@ -114,7 +114,7 @@ function normalizeLongVowel(s: string): string {
 	return s.replace(LONG_VOWEL_RE, (_m, oRow, eRow) => (oRow ? oRow + 'う' : eRow + 'い'));
 }
 
-function normalizeJapaneseText(text: string): string {
+export function normalizeJapaneseText(text: string): string {
 	return normalizeLongVowel(toHiragana(text));
 }
 

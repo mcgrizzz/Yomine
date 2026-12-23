@@ -365,7 +365,14 @@ fn edited_search(since: i64, now: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::edited_search;
+    use super::*;
+
+    #[test]
+    fn only_tsunagi_can_be_asked_twice_for_the_same_note() {
+        let anki = |backend| Anki { backend, ..probe(AnkiConnectionSettings::default()) };
+        assert!(!anki(Backend::AnkiConnect).can_resend_create());
+        assert!(anki(Backend::Tsunagi { version: "1".into() }).can_resend_create());
+    }
 
     #[test]
     fn edited_search_reaches_a_sync_late_yesterday() {

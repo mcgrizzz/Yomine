@@ -1,6 +1,6 @@
 import { sveltekit } from '@sveltejs/kit/vite';
 import { execFileSync } from 'node:child_process';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 // @tauri-apps/cli sets TAURI_DEV_HOST when running on a physical device.
 const host = process.env.TAURI_DEV_HOST;
@@ -18,6 +18,12 @@ try {
 
 export default defineConfig({
 	plugins: [sveltekit()],
+	test: {
+		// Every file in tests/, whatever its name: one without a test in it fails.
+		include: ['tests/**/*.{ts,js,mjs}'],
+		exclude: ['tests/planted/**'],
+		allowOnly: false
+	},
 	define: { __BUILD_COMMIT__: JSON.stringify(buildCommit) },
 
 	// Pre-bundle wanakana (search normalization) so a fresh `pnpm install` is

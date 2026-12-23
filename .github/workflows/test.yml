@@ -151,12 +151,13 @@ jobs:
       - run: node scripts/check.mjs ${{ matrix.part }}
 
   # 4) Frontend
-  # Run if: frontend changed OR it's a push to main
+  # Run if: frontend or Rust changed (a UI test compares the two) OR it's a push to main
   ui:
     needs: filter
     if: >
       needs.filter.outputs.version_only != 'true' &&
       (needs.filter.outputs.frontend == 'true' ||
+      needs.filter.outputs.code == 'true' ||
       needs.filter.outputs.is_push_to_main == 'true')
     runs-on: ubuntu-latest
     steps:

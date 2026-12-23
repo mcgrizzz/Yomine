@@ -493,19 +493,17 @@ export interface PoolFolder {
 	videos: PoolVideo[];
 }
 
-/** Runs `command` with `channel` as `name`, resolving on its last message, `done`: a large
- * message can arrive after the command returns. */
+/** Runs a command that sends its results through `channel`, resolving on its last message,
+ * `done`: a large message can arrive after the command returns. */
 function streamed<T>(
-	command: string,
-	args: Record<string, unknown>,
-	name: string,
-	onMessage: (message: T) => void
+	onMessage: (message: T) => void,
+	command: (channel: Channel<T | { kind: 'done' }>) => Promise<unknown>
 ): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const channel = new Channel<T | { kind: 'done' }>();
 		channel.onmessage = (m) =>
 			(m as { kind?: string }).kind === 'done' ? resolve() : onMessage(m as T);
-		invoke(command, { ...args, [name]: channel }).catch(reject);
+		command(channel).catch(reject);
 	});
 }
 
@@ -515,7 +513,9 @@ export function scanPoolFolders(
 	rescan: boolean,
 	onEvent: (event: ScanEvent) => void
 ): Promise<void> {
-	return streamed('scan_pool_folders', { roots, excluded, rescan }, 'folders', onEvent);
+	return streamed(onEvent, (folders) =>
+		invoke('scan_pool_folders', { roots, excluded, rescan, folders })
+	);
 }
 
 /** A video read for the pool: what opening it would show, without opening it. */
@@ -537,7 +537,7 @@ export type PoolEvent =
 	| { kind: 'failed'; path: string; message: string; no_subtitles: boolean };
 
 export function analyzePool(paths: string[], onFile: (event: PoolEvent) => void): Promise<void> {
-	return streamed('analyze_pool', { paths }, 'files', onFile);
+	return streamed(onFile, (files) => invoke('analyze_pool', { paths, files }));
 }
 
 export function stopPoolAnalysis(): Promise<void> {
