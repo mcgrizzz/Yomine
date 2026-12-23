@@ -102,6 +102,34 @@ pub fn load_json_at_or_default<T: for<'de> Deserialize<'de> + Default>(file_path
     }
 }
 
+pub fn load_json_at_keeping_unreadable<T: for<'de> Deserialize<'de> + Default>(
+    file_path: &Path,
+) -> (T, Option<io::Result<PathBuf>>) {
+    match load_json_at::<T>(file_path) {
+        Ok(data) => (data, None),
+        Err(e) => {
+            eprintln!("Failed to load {}: {e}. Using defaults.", file_path.display());
+            (T::default(), Some(keep_copy(file_path)))
+        }
+    }
+}
+
+fn keep_copy(file_path: &Path) -> io::Result<PathBuf> {
+    let bytes = fs::read(file_path)?;
+    let mut n = 1;
+    loop {
+        let copy = file_path.with_extension(format!("unreadable-{n}.json"));
+        if !copy.exists() {
+            atomic_write(&copy, &bytes)?;
+            return Ok(copy);
+        }
+        if fs::read(&copy)? == bytes {
+            return Ok(copy);
+        }
+        n += 1;
+    }
+}
+
 pub fn save_json<T: Serialize>(data: &T, filename: &str) -> Result<(), Box<dyn std::error::Error>> {
     save_json_at(data, &get_data_file_path(filename))
 }
@@ -162,6 +190,28 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
 
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_file_is_kept_each_time_it_happens() {
+        let dir = scratch("unreadable");
+        let path = dir.join("settings.json");
+        let load = || {
+            let (data, copy) = load_json_at_keeping_unreadable::<Vec<u8>>(&path);
+            assert!(data.is_empty());
+            copy.unwrap().unwrap()
+        };
+
+        fs::write(&path, "first, with the keys").unwrap();
+        let first = load();
+        assert_eq!(load(), first, "the same damage is kept once");
+        save_json_at(&vec![1u8], &path).unwrap();
+        fs::write(&path, "second").unwrap();
+        let second = load();
+
+        assert_eq!(fs::read_to_string(first).unwrap(), "first, with the keys");
+        assert_eq!(fs::read_to_string(second).unwrap(), "second");
         fs::remove_dir_all(&dir).unwrap();
     }
 

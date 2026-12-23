@@ -6,7 +6,10 @@ use crate::{
 pub const USER_THEMES_FILE: &str = "user_themes.json";
 
 pub fn load() -> Vec<UserTheme> {
-    persistence::load_json_at_or_default(&persistence::get_shared_file_path(USER_THEMES_FILE))
+    persistence::load_json_at_keeping_unreadable(&persistence::get_shared_file_path(
+        USER_THEMES_FILE,
+    ))
+    .0
 }
 
 pub fn save(themes: &[UserTheme]) -> Result<(), Box<dyn std::error::Error>> {

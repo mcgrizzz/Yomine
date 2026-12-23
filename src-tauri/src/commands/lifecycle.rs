@@ -38,6 +38,7 @@ use crate::{
     dto::PosInfo,
     events::{
         names,
+        ErrorPayload,
         LanguageToolsStatus,
         LoadingMessage,
     },
@@ -200,6 +201,11 @@ pub fn get_default_settings() -> SettingsData {
 #[tauri::command]
 pub fn get_settings(state: State<'_, Mutex<AppState>>) -> SettingsData {
     state.lock().unwrap().settings.clone()
+}
+
+#[tauri::command]
+pub fn get_startup_error(state: State<'_, Mutex<AppState>>) -> Option<ErrorPayload> {
+    state.lock().unwrap().startup_error.clone()
 }
 
 #[tauri::command]

@@ -406,6 +406,10 @@ export function getSettings(): Promise<SettingsData> {
 	return invoke('get_settings');
 }
 
+export function getStartupError(): Promise<ErrorPayload | null> {
+	return invoke('get_startup_error');
+}
+
 export function getDefaultSettings(): Promise<SettingsData> {
 	return invoke('get_default_settings');
 }

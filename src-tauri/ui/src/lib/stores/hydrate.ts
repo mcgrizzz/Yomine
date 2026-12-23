@@ -51,6 +51,7 @@ export async function hydrate(): Promise<void> {
 		fileResult.set(r);
 	});
 	void ipc.onError((e) => lastError.set(e));
+	void ipc.getStartupError().then((e) => e && lastError.set(e));
 	void ipc.onAsbplayerMediaLoaded((r) => {
 		fileEventSeen = true;
 		fileResult.set(r);

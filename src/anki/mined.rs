@@ -65,8 +65,8 @@ pub fn record_note(
     }
 }
 
-pub fn mark_notes_deleted(note_ids: &[u64]) -> Result<(), String> {
-    db::with(|conn| db::notes::mark_deleted(conn, note_ids, db::now_ms()))
+pub fn mark_notes_deleted(collection: Option<&str>, note_ids: &[u64]) -> Result<(), String> {
+    db::with(|conn| db::notes::mark_deleted(conn, collection, note_ids, db::now_ms()))
 }
 
 pub fn mined_sentences() -> Vec<String> {
