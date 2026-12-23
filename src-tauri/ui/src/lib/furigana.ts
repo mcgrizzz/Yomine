@@ -1,4 +1,4 @@
-const KANJI = /[㐀-鿿豈-﫿々〆]/;
+const KANJI = /[\p{Script=Han}〆]/u;
 
 export type FuriganaPart = { text: string; rt: string | null };
 
