@@ -272,6 +272,9 @@ impl WebSocketServer {
         Ok(())
     }
 
+    /// Send a request-style command (asbplayer external API) and block for its
+    /// response body. Safe to call from any thread EXCEPT the server's own
+    /// runtime thread (callers are UI/command threads or `spawn_blocking`).
     pub fn request_blocking(
         &self,
         command: &str,
