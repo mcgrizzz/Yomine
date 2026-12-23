@@ -178,8 +178,15 @@ pub(super) async fn find_notes(anki: &Anki, query: &str) -> Result<Vec<u64>, Ank
 }
 
 pub(super) async fn notes(anki: &Anki, ids: &[u64]) -> Result<Vec<NoteInfo>, AnkiError> {
-    let notes: Vec<Note> = request(anki, "notesInfo", Some(json!({ "notes": ids }))).await?;
-    Ok(notes.into_iter().map(NoteInfo::from).collect())
+    let notes: Vec<serde_json::Value> =
+        request(anki, "notesInfo", Some(json!({ "notes": ids }))).await?;
+    // A deleted note answers `{}`.
+    notes
+        .into_iter()
+        .filter(|note| *note != json!({}))
+        .map(|note| serde_json::from_value::<Note>(note).map(NoteInfo::from))
+        .collect::<Result<_, _>>()
+        .map_err(|e| AnkiError::Unconfirmed(e.to_string()))
 }
 
 pub(super) async fn intervals(anki: &Anki, card_ids: &[u64]) -> Result<Vec<i32>, AnkiError> {
@@ -401,6 +408,14 @@ mod tests {
         let request = request.await.unwrap();
         assert_eq!(request["action"], "findNotes");
         assert_eq!(request["params"]["query"], "note:\"Model \\\"A\\\"\"");
+    }
+
+    #[tokio::test]
+    async fn a_deleted_note_is_left_out() {
+        let note = json!({ "noteId": 1, "fields": {}, "modelName": "Basic", "cards": [] });
+        let (anki, _request) = server(json!({ "result": [{}, note], "error": null })).await;
+        let notes = anki.notes(&[42, 1]).await.unwrap();
+        assert_eq!(notes.iter().map(|n| n.id).collect::<Vec<_>>(), [1]);
     }
 
     #[test]
