@@ -100,7 +100,7 @@ async function rustChecks() {
 		'clippy', ...packages, '--all-targets', '--', '-D', 'warnings', '-A', 'deprecated', '-A', 'clippy::all',
 		'-D', 'clippy::correctness', '-D', 'clippy::suspicious', '-D', 'clippy::dbg_macro', '-D', 'clippy::todo'
 	]);
-	await check('Rust files in use', 'cargo', ['test', ...packages, '--all-targets', '--no-run', '--message-format=json-render-diagnostics'], {
+	await check('Rust files in use', 'cargo', ['test', ...packages, '--no-run', '--message-format=json-render-diagnostics'], {
 		problem: unusedRustFiles
 	});
 	// The tests share one UniDic dictionary, downloaded on the first run. Tests that start
