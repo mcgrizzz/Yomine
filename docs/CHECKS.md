@@ -11,6 +11,7 @@ into `YOMINE_DATA_DIR` if that is set. CI runs the same command, one part per jo
 actionlint. Nothing here starts the app, builds an installer or talks to a real Anki.
 
 To try a change in the real app, on throwaway data: [Testing the app](TESTING_THE_APP.md).
+To see if a change to the text engine helps: [Scorecard](SCORECARD.md).
 
 ## What fails, and what to do
 
