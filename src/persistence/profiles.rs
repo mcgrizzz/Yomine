@@ -194,20 +194,19 @@ fn checked_name(display_name: &str) -> Result<&str, YomineError> {
 }
 
 pub fn create(display_name: &str) -> Result<String, YomineError> {
-    new_profile(display_name, None)
+    new_profile(&get_app_data_dir(), display_name, None)
 }
 
 pub fn copy(slug: &str, display_name: &str) -> Result<String, YomineError> {
-    new_profile(display_name, Some(slug))
+    new_profile(&get_app_data_dir(), display_name, Some(slug))
 }
 
-fn new_profile(display_name: &str, from: Option<&str>) -> Result<String, YomineError> {
+fn new_profile(root: &Path, display_name: &str, from: Option<&str>) -> Result<String, YomineError> {
     let name = checked_name(display_name)?;
-    let root = get_app_data_dir();
-    let src = from.map(|slug| dir_of(&root, slug)).transpose()?;
+    let src = from.map(|slug| dir_of(root, slug)).transpose()?;
 
-    let slug = next_slug(&list_slugs(&root));
-    let dst = profiles_dir(&root).join(&slug);
+    let slug = next_slug(&list_slugs(root));
+    let dst = profiles_dir(root).join(&slug);
     fs::create_dir_all(&dst)
         .map_err(|e| YomineError::Custom(format!("Failed to create profile directory: {e}")))?;
 
@@ -227,7 +226,7 @@ fn new_profile(display_name: &str, from: Option<&str>) -> Result<String, YomineE
         }
     }
     write_display_name(&dst, name)?;
-    write_pointer(&root, &slug)?;
+    write_pointer(root, &slug)?;
     Ok(slug)
 }
 
@@ -349,38 +348,39 @@ mod tests {
         let root = scratch("create");
         seed(&root);
 
-        let dst = profiles_dir(&root).join("profile-2");
-        fs::create_dir_all(&dst).unwrap();
-        write_display_name(&dst, "アニメ / CON.").unwrap();
-        write_pointer(&root, "profile-2").unwrap();
+        let slug = new_profile(&root, "アニメ / CON.", None).unwrap();
+        let dst = profiles_dir(&root).join(&slug);
 
         for name in PROFILE_FILES {
             assert!(root.join(name).exists(), "{name} left the root");
             assert!(!dst.join(name).exists(), "{name} reached an empty profile");
         }
         assert!(root.join("dictionaries").is_dir());
-        assert_eq!(resolve(&root), Active::Named("profile-2".to_string()));
+        assert_eq!(resolve(&root), Active::Named(slug));
         assert_eq!(display_name(&dst).as_deref(), Some("アニメ / CON."));
         fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
     fn a_copy_duplicates_state_without_touching_the_source() {
+        use crate::persistence::db;
+
         let root = scratch("copy");
         fs::write(root.join("settings.json"), br#"{"anki_interval":42}"#).unwrap();
+        let source = db::open(&root.join(db::DB_FILE), &root).unwrap();
+        source.execute("INSERT INTO notes (note_id, sentence) VALUES (1, '猫だ')", []).unwrap();
 
-        let dst = profiles_dir(&root).join("profile-2");
-        fs::create_dir_all(&dst).unwrap();
-        for file in PROFILE_FILES {
-            let from = root.join(file);
-            if from.exists() {
-                fs::copy(&from, dst.join(file)).unwrap();
-            }
-        }
+        let slug = new_profile(&root, "Copy", Some(DEFAULT_SLUG)).unwrap();
+        let dst = profiles_dir(&root).join(&slug);
 
         let copied = fs::read_to_string(dst.join("settings.json")).unwrap();
         assert_eq!(copied, r#"{"anki_interval":42}"#);
+        let copied = db::open(&dst.join(db::DB_FILE), &dst).unwrap();
+        for conn in [&source, &copied] {
+            assert_eq!(db::tests::count(conn, "SELECT count(*) FROM notes"), 1);
+        }
         assert!(root.join("settings.json").exists());
+        drop((source, copied));
         fs::remove_dir_all(&root).unwrap();
     }
 }

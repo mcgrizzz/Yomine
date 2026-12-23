@@ -644,6 +644,22 @@ mod tests {
     }
 
     #[test]
+    fn a_released_batch_still_reads() {
+        let saved = include_str!("../../tests/fixtures/saved/v0.8.0/yomine.sql");
+        let mut stored = batch().stored();
+        stored.items = saved
+            .lines()
+            .filter_map(|l| l.strip_prefix("INSERT INTO batch_items VALUES('first',"))
+            .map(|l| l[l.find('{').unwrap()..=l.rfind('}').unwrap()].to_string())
+            .collect();
+        let batch = BatchRecord::from_stored(stored)
+            .expect("a field older batches lack needs a serde default, or no batch can be opened");
+        assert_eq!(batch.items.len(), 6);
+        assert!(matches!(batch.items[0].outcome, Outcome::Created { note_id: 42, .. }));
+        assert!(matches!(batch.items[4].outcome, Outcome::Failed { .. }));
+    }
+
+    #[test]
     fn undo_only_marks_confirmed_absent_created_notes() {
         let mut record = batch();
         for outcome in [
