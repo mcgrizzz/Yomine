@@ -45,11 +45,7 @@ export default defineConfig({
 					host,
 					port: 5183
 				}
-			: undefined,
-		watch: {
-			// don't watch the Rust side
-			ignored: ['**/src-tauri/**']
-		}
+			: undefined
 	},
 
 	// expose Tauri env vars to the frontend
