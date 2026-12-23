@@ -210,24 +210,31 @@ fn new_profile(root: &Path, display_name: &str, from: Option<&str>) -> Result<St
     fs::create_dir_all(&dst)
         .map_err(|e| YomineError::Custom(format!("Failed to create profile directory: {e}")))?;
 
-    if let Some(src) = src {
-        for file in PROFILE_FILES {
-            let from = src.join(file);
-            if from.exists() {
-                fs::copy(&from, dst.join(file))
-                    .map_err(|e| YomineError::Custom(format!("Failed to copy {file}: {e}")))?;
-            }
-        }
-        let db = src.join(super::db::DB_FILE);
-        if db.exists() {
-            super::db::copy(&db, &dst.join(super::db::DB_FILE)).map_err(|e| {
-                YomineError::Custom(format!("Failed to copy the history database: {e}"))
-            })?;
-        }
+    // Without all of it, the profile would be listed as if it were complete.
+    if let Err(e) = fill(&dst, src.as_deref()).and_then(|()| write_display_name(&dst, name)) {
+        let _ = fs::remove_dir_all(&dst);
+        return Err(e);
     }
-    write_display_name(&dst, name)?;
     write_pointer(root, &slug)?;
     Ok(slug)
+}
+
+fn fill(dst: &Path, src: Option<&Path>) -> Result<(), YomineError> {
+    let Some(src) = src else { return Ok(()) };
+    for file in PROFILE_FILES {
+        let from = src.join(file);
+        if from.exists() {
+            fs::copy(&from, dst.join(file))
+                .map_err(|e| YomineError::Custom(format!("Failed to copy {file}: {e}")))?;
+        }
+    }
+    let db = src.join(super::db::DB_FILE);
+    if db.exists() {
+        super::db::copy(&db, &dst.join(super::db::DB_FILE)).map_err(|e| {
+            YomineError::Custom(format!("Failed to copy the history database: {e}"))
+        })?;
+    }
+    Ok(())
 }
 
 pub fn switch(slug: &str) -> Result<(), YomineError> {
@@ -381,6 +388,16 @@ mod tests {
         }
         assert!(root.join("settings.json").exists());
         drop((source, copied));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_copy_that_fails_leaves_no_profile_behind() {
+        let root = scratch("failed-copy");
+        seed(&root);
+        fs::write(root.join(super::super::db::DB_FILE), "not a database").unwrap();
+        assert!(new_profile(&root, "Copy", Some(DEFAULT_SLUG)).is_err());
+        assert!(list_slugs(&root).is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 }
