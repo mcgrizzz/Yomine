@@ -88,7 +88,6 @@ mod sahen_suffix {
         assert_eq!(terms[0].full_segment, "勉強させて");
     }
 
-    /// 館 is a suffix but not サ変可能, so it still merges backwards into the noun.
     #[test]
     fn a_non_sahen_suffix_does_not_bind_forward() {
         let terms = terms(&[("映画", EIGA), ("館", KAN), ("し", SHI), ("て", TE)]);

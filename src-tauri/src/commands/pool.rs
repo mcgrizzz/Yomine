@@ -74,7 +74,6 @@ pub(crate) struct ReadVideo {
     pub record: SourceRecord,
 }
 
-/// The video read as `source`, if it was read this session.
 pub(crate) fn read_video(source: &BatchSource) -> Option<Arc<ReadVideo>> {
     let read = READ.lock().unwrap();
     read.as_ref()?.get(&source.fingerprint).filter(|r| r.source.matches(source)).cloned()

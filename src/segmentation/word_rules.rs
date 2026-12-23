@@ -554,7 +554,6 @@ pub fn create_default_rules() -> Vec<Rule> {
                 main_word_policy: Some(MainWordPolicy::UseFirstToken),
             },
         },
-        //We need two rules since unidic has both na and na-possible adjectival nouns
         Rule {
             name: "Na-adj + na",
             current: TokenMatcher {

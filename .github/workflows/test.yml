@@ -181,7 +181,6 @@ jobs:
       - run: node scripts/check.mjs ui
 
   # 5) Say why the suite was skipped, so the run isn't a lone green `filter`.
-  # Run if: a version-only push, OR no code changed in a PR
   rust-skipped:
     needs: filter
     if: >

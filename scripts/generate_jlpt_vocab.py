@@ -23,10 +23,9 @@ import json
 import sys
 from pathlib import Path
 
-# Repo paths relative to this script (scripts/ -> repo root -> assets/).
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ASSETS = REPO_ROOT / "assets"
-JLPT_PATH = ASSETS / "jlpt_vocab.json"  # generated output
+JLPT_PATH = ASSETS / "jlpt_vocab.json"
 
 # Per-level source word lists, easiest first (this is also the output order).
 LEVELS = ["N5", "N4", "N3", "N2", "N1"]
@@ -124,7 +123,6 @@ def match_word(entry, by_kanji_kana, by_kanji, by_kana):
         # Prefer an exact kanji+reading match; fall back to the kanji alone, since some entries
         # list an on-reading (割 → かつ) that differs from JMdict's headword reading (割 → わり).
         return by_kanji_kana.get((kanji, kana)) or by_kanji.get(kanji)
-    # Kana-only entry: match on the reading alone.
     return by_kana.get(kana)
 
 
