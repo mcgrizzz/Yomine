@@ -11,6 +11,7 @@ import { showPossibleKnownMatches } from './knowledgeView';
 import {
 	defaultEntry,
 	minedSentences,
+	minedThisSession,
 	normalizeSentence,
 	partOnlyTerms,
 	poolRunning,
@@ -71,7 +72,6 @@ export const poolProgress = writable<{
 	cards: number;
 } | null>(null);
 let stopping = false;
-const minedThisSession = new Set<string>();
 
 export function within(path: string, folder: string): boolean {
 	return path === folder || path.startsWith(folder.replace(/[\\/]$/, '') + sepOf(folder));

@@ -59,6 +59,7 @@ use yomine::{
 };
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct FixtureFile {
     #[serde(default)]
     frequencies: Vec<FreqEntry>,
@@ -67,6 +68,7 @@ struct FixtureFile {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct FreqEntry {
     term: String,
     reading: String,
@@ -77,6 +79,7 @@ struct FreqEntry {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Case {
     name: String,
     text: String,
@@ -91,6 +94,7 @@ struct Case {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SegmentExpectation {
     surface: String,
     reading: Option<String>,
@@ -98,6 +102,7 @@ struct SegmentExpectation {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct TermExpectation {
     surface: String,
     lemma: Option<String>,
@@ -382,6 +387,7 @@ fn segmentation_fixtures() {
         let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
         let fixture: FixtureFile = toml::from_str(&fs::read_to_string(path).expect("read fixture"))
             .unwrap_or_else(|e| panic!("{file_name}: bad fixture TOML: {e}"));
+        assert!(!fixture.cases.is_empty(), "{file_name} has no [[case]]");
         let manager = build_manager(&fixture.frequencies);
         for case in &fixture.cases {
             case_count += 1;

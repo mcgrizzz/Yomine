@@ -305,7 +305,7 @@ impl BatchRecord {
     }
 }
 
-pub fn load(id: &str) -> Result<BatchRecord, String> {
+fn load(id: &str) -> Result<BatchRecord, String> {
     db::with(|conn| {
         let Some(batch) = db::batches::read(conn, id)? else { return Ok(None) };
         let newest = db::batches::latest_id(conn, batch.collection.as_deref())?;
@@ -316,15 +316,18 @@ pub fn load(id: &str) -> Result<BatchRecord, String> {
     .ok_or_else(|| "This batch is no longer available".into())
 }
 
-pub async fn require_profile(batch: &BatchRecord, action: &str) -> Result<(), String> {
-    let Some(profile) = &batch.collection else { return Ok(()) };
+/// The batch, if Anki has the profile open that it was mined into: Anki adds to and deletes
+/// from whichever profile is open.
+pub async fn load_for_profile(id: &str, action: &str) -> Result<BatchRecord, String> {
+    let batch = load(id)?;
+    let Some(profile) = &batch.collection else { return Ok(batch) };
     let open = anki::current().profile().await.map_err(|e| format!("Anki is unreachable: {e}"))?;
     if open != *profile {
         return Err(format!(
             "This batch was mined into the Anki profile \"{profile}\". Switch Anki to it to {action}."
         ));
     }
-    Ok(())
+    Ok(batch)
 }
 
 pub fn unrecorded_lemmas(collection: &str, fingerprint: &str) -> Vec<String> {
@@ -538,8 +541,7 @@ pub struct UndoResult {
 #[tauri::command]
 pub async fn undo_batch(batch_id: String) -> Result<UndoResult, String> {
     let _operation = OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
-    let mut batch = load(&batch_id)?;
-    require_profile(&batch, "undo it").await?;
+    let mut batch = load_for_profile(&batch_id, "undo it").await?;
     let ids: Vec<_> = batch
         .items
         .iter()
@@ -641,6 +643,22 @@ mod tests {
         assert!(
             matches!(single, Outcome::Created { media, .. } if media == Media::both(Part::Done))
         );
+    }
+
+    #[test]
+    fn a_released_batch_still_reads() {
+        let saved = include_str!("../../tests/fixtures/saved/v0.8.0/yomine.sql");
+        let mut stored = batch().stored();
+        stored.items = saved
+            .lines()
+            .filter_map(|l| l.strip_prefix("INSERT INTO batch_items VALUES('first',"))
+            .map(|l| l[l.find('{').unwrap()..=l.rfind('}').unwrap()].to_string())
+            .collect();
+        let batch = BatchRecord::from_stored(stored)
+            .expect("a field older batches lack needs a serde default, or no batch can be opened");
+        assert_eq!(batch.items.len(), 6);
+        assert!(matches!(batch.items[0].outcome, Outcome::Created { note_id: 42, .. }));
+        assert!(matches!(batch.items[4].outcome, Outcome::Failed { .. }));
     }
 
     #[test]

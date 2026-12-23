@@ -74,7 +74,7 @@
 
 	function removeFolder(root: string) {
 		if (!pool) return;
-		save({
+		void save({
 			roots: pool.roots.filter((r) => r !== root),
 			excluded: pool.excluded.filter((e) => !within(e, root))
 		});
@@ -87,7 +87,7 @@
 
 	function toggleFolder(path: string, on: boolean) {
 		if (!pool) return;
-		save({
+		void save({
 			excluded: on
 				? pool.excluded.filter((e) => e !== path)
 				: [...pool.excluded.filter((e) => !within(e, path)), path]

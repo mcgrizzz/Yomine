@@ -212,3 +212,35 @@ fn ensure_success(resp: &Response) -> Result<(), YomineError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{
+            BufRead,
+            BufReader,
+        },
+        net::TcpListener,
+    };
+
+    use super::*;
+
+    #[test]
+    fn a_download_cut_off_partway_starts_over() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for body in ["dict", "dictionary"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let request = BufReader::new(stream.try_clone().unwrap());
+                request.lines().find(|line| line.as_ref().unwrap().is_empty());
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{body}").unwrap();
+            }
+        });
+        let path = std::env::temp_dir().join(format!("yomine-download-{}", uuid::Uuid::new_v4()));
+        download_with_progress(&http_client().unwrap(), &url, &path, "", None).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(saved, "dictionary");
+    }
+}

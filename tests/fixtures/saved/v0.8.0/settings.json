@@ -1,0 +1,99 @@
+{
+  "anki_model_mappings": {
+    "Lapis": {
+      "term_field": "Expression",
+      "reading_field": "ExpressionReading",
+      "sentence_field": "Sentence",
+      "sentence_audio_field": null,
+      "picture_field": null
+    }
+  },
+  "anki_connection": {
+    "host": "localhost",
+    "port": 8765,
+    "api_key": "made-up-key"
+  },
+  "anki_interval": 21,
+  "websocket_settings": {
+    "port": 9001
+  },
+  "frequency_weights": {
+    "JPDB": {
+      "weight": 1.0,
+      "enabled": true,
+      "hidden": false
+    }
+  },
+  "pos_filters": {
+    "Unknown": false,
+    "Symbol": false,
+    "Other": false
+  },
+  "jlpt_filters": {},
+  "freq_filter_min": null,
+  "freq_filter_max": null,
+  "freq_include_unknown": false,
+  "use_serif_font": false,
+  "show_possible_known_matches": true,
+  "dark_mode": true,
+  "theme_dark": "nord",
+  "theme_light": "paper",
+  "asbplayer_follow_new_media": false,
+  "asbplayer_follow_active_tab": true,
+  "asbplayer_poll_secs": 3,
+  "auto_mine": {
+    "stop": "count",
+    "limit": 7,
+    "min_score": 80,
+    "max_cards": 40,
+    "pos_points": {
+      "AdjectivalNoun": 30,
+      "Adjective": 20,
+      "Adverb": 5,
+      "Noun": 25,
+      "Pronoun": -10,
+      "ProperNoun": -10,
+      "SuruVerb": 30,
+      "Verb": 25
+    },
+    "jlpt_points": {
+      "N1": 20,
+      "N2": 20,
+      "N3": 20,
+      "N4": 20,
+      "N5": 15
+    }
+  },
+  "auto_review": false,
+  "font_scale": 1.0,
+  "definition_scale": 1.0,
+  "yomitan_url": "http://127.0.0.1:19633",
+  "mpv_path": "mpv",
+  "sentence_coloring": "knowledge",
+  "sentence_underlines": {
+    "unknown": true,
+    "new": true,
+    "young": true,
+    "mature": true
+  },
+  "show_jlpt_tags": true,
+  "table_columns": [],
+  "text_filters": [
+    {
+      "pattern": "x",
+      "replacement": "",
+      "enabled": true
+    }
+  ],
+  "text_filter_presets": {},
+  "mining_mode": "local",
+  "media_format": {
+    "audio": "mp3",
+    "image": "jpeg",
+    "pad_start_ms": 0,
+    "pad_end_ms": 500,
+    "max_width": 0,
+    "max_height": 0
+  },
+  "ffmpeg_path": ""
+}

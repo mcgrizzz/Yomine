@@ -35,7 +35,7 @@ export async function saveIgnore(terms: string[], files: ipc.IgnoreFile[]): Prom
 	try {
 		const result = await ipc.saveIgnoreList(terms, files);
 		if (result) fileResult.set(result);
-		refreshIgnoredLemmas();
+		void refreshIgnoredLemmas();
 		return true;
 	} catch (err) {
 		lastError.set({

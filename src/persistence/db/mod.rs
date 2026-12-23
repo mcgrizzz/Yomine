@@ -256,6 +256,39 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    fn columns(conn: &Connection) -> Vec<String> {
+        conn.prepare(
+            "SELECT m.type || ' ' || m.name || coalesce(' ' || c.name || ' ' || c.type, '')
+             FROM sqlite_master m LEFT JOIN pragma_table_info(m.name) c ORDER BY 1",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn a_released_database_upgrades_to_the_schema_a_new_one_gets() {
+        let (dir, new) = scratch("released");
+        let path = dir.join("released.db");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(include_str!("../../../tests/fixtures/saved/v0.8.0/yomine.sql"))
+            .unwrap();
+
+        let upgraded = open(&path, &dir).unwrap();
+        assert_eq!(
+            columns(&upgraded),
+            columns(&new),
+            "add the new column or table in a `version <` step of `open`, not in SCHEMA"
+        );
+        assert_eq!(count(&upgraded, "SELECT count(*) FROM batch_items"), 6);
+        assert_eq!(count(&upgraded, "SELECT count(*) FROM notes WHERE batch_id = 'first'"), 1);
+        drop((new, upgraded));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn reopens_a_file_an_older_build_stamped_with_its_version() {
         let (dir, conn) = scratch("restamped");

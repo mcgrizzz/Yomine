@@ -156,6 +156,8 @@ cd ../..
 cargo tauri dev       # or: cargo tauri build
 ```
 
+Before a pull request, run `node scripts/check.mjs`. [What it checks](docs/CHECKS.md).
+
 </details>
 
 ## License

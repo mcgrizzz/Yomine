@@ -488,6 +488,18 @@ mod tests {
     }
 
     #[test]
+    fn released_settings_still_load() {
+        let saved = include_str!("../../tests/fixtures/saved/v0.8.0/settings.json");
+        let settings: SettingsData = serde_json::from_str(saved)
+            .expect("a setting older files lack needs a serde default, or loading resets them all");
+        assert_eq!(settings.anki_model_mappings["Lapis"].term_field, "Expression");
+        assert_eq!(settings.anki_connection.api_key, "made-up-key");
+        assert_eq!(settings.websocket_settings.port, 9001);
+        assert_eq!(settings.auto_mine.limit, 7);
+        assert!(settings.mining_mode == MiningMode::Local);
+    }
+
+    #[test]
     fn legacy_defaults_and_explicit_preference_round_trip() {
         let mut value = serde_json::to_value(SettingsData::default()).unwrap();
         value.as_object_mut().unwrap().remove("show_possible_known_matches");

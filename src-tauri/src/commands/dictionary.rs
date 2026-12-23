@@ -295,7 +295,6 @@ mod tests {
     use super::sentences_for_refresh;
 
     #[test]
-    #[ignore = "requires installed UniDic; run cargo test -p yomine-tauri --lib -- --include-ignored"]
     fn refreshing_processed_sentences_matches_a_fresh_extraction() {
         let tokenizer = init_vibrato(&DictType::Unidic, None).expect("UniDic must be available");
         let manager = FrequencyManager::from_dictionaries(Vec::new());

@@ -218,7 +218,7 @@ fn sample_file(path: &str, count: usize, all: bool) -> Vec<String> {
         .filter(|l| {
             !l.is_empty()
                 && !l.contains("-->")
-                && !l.chars().all(|c| c.is_ascii())
+                && !l.is_ascii()
                 && l.chars().any(|c| {
                     matches!(c, '\u{3040}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}')
                 })

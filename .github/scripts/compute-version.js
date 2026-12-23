@@ -55,7 +55,7 @@ function escapeRegExp(s) {
 }
 
 async function computeVersion({ github, context, cargoToml, releaseType }) {
-  const baseVersion = parseCargoVersion(cargoToml); // e.g. 1.2.3
+  const baseVersion = parseCargoVersion(cargoToml);
   const owner = context.repo.owner;
   const repo = context.repo.repo;
 
@@ -74,7 +74,7 @@ async function computeVersion({ github, context, cargoToml, releaseType }) {
   }
 
   if (releaseType === 'stable') {
-    const tag = toTag(baseVersion); // v1.2.3
+    const tag = toTag(baseVersion);
     if (tags.includes(tag)) {
       throw new Error(`Version ${tag} already exists`);
     }

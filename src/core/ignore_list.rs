@@ -167,3 +167,15 @@ impl IgnoreList {
         get_profile_dir().join("ignore_list.json")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_released_ignore_list_still_loads() {
+        let saved = include_str!("../../tests/fixtures/saved/v0.8.0/ignore_list.json");
+        let data: IgnoreListData = serde_json::from_str(saved).unwrap();
+        assert_eq!(data.ignored_terms[0], "猫");
+    }
+}

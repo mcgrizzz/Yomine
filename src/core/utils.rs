@@ -194,6 +194,19 @@ where
 mod tests {
     use super::*;
 
+    /// The UI's search runs the same cases, in `src-tauri/ui/tests/table.test.ts`.
+    #[test]
+    fn searches_normalize_like_the_ui() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/normalize.json")).unwrap();
+        for case in cases["japanese"].as_array().unwrap() {
+            assert_eq!(
+                normalize_japanese_text(case[0].as_str().unwrap()),
+                case[1].as_str().unwrap()
+            );
+        }
+    }
+
     #[test]
     fn test_pairwise_deinflection_non_japanese_bytes() {
         for (word, reading) in [("-（御", "-（ご"), ("𠮟った", "しかった")] {

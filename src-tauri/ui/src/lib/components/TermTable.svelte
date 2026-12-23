@@ -183,7 +183,7 @@
 	function termClick(e: MouseEvent, term: Term) {
 		if (!e.ctrlKey && !e.metaKey) return;
 		e.preventDefault();
-		toggleIgnore(term.lemma_form);
+		void toggleIgnore(term.lemma_form);
 	}
 
 	let ctrlHeld = $state(false);

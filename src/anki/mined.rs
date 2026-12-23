@@ -43,12 +43,12 @@ pub fn record_note(
     note_id: u64,
     raw_sentence: &str,
     term: &str,
-    fingerprint: Option<&str>,
+    fingerprint: &str,
     batch_id: Option<&str>,
     collection: Option<&str>,
 ) {
     let result = db::with(|conn| {
-        let source = fingerprint.map(|f| db::sources::id(conn, f)).transpose()?;
+        let source = Some(db::sources::id(conn, fingerprint)?);
         let note = db::notes::NewNote {
             note_id,
             sentence: &normalize_sentence(raw_sentence),
@@ -230,6 +230,16 @@ mod tests {
             normalize_sentence("毎日\u{3000}パンを <b>食べる</b>。\n"),
             "毎日パンを食べる。"
         );
+    }
+
+    /// The UI runs the same cases, in `src-tauri/ui/tests/table.test.ts`.
+    #[test]
+    fn sentences_normalize_like_the_ui() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/normalize.json")).unwrap();
+        for case in cases["sentence"].as_array().unwrap() {
+            assert_eq!(normalize_sentence(case[0].as_str().unwrap()), case[1].as_str().unwrap());
+        }
     }
 
     #[test]

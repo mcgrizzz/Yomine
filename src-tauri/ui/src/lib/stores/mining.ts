@@ -6,6 +6,8 @@ import { lastError } from './ui';
 export const minedTerms = writable<Set<string>>(new Set());
 export const minedSentences = writable<Set<string>>(new Set());
 export const sessionMinedSentences = writable<Set<string>>(new Set());
+/** Keys of the terms mined from the pool, whose files are read before mining and not again. */
+export const minedThisSession = new Set<string>();
 export const miningTerm = writable<string | null>(null);
 export const minedNoteIds = writable<Record<string, number>>({});
 export const partOnlyTerms = writable<Map<string, string | null>>(new Map());
