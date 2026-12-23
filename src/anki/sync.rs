@@ -68,7 +68,10 @@ pub async fn sync_changed(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
+    let asked_at = db::now_ms();
     let (cards, sentences) = fetch_vocab(&super::current(), &fetch, model_mapping).await?;
+    let answered: HashSet<u64> =
+        cards.iter().map(|(id, _)| *id).chain(sentences.iter().map(|s| s.note_id)).collect();
     let mut present = stored.notes;
     present.extend(&fetch);
     present.retain(|id| !deleted.contains(id));
@@ -90,7 +93,8 @@ pub async fn sync_changed(
     );
     db::with(|conn| {
         db::anki::apply_harvest(conn, &collection, &harvest, now)?;
-        db::notes::mark_deleted(conn, &deleted, now)
+        db::notes::mark_deleted(conn, Some(&collection), &deleted, now)?;
+        db::notes::restore(conn, &collection, &answered, asked_at)
     })
     .map_err(|e| eprintln!("Failed to save Anki vocab cache: {e}"))
     .ok();
@@ -113,6 +117,7 @@ async fn harvest(model_mapping: &HashMap<String, FieldMapping>) -> Result<bool, 
     let anki = super::current();
     let collection = anki.profile().await?;
     let mapping = mapping_key(model_mapping);
+    let asked_at = db::now_ms();
     let note_ids = anki.find_notes("deck:*").await?;
     let now = db::now_ms();
 
@@ -147,11 +152,11 @@ async fn harvest(model_mapping: &HashMap<String, FieldMapping>) -> Result<bool, 
 
     let present: HashSet<u64> = note_ids.iter().copied().collect();
     let removed = stored.as_ref().is_some_and(|s| s.notes.iter().any(|id| !present.contains(id)));
-    let recorded_gone = mark_recorded_gone(&collection, &present, now);
+    let recorded_changed = update_recorded(&collection, &present, asked_at, now);
 
     if full && cards.is_empty() {
         eprintln!("Anki returned no vocab; keeping the existing cache");
-        return Ok(recorded_gone);
+        return Ok(recorded_changed);
     }
     let harvest = db::anki::Harvest {
         note_ids: &note_ids,
@@ -166,10 +171,10 @@ async fn harvest(model_mapping: &HashMap<String, FieldMapping>) -> Result<bool, 
         Ok(()) => {}
         Err(e) => {
             eprintln!("Failed to save Anki vocab cache: {e}");
-            return Ok(recorded_gone);
+            return Ok(recorded_changed);
         }
     }
-    Ok(!fetch.is_empty() || removed || recorded_gone)
+    Ok(!fetch.is_empty() || removed || recorded_changed)
 }
 
 async fn fetch_vocab(
@@ -195,17 +200,18 @@ async fn fetch_vocab(
     Ok((cards, sentences))
 }
 
-fn mark_recorded_gone(collection: &str, present: &HashSet<u64>, now: i64) -> bool {
+fn update_recorded(collection: &str, present: &HashSet<u64>, asked_at: i64, now: i64) -> bool {
     let result = db::with(|conn| {
         let gone: Vec<u64> = db::notes::live_ids(conn, collection)?
             .into_iter()
             .filter(|id| !present.contains(id))
             .collect();
-        db::notes::mark_deleted(conn, &gone, now)?;
-        Ok(!gone.is_empty())
+        db::notes::mark_deleted(conn, Some(collection), &gone, now)?;
+        let restored = db::notes::restore(conn, collection, present, asked_at)?;
+        Ok(!gone.is_empty() || restored > 0)
     });
     result.unwrap_or_else(|e| {
-        eprintln!("Failed to mark deleted notes: {e}");
+        eprintln!("Failed to update which mined notes are deleted: {e}");
         false
     })
 }

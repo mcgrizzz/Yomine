@@ -559,7 +559,7 @@ pub async fn undo_batch(batch_id: String) -> Result<UndoResult, String> {
     mark_deleted(&mut batch, &remaining);
     save(&batch).map_err(|e| format!("Anki deletion was checked, but recovery history could not be saved: {}. Retry Undo to reconcile it.", e.message))?;
     let gone: Vec<u64> = ids.iter().copied().filter(|id| !remaining.contains(id)).collect();
-    mined::mark_notes_deleted(&gone)?;
+    mined::mark_notes_deleted(batch.collection.as_deref(), &gone)?;
     let reopened = batch.auto && remaining.is_empty();
     if reopened {
         let profile = batch.collection.as_deref().unwrap_or_default();

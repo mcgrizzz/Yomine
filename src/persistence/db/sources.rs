@@ -333,9 +333,9 @@ mod tests {
             super::super::notes::insert(&conn, &note).unwrap();
         }
 
-        super::super::notes::mark_deleted(&conn, &[1], 5).unwrap();
+        super::super::notes::mark_deleted(&conn, None, &[1], 5).unwrap();
         assert!(is_auto_processed(&conn, "ep1", "main").unwrap());
-        super::super::notes::mark_deleted(&conn, &[2], 5).unwrap();
+        super::super::notes::mark_deleted(&conn, None, &[2], 5).unwrap();
         assert!(!is_auto_processed(&conn, "ep1", "main").unwrap());
         assert!(is_auto_processed(&conn, "empty", "main").unwrap());
         drop(conn);
