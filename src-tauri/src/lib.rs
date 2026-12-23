@@ -20,20 +20,40 @@ use yomine::core::settings::SettingsData;
 
 use crate::state::AppState;
 
+fn unreadable_settings(copy: std::io::Result<std::path::PathBuf>) -> events::ErrorPayload {
+    events::ErrorPayload {
+        title: "Your settings couldn't be read".into(),
+        message: match &copy {
+            Ok(path) => format!(
+                "Yomine started with the defaults. Your old settings are kept in {}.",
+                path.display()
+            ),
+            Err(_) => "Yomine started with the defaults and couldn't keep a copy of your old \
+                       settings. Copy settings.json before you change anything."
+                .into(),
+        },
+        detail: copy.err().map(|e| e.to_string()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     yomine::core::user_themes::migrate_from_settings();
-    let settings = yomine::persistence::load_json_or_default::<SettingsData>("settings.json");
+    let (settings, unreadable) = yomine::persistence::load_json_at_keeping_unreadable::<SettingsData>(
+        &yomine::persistence::get_data_file_path("settings.json"),
+    );
     yomine::anki::configure(settings.anki_connection.clone());
     let websocket_port = settings.websocket_settings.port;
     let mining_mode = settings.mining_mode;
+    let mut state = AppState::new(settings);
+    state.startup_error = unreadable.map(unreadable_settings);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(Mutex::new(AppState::new(settings)))
+        .manage(Mutex::new(state))
         .invoke_handler(tauri::generate_handler![
             commands::lifecycle::load_language_tools,
             media_match::get_media_match,
@@ -50,6 +70,7 @@ pub fn run() {
             media_match::get_unmatched_reason,
             commands::lifecycle::get_pos_catalog,
             commands::lifecycle::get_settings,
+            commands::lifecycle::get_startup_error,
             commands::lifecycle::get_default_settings,
             commands::lifecycle::save_settings,
             commands::lifecycle::get_user_themes,

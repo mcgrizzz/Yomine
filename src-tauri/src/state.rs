@@ -22,7 +22,10 @@ use yomine::{
     tools::analysis::FrequencyAnalysisResult,
 };
 
-use crate::dto::KnowledgeSummaryDto;
+use crate::{
+    dto::KnowledgeSummaryDto,
+    events::ErrorPayload,
+};
 
 pub const KNOWLEDGE_SUMMARY_CACHE: &str = "knowledge_summary_cache.json";
 
@@ -48,6 +51,7 @@ pub struct AppState {
     pub dictionary_refresh_pending: Option<Arc<()>>,
     pub language_tools: Option<LanguageTools>,
     pub settings: SettingsData,
+    pub startup_error: Option<ErrorPayload>,
     pub file: FileData,
     pub parked_file: Option<FileData>,
     pub analysis_cancel: Arc<AtomicBool>,
@@ -69,6 +73,7 @@ impl AppState {
             dictionary_refresh_pending: None,
             language_tools: None,
             settings,
+            startup_error: None,
             file: FileData::default(),
             parked_file: None,
             analysis_cancel: Arc::new(AtomicBool::new(false)),
