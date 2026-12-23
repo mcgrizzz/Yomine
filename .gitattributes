@@ -1,0 +1,2 @@
+# Leaves it out of diffs and line counts. `git diff --text` shows it.
+Cargo.lock -diff
