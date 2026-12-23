@@ -53,8 +53,6 @@ pub fn mark_deleted(
     Ok(())
 }
 
-/// Clears the mark from notes that are back in the collection. `asked_at` is when Anki was asked
-/// for `present`: a note deleted since then can still be in it.
 pub fn restore(
     conn: &Connection,
     collection: &str,

@@ -102,8 +102,6 @@ pub fn load_json_at_or_default<T: for<'de> Deserialize<'de> + Default>(file_path
     }
 }
 
-/// As `load_json_at_or_default`, but keeps a copy of a file that can't be read, since the next save
-/// replaces it. Returns where the copy is, or why there is none.
 pub fn load_json_at_keeping_unreadable<T: for<'de> Deserialize<'de> + Default>(
     file_path: &Path,
 ) -> (T, Option<io::Result<PathBuf>>) {
