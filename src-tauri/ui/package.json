@@ -36,7 +36,7 @@
 		"@tauri-apps/plugin-dialog": "~2.7.1",
 		"@tauri-apps/plugin-opener": "~2.5.4",
 		"@tauri-apps/plugin-process": "~2.3.1",
-		"@tauri-apps/plugin-updater": "~2.12.0",
+		"@tauri-apps/plugin-updater": "~2.14.1",
 		"wanakana": "^5.3.1"
 	}
 }
