@@ -10,6 +10,8 @@ nightly -c rustfmt`). The first run downloads the UniDic dictionary into the app
 into `YOMINE_DATA_DIR` if that is set. CI runs the same command, one part per job, and also runs
 actionlint. Nothing here starts the app, builds an installer or talks to a real Anki.
 
+To try a change in the real app, on throwaway data: [Testing the app](TESTING_THE_APP.md).
+
 ## What fails, and what to do
 
 | Check | Catches | Fix |
