@@ -30,7 +30,9 @@ They stay out of the repo, because they hold subtitle lines and somebody's minin
 
 - `settings.json`: a Yomine settings file, for the dictionary weights, mining options and what to skip.
 - `labels.jsonl`: one judgement a line. `label` judges a word the engine once showed, `want` names the
-  right one. A line can have either or both. `readings` and `note` are optional.
+  right one. A line can have either or both. `readings`, `note` and `file` are optional.
+- `files/`: the lines of the subtitle a label came from, one text file each. A label's `file` names its
+  own, and the scorecard finds characters' names in it.
 
 ```json
 {"set":"auto","sentence":"早く噛め！","lemma":"亀","reading":"かめ","label":"wrong","note":"噛む","want":{"words":["噛む"],"readings":["かむ"]}}
@@ -39,6 +41,7 @@ They stay out of the repo, because they hold subtitle lines and somebody's minin
 
 ## What it can't tell you
 
-- Each line is read alone, so nothing that needs the whole file counts, such as speaker names or merging.
+- Each line is read alone, so nothing that needs the whole file counts, such as merging. Names are the
+  exception, for labels with a `file`.
 - It scores the engine, not which words auto mode picks first, or whether a word was worth learning.
 - The words judged came from an older engine. Judge fresh lines now and then.

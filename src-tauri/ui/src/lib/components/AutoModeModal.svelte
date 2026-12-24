@@ -21,7 +21,7 @@
 			example: 'ことになる, きれる of 覚えきれる, lone affixes like たち and さん'
 		},
 		{ key: 'kanji_fragment', label: 'Kanji fragments', example: '氏 of 壬氏' },
-		{ key: 'speaker_name', label: 'Speaker names', example: '善 of 善逸 in （善逸）' }
+		{ key: 'speaker_name', label: 'Names', example: '桜 in a file with 桜ちゃん or （桜）' }
 	];
 	const LOANWORD_REASONS: typeof SKIP_REASONS = [
 		{ key: 'english_loanword', label: 'From English', example: 'ゲーム, テーブル' },
