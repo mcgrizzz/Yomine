@@ -268,7 +268,17 @@ pub(crate) fn mined_state(state: &AppState) -> MinedStateDto {
     let terms = BatchSource::from_file(&state.file)
         .map(|source| mined_lemmas(&source.fingerprint))
         .unwrap_or_default();
-    MinedStateDto { mined_terms: terms, mined_sentences: mined::mined_sentences() }
+    let mut sentences = mined::mined_sentences();
+    let saved: HashSet<&str> = sentences.iter().map(String::as_str).collect();
+    let mined_before: Vec<String> = state
+        .file
+        .sentences
+        .iter()
+        .filter(|line| mined::saved_before(line).is_some_and(|before| saved.contains(&*before)))
+        .map(|line| mined::normalize_sentence(&line.text))
+        .collect();
+    sentences.extend(mined_before);
+    MinedStateDto { mined_terms: terms, mined_sentences: sentences }
 }
 
 fn push_mined_state(app: &AppHandle) {

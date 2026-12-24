@@ -77,7 +77,7 @@ fn main() {
         let mut sentences = vec![Sentence {
             id: 0,
             source_id: 0,
-            text: text.clone(),
+            text,
             readings,
             read_before: None,
             segments: Vec::new(),
@@ -85,6 +85,7 @@ fn main() {
             comprehension: 0.0,
         }];
         let terms = extract_words_with(tokenizer.new_worker(), &mut sentences, &manager, &options);
+        let text = &sentences[0].text;
 
         println!("\n{:>3}. {}", n + 1, text);
         let furigana: String = sentences[0]

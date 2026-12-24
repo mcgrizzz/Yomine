@@ -16,6 +16,7 @@ use wana_kana::{
 };
 
 use super::{
+    bare_readings::take_bare_readings,
     given::{
         covers,
         read_as_given,
@@ -1160,6 +1161,7 @@ fn extract(
     let mut speaker_names = HashSet::new();
     let mut grammar_counts = HashMap::<(String, String), (usize, usize)>::new();
 
+    take_bare_readings(&mut worker, sentences);
     for (ord, sentence) in sentences.iter_mut().enumerate() {
         let words = analyze_sentence(
             &mut worker,
@@ -1383,6 +1385,7 @@ pub fn extract_words_for_frequency(
 
     use rayon::prelude::*;
 
+    take_bare_readings(&mut tokenizer.new_worker(), sentences);
     let total_sentences = sentences.len();
     let report_interval = std::cmp::min(1000, std::cmp::max(1, total_sentences / 20));
     let processed_count = AtomicUsize::new(0);
