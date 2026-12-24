@@ -16,17 +16,17 @@ use wana_kana::{
 };
 
 use super::{
-    given::{
-        covers,
-        read_as_given,
-        show_given,
-        show_over_segments,
-    },
     names,
     nbest::rescue_words,
     phrases::{
         self,
         Rejected,
+    },
+    reading_overrides::{
+        covers,
+        read_as_given,
+        show_given,
+        show_over_segments,
     },
     rule_matcher::parse_into_words,
     speaker_labels,
