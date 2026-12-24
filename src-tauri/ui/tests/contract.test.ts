@@ -187,3 +187,20 @@ test('every field the UI reads or sets exists in the Rust struct', () => {
 	expect(problems).toEqual([]);
 	expect(compared).toBeGreaterThan(0);
 });
+
+test('Tauri packages are on the same minor version in the UI and Rust, or a release cannot build', () => {
+	const rust = new Map(
+		[
+			...readFileSync(join(ROOT, 'Cargo.lock'), 'utf8').matchAll(
+				/name = "(.+)"\nversion = "(\d+\.\d+)/g
+			)
+		].map(([, name, version]) => [name, version])
+	);
+	const ui = [
+		...readFileSync(join(UI, '../pnpm-lock.yaml'), 'utf8').matchAll(
+			/^ {2}'@tauri-apps\/(api|plugin-[\w-]+)@(\d+\.\d+)[^']*':$/gm
+		)
+	].map(([, name, version]) => [name === 'api' ? 'tauri' : `tauri-${name}`, version]);
+	expect(ui.length).toBeGreaterThan(0);
+	expect(ui).toEqual(ui.map(([name]) => [name, rust.get(name)]));
+});
