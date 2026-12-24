@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// How much UniDic's cost for the line must drop once the kana is gone. In 126,000 lines of
-/// subtitles and novels no ordinary text reached 9,000 (錆兎と came closest, at 7,936).
+/// subtitles and novels no ordinary text reached 9,000 (４時起きで came closest, at 5,941).
 const SURE: i64 = 9_000;
 const LIKELY: i64 = 4_000;
 /// This many sure ones, and the file is taken to write its furigana this way.
@@ -30,6 +30,11 @@ const HABIT: usize = 3;
 const LONGEST: usize = 8;
 /// Letters either side that are parsed with it; a novel's line can be a whole paragraph.
 const AROUND: usize = 20;
+/// 根 is read ね, but the ね of いい根ね is a particle.
+const PARTICLES: [&str; 18] = [
+    "は", "が", "も", "に", "と", "の", "や", "か", "ね", "な", "わ", "よ", "さ", "で", "を", "へ",
+    "ぞ", "ぜ",
+];
 
 struct Bare {
     sentence: usize,
@@ -81,6 +86,10 @@ fn find(worker: &mut Worker, index: usize, sentence: &Sentence, found: &mut Vec<
         let to = text[kana..].char_indices().take(LONGEST + AROUND).take_while(|&(_, c)| !stop(c));
         let to = to.last().map_or(kana, |(at, c)| kana + at + c.len_utf8());
         let (before, cost_before) = parse(worker, &text[from..to]);
+        let apart = !before.iter().any(|t| t.start_byte < kana - from && t.end_byte > kana - from);
+        let particle = before.iter().any(|t| {
+            t.start_byte == kana - from && matches!(t.pos1, UnidicTag::Joshi | UnidicTag::Jodoushi)
+        });
         let ends = text[kana..].char_indices().map(|(at, c)| (kana + at + c.len_utf8(), c));
         let bare = ends
             .take_while(|&(_, c)| hiragana(c))
@@ -88,8 +97,12 @@ fn find(worker: &mut Worker, index: usize, sentence: &Sentence, found: &mut Vec<
             .filter_map(|(end, _)| {
                 let without = format!("{}{}", &text[from..kana], &text[end..to]);
                 let (tokens, cost) = parse(worker, &without);
+                let noun = tokens.iter().any(|t| t.end_byte == kana - from);
+                if noun && PARTICLES.contains(&&text[kana..end]) {
+                    return None;
+                }
                 let base = from + read_as(&tokens, run - from, kana - from, &text[kana..end])?;
-                let likely = base == run && !counted && reads_as_word(&before, kana - from);
+                let likely = base == run && !counted && apart && !particle;
                 let gain = cost_before - cost;
                 Some(Bare { sentence: index, base, kana, end, gain, likely })
             })
@@ -99,7 +112,12 @@ fn find(worker: &mut Worker, index: usize, sentence: &Sentence, found: &mut Vec<
             let written = &text[bare.base..bare.end];
             written == "何なに" || jmdict_lexicon::word_type(written).is_some()
         };
-        found.extend(bare.filter(|bare| bare.gain >= LIKELY && !own_word(bare)));
+        // 母 is read はは, but 母はははと is 母は and a laugh.
+        let noun_and_particle =
+            |bare: &Bare| particle && text[bare.kana..bare.end].chars().count() <= 2;
+        found.extend(
+            bare.filter(|bare| bare.gain >= LIKELY && !own_word(bare) && !noun_and_particle(bare)),
+        );
     }
 }
 
@@ -128,13 +146,6 @@ fn read_as(tokens: &[UnidicToken], run: usize, end: usize, reading: &str) -> Opt
     None
 }
 
-/// Not the kanji's own okurigana (言い), nor a particle after it (殻から, 話はなしだ).
-fn reads_as_word(tokens: &[UnidicToken], start: usize) -> bool {
-    let grammar = |t: &UnidicToken| matches!(t.pos1, UnidicTag::Joshi | UnidicTag::Jodoushi);
-    let apart = !tokens.iter().any(|t| t.start_byte < start && t.end_byte > start);
-    apart && tokens.iter().any(|t| t.start_byte == start && !grammar(t))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +165,8 @@ mod tests {
             ("専門家か？", "専門家か？"),
             ("一人ひとりの昔むかし", "一人ひとりの昔むかし"),
             ("その話はなしだ", "その話はなしだ"),
+            ("あの根ねなんだろう 許可か？", "あの根ねなんだろう 許可か？"),
+            ("母はははと笑った", "母はははと笑った"),
             ("２人ひと組で言いなさい", "２人ひと組で言いなさい"),
         ] {
             let line = |text: &str| Sentence { text: text.into(), ..blank() };
