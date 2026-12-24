@@ -7,7 +7,10 @@ use crate::{
             Sentence,
             Term,
         },
-        utils::is_kanji_char,
+        utils::{
+            is_invisible_mark,
+            is_kanji_char,
+        },
     },
     dictionary::frequency_manager::FrequencyManager,
     segmentation::word::POS,
@@ -20,6 +23,7 @@ pub(super) fn bracket_labels(text: &str) -> Vec<((usize, usize), (usize, usize))
     let mut chars = text.char_indices();
     while let Some((i, c)) = chars.next() {
         match c {
+            _ if is_invisible_mark(c) => {}
             _ if c.is_whitespace() => {
                 line_start = true;
                 dash_start = None;

@@ -77,6 +77,11 @@ pub fn is_kanji_char(c: char) -> bool {
     matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '々')
 }
 
+/// Text-direction marks, zero-width characters and byte-order marks.
+pub fn is_invisible_mark(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+}
+
 pub fn normalize_japanese_text(text: &str) -> String {
     text.to_hiragana().normalize_long_vowel().to_string()
 }
