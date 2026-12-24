@@ -20,6 +20,9 @@ use crate::core::{
     given_readings::{
         self,
         GivenReading,
+        BASE,
+        END,
+        READING,
     },
     models::{
         SourceFileType,
@@ -30,6 +33,8 @@ use crate::core::{
     SourceFile,
     YomineError,
 };
+
+mod ass_ruby;
 
 static KANA_READING_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:\(|（)[\p{scx=Hiragana}・･\s]+(?:\)|）)")
@@ -115,8 +120,13 @@ fn join_wrapped_lines(text: &str) -> String {
     let letter = |c: char| is_kanji_char(c) || matches!(c, '\u{3040}'..='\u{30FF}');
     let mut joined = String::with_capacity(text.len());
     for line in text.lines().map(str::trim) {
+        let before = match joined.strip_suffix(END) {
+            Some(marked) => marked.rsplit_once(READING).map_or("", |(base, _)| base),
+            None => &joined,
+        };
+        let after = line.trim_start_matches(BASE);
         let wrapped =
-            joined.chars().last().is_some_and(letter) && line.chars().next().is_some_and(letter);
+            before.chars().last().is_some_and(letter) && after.chars().next().is_some_and(letter);
         if !joined.is_empty() && !wrapped {
             joined.push(' ');
         }
@@ -205,7 +215,9 @@ fn read_ssa(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
 }
 
 fn prepare_ssa(ssa: &mut SSA) {
-    drop_ruby_styles(ssa);
+    let ruby = ruby_styles(ssa);
+    ass_ruby::mark_drawn_readings(ssa, |style| ruby.contains(style));
+    ssa.events.retain(|event| !ruby.contains(&event.style));
     keep_japanese_styles(ssa);
     join_positioned_pieces(ssa);
     for event in &mut ssa.events {
@@ -214,7 +226,7 @@ fn prepare_ssa(ssa: &mut SSA) {
     }
 }
 
-fn drop_ruby_styles(ssa: &mut SSA) {
+fn ruby_styles(ssa: &SSA) -> HashSet<String> {
     static RUBY_NAME: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)furigana|ruby|rubi|ルビ").expect("ruby style regex"));
     let kana = |c: char| matches!(c, '\u{3040}'..='\u{30FF}');
@@ -235,7 +247,7 @@ fn drop_ruby_styles(ssa: &mut SSA) {
             ruby.insert(style.to_string());
         }
     }
-    ssa.events.retain(|e| !ruby.contains(&e.style));
+    ruby
 }
 
 fn join_positioned_pieces(ssa: &mut SSA) {
@@ -393,7 +405,10 @@ mod tests {
         read_txt,
         sentences_from_lines,
     };
-    use crate::core::SourceFile;
+    use crate::core::{
+        given_readings::GivenReading,
+        SourceFile,
+    };
 
     #[test]
     fn sentences_from_lines_matches_read_txt() {
@@ -446,16 +461,58 @@ mod tests {
     }
 
     #[test]
-    fn joins_lines_placed_word_by_word_and_drops_their_furigana() {
+    fn joins_lines_placed_word_by_word_and_reads_their_furigana() {
         // [ASW] Mushoku Tensei S3: each word is its own event, placed with \pos in two rows,
         // and its reading another event in a Furigana style. Some pieces are out of order here.
         let mut ssa =
             SSA::parse_lenient(include_str!("../tests/fixtures/ass/positioned_furigana.ass"))
                 .unwrap();
         prepare_ssa(&mut ssa);
-        let lines: Vec<String> =
-            ssa.to_srt().lines.iter().map(|l| clean_subtitle_text(&l.text)).collect();
-        assert_eq!(lines, ["（剣聖）ねえねえ あの子", "我が輩に勝てれば勇者の称号をやろうぞ"]);
+        assert_eq!(
+            read_lines(&ssa),
+            [
+                ("（剣聖）ねえねえ あの子", "剣聖=けんせい"),
+                (
+                    "我が輩に勝てれば勇者の称号をやろうぞ",
+                    "我=わ 輩=はい 勝=か 勇者=ゆうしゃ 称号=しょうごう"
+                ),
+            ]
+            .map(|(text, readings)| (text.to_string(), readings.to_string()))
+        );
+    }
+
+    #[test]
+    fn furigana_drawn_over_a_centred_line_finds_its_kanji() {
+        // Only the furigana has a position, as in Kamigami's Madoka and Gintama.
+        let ass = "[Script Info]\nPlayResX: 1280\nPlayResY: 720\n\n[V4+ Styles]\n\
+            Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, \
+            BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, \
+            BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+            Style: JP,MS Gothic,30,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,2,0,1,1,0,2,10,10,10,1\n\
+            Style: JP-furigana,MS Gothic,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,1,1,0,2,10,10,40,1\n\n\
+            [Events]\n\
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n\
+            Dialogue: 0,0:00:01.00,0:00:02.00,JP,,0,0,0,,{\\be1}私の宇宙へ行こう\n\
+            Dialogue: 0,0:00:01.00,0:00:02.00,JP-furigana,,0,0,0,,{\\pos(528,664)\\an8}あたし\n\
+            Dialogue: 0,0:00:01.00,0:00:02.00,JP-furigana,,0,0,0,,{\\pos(608,664)\\an8}そら\n\
+            Dialogue: 0,0:00:01.00,0:00:02.00,JP-furigana,,0,0,0,,{\\pos(688,664)\\an8}い\n";
+        let mut ssa = SSA::parse_lenient(ass).unwrap();
+        prepare_ssa(&mut ssa);
+        let line = ("私の宇宙へ行こう".to_string(), "私=あたし 宇宙=そら 行=い".to_string());
+        assert_eq!(read_lines(&ssa), [line]);
+    }
+
+    fn read_lines(ssa: &SSA) -> Vec<(String, String)> {
+        let sentences = parse_srt(ssa.to_srt(), &SourceFile::default()).unwrap();
+        sentences
+            .into_iter()
+            .map(|s| {
+                let read = |r: &GivenReading| format!("{}={}", &s.text[r.start..r.end], r.reading);
+                let readings: Vec<String> = s.readings.iter().map(read).collect();
+                assert_eq!(s.read_before, None);
+                (s.text.clone(), readings.join(" "))
+            })
+            .collect()
     }
 
     #[test]
