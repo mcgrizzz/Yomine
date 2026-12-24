@@ -21,7 +21,7 @@ pub enum AnkiFilter {
 }
 use crate::{
     anki::{
-        comprehensibility::calculate_sentence_comprehension,
+        comprehensibility::calculate_comprehension,
         AnkiState,
     },
     core::{
@@ -98,15 +98,7 @@ pub async fn process_sentences(
     base_terms.extend(filter_result.anki_filtered.iter().cloned());
     base_terms.extend(filter_result.ignore_filtered.iter().cloned());
 
-    for sentence in &mut sentences {
-        calculate_sentence_comprehension(sentence, &base_terms);
-    }
-
-    let file_comprehension = if !sentences.is_empty() {
-        sentences.iter().map(|s| s.comprehension).sum::<f32>() / sentences.len() as f32
-    } else {
-        0.0
-    };
+    let file_comprehension = calculate_comprehension(&mut sentences, &base_terms);
 
     println!("Overall comprehension: {:.1}%", file_comprehension * 100.0);
     println!("Processing completed ({:.1}s)", total_start.elapsed().as_secs_f32());
