@@ -36,6 +36,7 @@ use super::{
 use crate::{
     core::{
         utils::{
+            is_invisible_mark,
             is_kanji_char,
             normalize_reading,
             pairwise_deinflection,
@@ -178,7 +179,34 @@ pub(super) fn resolve_citation(word: &mut Word, manager: &FrequencyManager) {
     }
 }
 
+/// The caller's text keeps its invisible marks: a file's fingerprint and the sentences already
+/// mined are compared as written.
 fn analyze_sentence(
+    worker: &mut Worker,
+    text: &str,
+    manager: &FrequencyManager,
+    options: &TermOptions,
+) -> Vec<Word> {
+    if !text.contains(is_invisible_mark) {
+        return analyze_visible(worker, text, manager, options);
+    }
+    let mut visible = String::with_capacity(text.len());
+    let mut written_at = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices().filter(|&(_, c)| !is_invisible_mark(c)) {
+        visible.push(c);
+        written_at.extend(at..at + c.len_utf8());
+    }
+    let mut words = analyze_visible(worker, &visible, manager, options);
+    for token in words.iter_mut().flat_map(|w| w.tokens.iter_mut().chain(&mut w.main_word)) {
+        let written = &written_at[token.start_byte..token.end_byte];
+        if let (Some(&first), Some(&last)) = (written.first(), written.last()) {
+            (token.start_byte, token.end_byte) = (first, last + 1);
+        }
+    }
+    words
+}
+
+fn analyze_visible(
     worker: &mut Worker,
     text: &str,
     manager: &FrequencyManager,
@@ -1684,6 +1712,31 @@ mod tests {
         assert_eq!(skip("ください").map(|s| s.grammar), Some(false));
         assert_eq!(skip("いる").map(|s| s.grammar), Some(true));
         assert_eq!(skip("くれない").map(|s| s.grammar), Some(true));
+    }
+
+    #[test]
+    fn invisible_marks_stay_in_the_line_but_not_in_its_words() {
+        let Some(tokenizer) = crate::segmentation::lexeme_resolver::test_tokenizer() else {
+            return;
+        };
+        let manager = FrequencyManager::from_dictionaries(vec![]);
+        let written = "\u{200e}（フリーレン）なるべく \u{202a}フリーレン\u{202c}と行く";
+        let mut sentences = vec![Sentence {
+            id: 0,
+            source_id: 0,
+            text: written.into(),
+            segments: vec![],
+            timestamp: None,
+            comprehension: 0.0,
+        }];
+        let terms = extract_words(tokenizer.new_worker(), &mut sentences, &manager);
+
+        assert_eq!(sentences[0].text, written);
+        let words: Vec<&str> =
+            sentences[0].segments.iter().map(|&(_, _, start, end)| &written[start..end]).collect();
+        assert_eq!(words, ["（", "フリーレン", "）", "なるべく", " ", "フリーレン", "と", "行く"]);
+        let name = terms.iter().find(|t| t.surface_form == "フリーレン").unwrap();
+        assert!(name.auto_skip.speaker_name);
     }
 
     #[test]
