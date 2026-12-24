@@ -1,8 +1,8 @@
-# UniDic gives these the same rare reading in every sentence.
 frequencies = [
 	{ term = "私", reading = "わたくし", rank = 28801 },
 	{ term = "私", reading = "わたし", rank = 32 },
 	{ term = "婆", reading = "ばば", rank = 9000 },
+	{ term = "歩兵", reading = "ふひょう", rank = 22940 },
 	{ term = "婆ちゃん", reading = "ばあちゃん", rank = 5000 },
 ]
 
@@ -21,3 +21,8 @@ terms = [
 	{ surface = "婆ちゃん", reading = "ばあちゃん" },
 	{ surface = "婆", reading = "ばば" },
 ]
+
+[[case]]
+name = "a reading no list has is not called rarer than one they do"
+text = "（旬） 歩兵たちはＢ級ハンター程度か"
+terms = [{ surface = "歩兵", reading = "ほへい" }]
