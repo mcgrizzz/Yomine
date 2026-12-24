@@ -19,7 +19,7 @@ use tauri::{
 use yomine::{
     anki::{
         self,
-        comprehensibility::calculate_sentence_comprehension,
+        comprehensibility::calculate_comprehension,
         mined,
         AnkiState,
         NoteEvent,
@@ -232,14 +232,7 @@ pub(crate) async fn refresh(app: &AppHandle, mode: Refresh) -> Result<RefreshOut
     all_terms.extend(filtered.terms.iter().cloned());
     all_terms.extend(filtered.anki_filtered.iter().cloned());
     all_terms.extend(filtered.ignore_filtered.iter().cloned());
-    for sentence in &mut sentences {
-        calculate_sentence_comprehension(sentence, &all_terms);
-    }
-    let file_comprehension = if sentences.is_empty() {
-        0.0
-    } else {
-        sentences.iter().map(|s| s.comprehension).sum::<f32>() / sentences.len() as f32
-    };
+    let file_comprehension = calculate_comprehension(&mut sentences, &all_terms);
 
     {
         let mut guard = state.lock().unwrap();

@@ -103,7 +103,7 @@ pub fn term_spans_by_sentence(
     anki_lemmas: &HashSet<String>,
 ) -> HashMap<usize, Vec<TermSpan>> {
     let mut map: HashMap<usize, Vec<TermSpan>> = HashMap::new();
-    for term in terms {
+    for term in terms.iter().filter(|t| !t.is_punctuation()) {
         let knowledge = SegmentKnowledge::classify(
             term.possible_known_match.is_none() && anki_lemmas.contains(&term.lemma_form),
             term.comprehension,

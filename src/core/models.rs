@@ -210,6 +210,11 @@ pub struct Term {
 }
 
 impl Term {
+    /// Part of speech can't tell: UniDic calls ➡ a noun, and letters like Ａ symbols.
+    pub fn is_punctuation(&self) -> bool {
+        !self.surface_form.chars().chain(self.surface_reading.chars()).any(char::is_alphanumeric)
+    }
+
     pub fn from_slice(terms: &[Term]) -> Self {
         let full_segment = terms.iter().map(|t| t.full_segment.as_str()).collect::<String>();
         let full_segment_reading =
