@@ -43,7 +43,7 @@ terms = [{ surface = "12500人", surface_reading = "いちまんにせんごひ�
 name = "half past merges into the counter"
 text = "私たちは８時半に学校に着きました。"
 segments = [
-	{ surface = "私たち", reading = "わたくしたち", pos = "Pronoun" },
+	{ surface = "私たち", reading = "わたしたち", pos = "Pronoun" },
 	{ surface = "は", pos = "Postposition" },
 	{ surface = "８時半", reading = "はちじはん", pos = "Counter" },
 	{ surface = "に", pos = "Postposition" },

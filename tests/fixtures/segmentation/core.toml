@@ -59,3 +59,13 @@ terms = [{ surface = "大きい", reading = "おおきい" }]
 name = "speaker dashes are symbols and a lone フン is an interjection"
 text = "-エヘヘ…-フン！"
 terms = [{ surface = "フン", pos = "Interjection" }, { surface = "-", pos = "Symbol" }]
+
+[[case]]
+name = "私 is わたし"
+text = "私は学生です"
+terms = [{ surface = "私", reading = "わたし" }]
+
+[[case]]
+name = "humble 私ども stays わたくしども"
+text = "私どもの店"
+terms = [{ surface = "私ども", reading = "わたくしども" }]
