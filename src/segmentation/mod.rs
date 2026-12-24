@@ -1,6 +1,5 @@
 pub mod nbest;
 
-mod bare_readings;
 mod given;
 
 mod grammar;

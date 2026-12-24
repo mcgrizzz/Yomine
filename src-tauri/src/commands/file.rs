@@ -382,10 +382,7 @@ async fn load_file(
         video.as_ref().map_or(source_file.original_file.clone(), |v| v.path.display().to_string());
     let paired =
         record_open(&app, &source_file, &sentences, filter_result.terms.len(), &opened, mode);
-    let saved_before: Vec<String> =
-        sentences.iter().filter_map(yomine::anki::mined::saved_before).collect();
-    let lines: Vec<&str> =
-        sentences.iter().map(|s| &s.text).chain(&saved_before).map(String::as_str).collect();
+    let lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
     let mined_before = yomine::anki::mined::mined_before(
         &crate::batches::BatchSource::new(&source_file, &sentences).fingerprint,
         &lines,

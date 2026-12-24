@@ -13,7 +13,6 @@ use crate::{
             normalize_japanese_text,
             FilterKana,
         },
-        Sentence,
     },
     persistence::db,
 };
@@ -89,12 +88,6 @@ pub fn mined_sentences() -> Vec<String> {
         .map(|entry| without_readings(&entry.sentence))
         .collect();
     sentences.into_iter().collect()
-}
-
-/// How a card mined before the line's furigana was taken out has it.
-pub fn saved_before(line: &Sentence) -> Option<String> {
-    let before = normalize_sentence(&without_readings(line.read_before.as_ref()?));
-    (before != normalize_sentence(&line.text)).then_some(before)
 }
 
 const MINED_BEFORE_LINES: usize = 3;
@@ -289,26 +282,6 @@ mod tests {
         let line = read_subtitle_text("(男) 高順(ガオシュン)様だ");
         assert_ne!(saved, normalize_sentence(&line.text));
         assert_eq!(without_readings(&saved), normalize_sentence(&line.text));
-    }
-
-    #[test]
-    fn a_note_saved_with_bare_furigana_matches_the_line_without_it() {
-        let line = |text: &str, before: &str| Sentence {
-            id: 0,
-            source_id: 0,
-            text: text.into(),
-            readings: Vec::new(),
-            read_before: Some(before.into()),
-            segments: Vec::new(),
-            timestamp: None,
-            comprehension: 0.0,
-        };
-        let saved = normalize_sentence("高順様と狐きつねだ");
-        assert_eq!(
-            saved_before(&line("高順様と狐だ", "高順(ガオシュン)様と狐きつねだ")),
-            Some(saved)
-        );
-        assert_eq!(saved_before(&line("高順様だ", "高順(ガオシュン)様だ")), None);
     }
 
     #[test]
