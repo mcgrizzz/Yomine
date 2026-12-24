@@ -195,7 +195,6 @@ const SKIPPED_TAGS: &[&[u8]] = &[b"rtc", b"rp", b"script", b"style", b"head", b"
 const BLOCK_TAGS: &[&[u8]] =
     &[b"p", b"div", b"h1", b"h2", b"h3", b"h4", b"h5", b"h6", b"li", b"br", b"blockquote"];
 
-/// Lines keep their ruby between `given_readings` marks.
 fn extract_lines(xhtml: &str) -> Vec<String> {
     let mut reader = Reader::from_str(xhtml);
     let config = reader.config_mut();

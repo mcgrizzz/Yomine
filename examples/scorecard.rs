@@ -216,7 +216,7 @@ fn run(judged: &[Judged], settings: &SettingsData, lines: impl Fn(&str) -> Strin
                 source_id: 0,
                 text: text.to_string(),
                 readings: Vec::new(),
-                read_before: None,
+                text_with_readings: None,
                 segments: Vec::new(),
                 timestamp: None,
                 comprehension: 0.0,

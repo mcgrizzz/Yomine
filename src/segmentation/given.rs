@@ -33,36 +33,33 @@ use crate::{
 #[derive(Clone, Copy, PartialEq)]
 enum Sound {
     Is(char),
-    /// Kanji nothing is given for: one sound or more.
-    Unknown,
+    OneOrMore,
 }
 
-/// What a stretch of text sounds like, as far as a given reading and its kana say.
 struct Sounds(Vec<Sound>);
 
-/// The points in a `Sounds` that may come next.
-type Heard = u64;
+type HeardUpTo = u64;
 
 impl Sounds {
     fn of(text: &str, start: usize, end: usize, given: &GivenReading) -> Option<Self> {
         let mut sounds = spelled(text.get(start..given.start)?);
-        sounds.extend(sound(&given.reading).chars().map(Sound::Is));
+        sounds.extend(spell_long_vowels(&given.reading).chars().map(Sound::Is));
         sounds.extend(spelled(text.get(given.end..end)?));
-        (sounds.len() < Heard::BITS as usize).then_some(Self(sounds))
+        (sounds.len() < HeardUpTo::BITS as usize).then_some(Self(sounds))
     }
 
-    fn hear(&self, from: Heard, reading: &str) -> Heard {
-        sound(reading).chars().fold(from, |at, c| {
+    fn hear(&self, from: HeardUpTo, reading: &str) -> HeardUpTo {
+        spell_long_vowels(reading).chars().fold(from, |at, c| {
             let next = |i: usize| match self.0.get(i) {
                 Some(Sound::Is(is)) if *is == c => 2 << i,
-                Some(Sound::Unknown) => 3 << i,
+                Some(Sound::OneOrMore) => 3 << i,
                 _ => 0,
             };
             (0..=self.0.len()).filter(|i| at >> i & 1 == 1).fold(0, |heard, i| heard | next(i))
         })
     }
 
-    fn heard_all(&self, at: Heard) -> bool {
+    fn heard_all(&self, at: HeardUpTo) -> bool {
         at >> self.0.len() & 1 == 1
     }
 
@@ -73,18 +70,17 @@ impl Sounds {
 
 fn spelled(text: &str) -> Vec<Sound> {
     let mut sounds: Vec<Sound> = Vec::new();
-    for c in sound(text).chars() {
+    for c in spell_long_vowels(text).chars() {
         if matches!(c, 'ぁ'..='ゖ' | 'ー') {
             sounds.push(Sound::Is(c));
-        } else if sounds.last() != Some(&Sound::Unknown) {
-            sounds.push(Sound::Unknown);
+        } else if sounds.last() != Some(&Sound::OneOrMore) {
+            sounds.push(Sound::OneOrMore);
         }
     }
     sounds
 }
 
-/// Hiragana with long vowels written out, so that ビー is びい.
-fn sound(reading: &str) -> String {
+fn spell_long_vowels(reading: &str) -> String {
     const ROWS: [(char, &str); 5] = [
         ('あ', "あかさたなはまやらわがざだばぱぁゃゎ"),
         ('い', "いきしちにひみりぎじぢびぴぃ"),
@@ -114,9 +110,7 @@ fn read_aloud(worker: &mut Worker, text: &str) -> String {
     joined(&tokens)
 }
 
-/// The given reading with the rest of its word as it was read, or read alone when the kana don't
-/// show which part of `read` that is.
-fn written(
+fn with_rest_of_word(
     worker: &mut Worker,
     text: &str,
     (start, end): (usize, usize),
@@ -177,9 +171,6 @@ fn joined_within_tokens(text: &str, words: &[Word], given: &[GivenReading]) -> V
     out
 }
 
-/// Rereads the words a reading is given for with the dictionary entries that read that way.
-/// UniDic considered every entry that fits the line, so this only picks another of those, and
-/// only where the reading is written. Returns the readings with the start of their word found.
 pub(super) fn read_as_given(
     worker: &mut Worker,
     text: &str,
@@ -197,7 +188,7 @@ pub(super) fn read_as_given(
         .into_iter()
         .map(|given| {
             let mut starts = vec![given.start];
-            if !given.exact {
+            if !given.base_marked {
                 let boundaries = words.iter().flat_map(|w| &w.tokens).map(|t| t.start_byte);
                 starts.extend(boundaries.filter(|&at| at > given.start && at < given.end));
             }
@@ -283,14 +274,13 @@ impl Fit {
     }
 }
 
-/// The fewest entries that read as the text says, then the fewest names, then the likeliest.
 fn entries_reading(
     entries: &[(i64, UnidicToken)],
     start: usize,
     end: usize,
     sounds: &Sounds,
-    heard: Heard,
-    seen: &mut HashMap<(usize, Heard), Option<Fit>>,
+    heard: HeardUpTo,
+    seen: &mut HashMap<(usize, HeardUpTo), Option<Fit>>,
 ) -> Option<Fit> {
     if start == end {
         return sounds.heard_all(heard).then(Fit::default);
@@ -322,9 +312,6 @@ fn entries_reading(
     best
 }
 
-/// Shows the given reading over its word whatever UniDic knows. The word itself is only taken to
-/// be read that way when a dictionary lists it so (主人 as あるじ, not 宇宙 as そら): its card,
-/// frequency and known status all look the pair up.
 pub(super) fn show_given(
     worker: &mut Worker,
     text: &str,
@@ -365,7 +352,7 @@ pub(super) fn show_given(
                 }
                 continue;
             }
-            let Some(written) = written(worker, text, (start, end), given, &read) else {
+            let Some(written) = with_rest_of_word(worker, text, (start, end), given, &read) else {
                 continue;
             };
             let reading = fold_katakana(&written).replace(['・', '･'], "");
@@ -422,11 +409,13 @@ pub(super) fn show_over_segments(
             let given = GivenReading { start: given.start.max(segments[k].2), ..given.clone() };
             Sounds::of(text, segments[k].2, end, &given).is_some_and(|s| s.match_all(&read))
         };
-        if reads_from(i) || (!given.exact && (i..=j).any(reads_from)) {
+        if reads_from(i) || (!given.base_marked && (i..=j).any(reads_from)) {
             continue;
         }
         let read: String = segments[i..=j].iter().map(|s| s.0.as_str()).collect();
-        let Some(written) = written(worker, text, (start, end), given, &read) else { continue };
+        let Some(written) = with_rest_of_word(worker, text, (start, end), given, &read) else {
+            continue;
+        };
         segments[i] = (written, segments[j].1, start, end);
         segments.drain(i + 1..=j);
     }

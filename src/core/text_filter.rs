@@ -73,7 +73,6 @@ pub fn compile_filters(settings: &SettingsData) -> Vec<CompiledFilter> {
     filters
 }
 
-/// Readings move with the text around them. One whose word a filter rewrote no longer applies.
 pub fn apply_to_text(
     filters: &[CompiledFilter],
     text: &str,
@@ -200,7 +199,12 @@ mod tests {
         let text = "（田中） 俺の家と俺";
         let given = |word: &str, reading: &str| {
             let start = text.find(word).unwrap();
-            GivenReading { start, end: start + word.len(), reading: reading.into(), exact: true }
+            GivenReading {
+                start,
+                end: start + word.len(),
+                reading: reading.into(),
+                base_marked: true,
+            }
         };
         let mut readings = vec![given("俺", "オレ"), given("家", "うち")];
         let out = apply_to_text(&filters, text, &mut readings);

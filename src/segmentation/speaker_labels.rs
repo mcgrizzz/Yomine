@@ -82,7 +82,7 @@ mod tests {
                     source_id: 0,
                     text: text.to_string(),
                     readings: Vec::new(),
-                    read_before: None,
+                    text_with_readings: None,
                     segments: vec![],
                     timestamp: None,
                     comprehension: 0.0,

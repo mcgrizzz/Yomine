@@ -1,5 +1,4 @@
 //! ASS has no furigana of its own, so files draw it as separate lines placed over the text.
-//! This finds the kanji each one was drawn over.
 
 use std::{
     collections::HashMap,
@@ -26,33 +25,29 @@ use crate::{
     dictionary::jmdict_lexicon,
 };
 
-/// How far off its kanji a reading may be drawn, in characters.
-const REACH: f32 = 0.75;
+const MAX_CHARS_OFF: f32 = 0.75;
 
 struct Glyph {
     at: usize,
     c: char,
-    /// In full-width characters from the start of the row.
-    left: f32,
-    width: f32,
+    column: f32,
+    columns: f32,
 }
 
 struct Row {
     event: usize,
     glyphs: Vec<Glyph>,
-    width: f32,
-    /// Where the row's anchor is: 0 its left edge, 0.5 its middle, 1 its right edge.
+    columns: f32,
     anchor: f32,
     x: f32,
     y: f32,
     size: f32,
-    /// Pixels a full-width character takes if the font has no padding.
-    advance: f32,
+    unpadded_advance: f32,
 }
 
 impl Row {
     fn left(&self, advance: f32) -> f32 {
-        self.x - self.width * self.anchor * advance
+        self.x - self.columns * self.anchor * advance
     }
 
     fn bases(&self) -> impl Iterator<Item = Range<usize>> + '_ {
@@ -63,20 +58,19 @@ impl Row {
         })
     }
 
-    /// How far off the glyphs the reading is drawn, in characters.
-    fn off(&self, base: &Range<usize>, ruby: &Row, scale: f32) -> f32 {
-        let advance = self.advance * scale;
+    fn chars_off(&self, base: &Range<usize>, ruby: &Row, scale: f32) -> f32 {
+        let advance = self.unpadded_advance * scale;
         let (first, last) = (&self.glyphs[base.start], &self.glyphs[base.end - 1]);
-        let left = self.left(advance) + first.left * advance;
-        let middle = (left + self.left(advance) + (last.left + last.width) * advance) / 2.0;
-        let ruby_left = ruby.left(ruby.advance * scale);
-        let off = (ruby_left + ruby.width * ruby.advance * scale / 2.0 - middle).abs();
+        let left = self.left(advance) + first.column * advance;
+        let middle = (left + self.left(advance) + (last.column + last.columns) * advance) / 2.0;
+        let ruby_left = ruby.left(ruby.unpadded_advance * scale);
+        let off = (ruby_left + ruby.columns * ruby.unpadded_advance * scale / 2.0 - middle).abs();
         let off = if ruby.anchor == 0.0 { off.min((ruby_left - left).abs()) } else { off };
         off / advance
     }
 
     fn nearest(&self, ruby: &Row, scale: f32) -> f32 {
-        self.bases().map(|base| self.off(&base, ruby, scale)).fold(f32::INFINITY, f32::min)
+        self.bases().map(|base| self.chars_off(&base, ruby, scale)).fold(f32::INFINITY, f32::min)
     }
 
     fn text(&self) -> String {
@@ -88,7 +82,7 @@ fn number(text: &str, tag: &Regex) -> Option<Vec<f32>> {
     tag.captures(text)?.iter().skip(1).flatten().map(|m| m.as_str().parse().ok()).collect()
 }
 
-fn glyph_width(c: char) -> f32 {
+fn glyph_columns(c: char) -> f32 {
     if c.is_ascii() || matches!(c, '\u{A0}' | '\u{FF61}'..='\u{FF9F}') {
         0.5
     } else {
@@ -121,8 +115,8 @@ fn rows(ssa: &SSA, index: usize, event: &SSAEvent, style: &SSAStyle) -> Vec<Row>
                 let hard_space = c == '\\' && chars.next_if(|&(_, next)| next == 'h').is_some();
                 let c = if hard_space { '\u{A0}' } else { c };
                 let line = lines.last_mut().expect("a first line");
-                let left = line.last().map_or(0.0, |glyph| glyph.left + glyph.width);
-                line.push(Glyph { at, c, left, width: glyph_width(c) });
+                let column = line.last().map_or(0.0, |glyph| glyph.column + glyph.columns);
+                line.push(Glyph { at, c, column, columns: glyph_columns(c) });
             }
         }
     }
@@ -150,20 +144,19 @@ fn rows(ssa: &SSA, index: usize, event: &SSAEvent, style: &SSAStyle) -> Vec<Row>
         .enumerate()
         .map(|(i, glyphs)| Row {
             event: index,
-            width: glyphs.last().map_or(0.0, |glyph| glyph.left + glyph.width),
+            columns: glyphs.last().map_or(0.0, |glyph| glyph.column + glyph.columns),
             glyphs,
             anchor,
             x,
             y: top + (i as f32 + 0.5) * size,
             size,
-            advance: size * style.scale_x / 100.0 + style.spacing,
+            unpadded_advance: size * style.scale_x / 100.0 + style.spacing,
         })
         .filter(|row| !row.glyphs.is_empty())
         .collect()
 }
 
-/// 0 when a dictionary has these kanji read so, more the less the reading fits their number.
-fn unlikely(row: &Row, base: &Range<usize>, reading: &str) -> f32 {
+fn misread_penalty(row: &Row, base: &Range<usize>, reading: &str) -> f32 {
     let written = |to: usize| row.glyphs[base.start..to].iter().map(|g| g.c).collect::<String>();
     let mut okurigana = String::new();
     for to in base.end..=row.glyphs.len().min(base.end + 3) {
@@ -188,7 +181,6 @@ struct Placed {
     reading: String,
 }
 
-/// Writes the readings drawn in `ruby` styles into the lines they were drawn over.
 pub(super) fn mark_drawn_readings(ssa: &mut SSA, is_ruby: impl Fn(&str) -> bool) {
     if !ssa.events.iter().any(|event| is_ruby(&event.style)) {
         return;
@@ -248,14 +240,14 @@ pub(super) fn mark_drawn_readings(ssa: &mut SSA, is_ruby: impl Fn(&str) -> bool)
         };
         let row = rows
             .iter()
-            .filter(|row| row.nearest(ruby, scales[style_of(row)]) < REACH)
+            .filter(|row| row.nearest(ruby, scales[style_of(row)]) < MAX_CHARS_OFF)
             .min_by(|a, b| apart(a).total_cmp(&apart(b)));
         let Some(row) = row.filter(|row| apart(row) < 6.0 * row.size) else { continue };
         let base = row
             .bases()
-            .map(|base| (row.off(&base, ruby, scales[style_of(row)]), base))
-            .filter(|(off, _)| *off < REACH)
-            .map(|(off, base)| (off + unlikely(row, &base, &reading), base))
+            .map(|base| (row.chars_off(&base, ruby, scales[style_of(row)]), base))
+            .filter(|(off, _)| *off < MAX_CHARS_OFF)
+            .map(|(off, base)| (off + misread_penalty(row, &base, &reading), base))
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, base)) = base {
             let last = &row.glyphs[base.end - 1];

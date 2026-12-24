@@ -1,4 +1,3 @@
-# Readings the text gives win where they are written, and only there.
 frequencies = [
 	{ term = "私", reading = "わたくし", rank = 28801 },
 	{ term = "私", reading = "わたし", rank = 32 },

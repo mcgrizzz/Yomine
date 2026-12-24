@@ -71,8 +71,7 @@ pub struct SegmentDto {
     pub pos: POS,
     pub start: usize,
     pub end: usize,
-    /// The text itself gives its reading.
-    pub given: bool,
+    pub reading_given: bool,
     pub knowledge: Option<SegmentKnowledge>,
 }
 
@@ -150,7 +149,10 @@ impl SentenceDto {
                 pos: *pos,
                 start: *start,
                 end: *end,
-                given: s.readings.iter().any(|given| given.start < *end && given.end > *start),
+                reading_given: s
+                    .readings
+                    .iter()
+                    .any(|given| given.start < *end && given.end > *start),
                 knowledge: term_spans
                     .iter()
                     .filter(|(ts, te, _)| ts < end && te > start)
@@ -422,7 +424,7 @@ mod tests {
             source_id: 3,
             text: "気になる人がよく来る".to_string(),
             readings: Vec::new(),
-            read_before: None,
+            text_with_readings: None,
             segments: vec![
                 ("キ".to_string(), POS::Noun, 0, 3),
                 ("ニ".to_string(), POS::Postposition, 3, 6),

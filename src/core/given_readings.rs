@@ -1,5 +1,3 @@
-//! Readings the text itself gives: ruby, or kana in brackets after a word.
-
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -11,16 +9,14 @@ pub struct GivenReading {
     pub start: usize,
     pub end: usize,
     pub reading: String,
-    /// Brackets don't say where their word starts: in 東京都練馬区（ねりまく） it is 練馬区.
-    pub exact: bool,
+    pub base_marked: bool,
 }
 
 impl GivenReading {
-    /// The base when no word reads this way: 3 in ミミズ人間3(スリー), all of ＸＯ醤.
     pub(crate) fn unread_base(&self, text: &str) -> Self {
         let base = &text[self.start..self.end];
         let letters = letters_start(base);
-        let narrow = !self.exact && letters < base.len();
+        let narrow = !self.base_marked && letters < base.len();
         Self { start: self.start + if narrow { letters } else { 0 }, ..self.clone() }
     }
 }
@@ -76,7 +72,6 @@ fn ruby_base(before: &str) -> Option<usize> {
     (start < before.len()).then_some(start)
 }
 
-/// {漢字|かんじ}, {漢字|かん|じ} and [[rb:漢字 > かんじ]].
 fn mark_braces(text: &str) -> String {
     static BRACED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -172,7 +167,6 @@ pub fn mark(text: &str) -> String {
     out + &text[last..]
 }
 
-/// Takes marked readings out of the text, leaving where each one applied.
 pub fn take(marked: &str) -> (String, Vec<GivenReading>) {
     let mut text = String::with_capacity(marked.len());
     let mut readings: Vec<GivenReading> = Vec::new();
@@ -184,7 +178,7 @@ pub fn take(marked: &str) -> (String, Vec<GivenReading>) {
             READING => open = Some(String::new()),
             END => {
                 let Some(reading) = open.take() else { continue };
-                let exact = base.is_some();
+                let base_marked = base.is_some();
                 let read_up_to = readings.last().map_or(0, |r| r.end);
                 let start = base
                     .take()
@@ -192,7 +186,7 @@ pub fn take(marked: &str) -> (String, Vec<GivenReading>) {
                 let reading: String = reading.chars().filter(|c| !c.is_whitespace()).collect();
                 let (Some(start), true) = (start, is_reading(&reading)) else { continue };
                 if start < text.len() {
-                    readings.push(GivenReading { start, end: text.len(), reading, exact });
+                    readings.push(GivenReading { start, end: text.len(), reading, base_marked });
                 } else if let Some(group) = readings.last_mut().filter(|r| r.end == start) {
                     group.reading.push_str(&reading);
                 }
@@ -203,7 +197,6 @@ pub fn take(marked: &str) -> (String, Vec<GivenReading>) {
     (text, readings)
 }
 
-/// The line as it reads now, for one saved when readings were left in it.
 pub fn without_readings(text: &str) -> String {
     take(&mark(text)).0
 }

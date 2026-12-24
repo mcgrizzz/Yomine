@@ -60,7 +60,7 @@ impl BatchSource {
                     let (a, b) = t.to_secs();
                     ((a * 1000.0).round() as i64, (b * 1000.0).round() as i64)
                 });
-                (s.read_before.as_ref().unwrap_or(&s.text), times)
+                (s.text_with_readings.as_ref().unwrap_or(&s.text), times)
             })
             .collect();
         let bytes = serde_json::to_vec(&(source.epub_chapters.as_ref(), sentences))

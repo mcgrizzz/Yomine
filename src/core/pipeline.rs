@@ -54,13 +54,12 @@ pub async fn process_source_file(
 pub fn filter_text(filters: &[CompiledFilter], sentences: &mut Vec<Sentence>) {
     for sentence in sentences.iter_mut() {
         sentence.text = apply_to_text(filters, &sentence.text, &mut sentence.readings);
-        let Some(before) = sentence.read_before.take() else { continue };
+        let Some(before) = sentence.text_with_readings.take() else { continue };
         let before = apply_to_text(filters, &before, &mut Vec::new());
         if sentence.text.is_empty() {
-            // Without this line the file would hash as one Yomine hasn't seen.
             sentence.text = before;
         } else {
-            sentence.read_before = Some(before);
+            sentence.text_with_readings = Some(before);
         }
     }
     sentences.retain(|s| !s.text.is_empty());

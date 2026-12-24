@@ -115,9 +115,7 @@ pub struct Sentence {
     pub source_id: u32,
     pub text: String,
     pub readings: Vec<GivenReading>,
-    /// The line with its readings left in, if it had any. Files already in the database are
-    /// known by a hash of that.
-    pub read_before: Option<String>,
+    pub text_with_readings: Option<String>,
     pub segments: Vec<(String, POS, usize, usize)>,
     pub timestamp: Option<TimeStamp>,
     pub comprehension: f32,
