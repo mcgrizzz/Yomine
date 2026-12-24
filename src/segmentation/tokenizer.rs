@@ -319,7 +319,7 @@ fn analyze_text(
     read_contracted_prohibitive(&mut words);
     tag_split_syllables(&mut words);
     tag_kana_an(&mut words);
-    show_given(text, &mut words, &given, manager);
+    show_given(worker, text, &mut words, &given, manager);
     words
 }
 
@@ -1224,7 +1224,7 @@ fn extract(
                 )
             },
         ));
-        show_over_segments(&sentence.text, &mut sentence.segments, &sentence.readings);
+        show_over_segments(&mut worker, &sentence.text, &mut sentence.segments, &sentence.readings);
 
         let base_len = sentence_terms.len();
         let labels: Vec<(usize, usize)> = speaker_labels::bracket_labels(&sentence.text)

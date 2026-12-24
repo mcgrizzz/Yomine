@@ -66,3 +66,23 @@ terms = [
 name = "two readings in one word both show"
 text = "淫《い》売《ん》婦《ばいふ》"
 terms = [{ surface = "淫売婦", surface_reading = "いんばいふ" }]
+
+[[case]]
+name = "part of a word: the dictionary fills in the rest, splits it, or the rest is read alone"
+text = "<ruby>人<rt>ひと</rt></ruby>気のない<ruby>間<rt>あいだ</rt></ruby>口を<ruby>塗<rt>なす</rt></ruby>り付ける"
+terms = [
+	{ surface = "人気", reading = "ひとけ" },
+	{ surface = "間", reading = "あいだ" },
+	{ surface = "口", reading = "くち" },
+	{ surface = "塗り付ける", surface_reading = "なすりつける", reading = "ぬりつける" },
+]
+
+[[case]]
+name = "a name of letters and kanji is read whole"
+text = "新生Ｂ小町(ビーこまち)だ"
+segments = [
+	{ surface = "新生", reading = "しんせい" },
+	{ surface = "Ｂ" },
+	{ surface = "小町", reading = "こまち" },
+	{ surface = "だ" },
+]

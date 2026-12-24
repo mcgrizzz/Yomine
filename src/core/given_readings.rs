@@ -15,6 +15,16 @@ pub struct GivenReading {
     pub exact: bool,
 }
 
+impl GivenReading {
+    /// The base when no word reads this way: 3 in ミミズ人間3(スリー), all of ＸＯ醤.
+    pub(crate) fn unread_base(&self, text: &str) -> Self {
+        let base = &text[self.start..self.end];
+        let letters = letters_start(base);
+        let narrow = !self.exact && letters < base.len();
+        Self { start: self.start + if narrow { letters } else { 0 }, ..self.clone() }
+    }
+}
+
 /// Unicode's interlinear annotation characters hold a reading in place (base, reading) while the
 /// text around it is still being cleaned. Without a `BASE`, the base is the word before.
 pub const BASE: char = '\u{FFF9}';
@@ -25,20 +35,71 @@ fn is_hiragana(c: char) -> bool {
     matches!(c, '\u{3041}'..='\u{309F}')
 }
 
-fn is_reading(text: &str) -> bool {
+pub(crate) fn is_reading(text: &str) -> bool {
     let separator = |c: char| c.is_whitespace() || matches!(c, '・' | '･' | 'ー');
     text.chars().all(|c| is_hiragana(c) || matches!(c, '\u{30A1}'..='\u{30FF}') || separator(c))
         && !text.chars().all(separator)
 }
 
-fn is_base_kanji(c: char) -> bool {
+pub(crate) fn is_base_kanji(c: char) -> bool {
     is_kanji_char(c) || matches!(c, '々' | '〆' | 'ヶ' | '仝')
+}
+
+pub(crate) fn is_base_letter(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '０'..='９' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ')
+}
+
+fn letters_start(text: &str) -> usize {
+    let joiner = |c: char| matches!(c, '\'' | '’' | '&' | '＆' | '.' | '-');
+    let run = text.trim_end_matches(|c| is_base_letter(c) || joiner(c)).len();
+    text.len() - text[run..].trim_start_matches(joiner).len()
 }
 
 fn implied_base(before: &str, reading: &str) -> Option<usize> {
     let stem = before.trim_end_matches(is_hiragana);
-    let start = stem.trim_end_matches(is_base_kanji).len();
+    let mut start = stem.len();
+    loop {
+        let wider = letters_start(stem[..start].trim_end_matches(is_base_kanji));
+        if wider == start {
+            break;
+        }
+        start = wider;
+    }
     (start < stem.len() && reading.ends_with(&before[stem.len()..])).then_some(start)
+}
+
+fn ruby_base(before: &str) -> Option<usize> {
+    let start = match before.chars().last() {
+        Some(c) if is_base_letter(c) => letters_start(before),
+        _ => before.trim_end_matches(is_base_kanji).len(),
+    };
+    (start < before.len()).then_some(start)
+}
+
+/// {漢字|かんじ}, {漢字|かん|じ} and [[rb:漢字 > かんじ]].
+fn mark_braces(text: &str) -> String {
+    static BRACED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"[{｛]([^{}｛｝|｜\\]+)[|｜]([^{}｛｝\\]+)[}｝]|\[\[rb:\s*([^\[\]>＞]+?)\s*[>＞]\s*([^\[\]]+?)\s*\]\]",
+        )
+        .expect("braced reading regex")
+    });
+    BRACED
+        .replace_all(text, |found: &regex::Captures| {
+            let part =
+                |a: usize, b: usize| found.get(a).or(found.get(b)).map_or("", |m| m.as_str());
+            let base = part(1, 3);
+            let readings: Vec<&str> = part(2, 4).split(['|', '｜']).collect();
+            if !readings.iter().all(|r| is_reading(r)) {
+                return found[0].to_string();
+            }
+            if readings.len() == base.chars().count() {
+                let pair = |(c, r): (char, &&str)| format!("{BASE}{c}{READING}{r}{END}");
+                return base.chars().zip(&readings).map(pair).collect();
+            }
+            format!("{BASE}{base}{READING}{}{END}", readings.concat())
+        })
+        .into_owned()
 }
 
 fn mark_html(text: &str) -> String {
@@ -73,7 +134,7 @@ pub fn mark(text: &str) -> String {
         Regex::new(r"《([^《》]+)》|[（(]([^（()）]+)[）)]|[\[［【]([^\[［【】］\]]+)[\]］】]")
             .expect("bracketed reading regex")
     });
-    let text = mark_html(text);
+    let text = mark_braces(&mark_html(text));
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for found in BRACKETED.captures_iter(&text) {
@@ -95,8 +156,8 @@ pub fn mark(text: &str) -> String {
                 out.extend([BASE]);
                 out.push_str(&base);
             }
-            (true, _) if angle && out.ends_with(is_base_kanji) => {
-                out.insert(out.trim_end_matches(is_base_kanji).len(), BASE);
+            (true, _) if angle && ruby_base(&out).is_some() => {
+                out.insert(ruby_base(&out).unwrap_or(out.len()), BASE);
             }
             (true, _) if !angle && implied_base(&out, reading).is_some() => {}
             _ => {
@@ -166,6 +227,15 @@ mod tests {
             ("|お兄様《おにいさま》", "お兄様", vec!["お兄様=おにいさま"]),
             ("高順（ガオシュン）様", "高順様", vec!["高順=ガオシュン"]),
             ("食べる(たべる)人", "食べる人", vec!["食べる=たべる"]),
+            ("０(ゼロ)とSHINO'S(シノズ)", "０とSHINO'S", vec!["０=ゼロ", "SHINO'S=シノズ"]),
+            (
+                "人間3(スリー)のＵＭＡ《ユーマ》",
+                "人間3のＵＭＡ",
+                vec!["人間3=スリー", "ＵＭＡ=ユーマ"],
+            ),
+            ("ＸＯ醤(エックスオージャン)", "ＸＯ醤", vec!["ＸＯ醤=エックスオージャン"]),
+            ("{漢字|かんじ}と{仮名|か|な}", "漢字と仮名", vec!["漢字=かんじ", "仮=か", "名=な"]),
+            ("[[rb:宇宙 > そら]]へ", "宇宙へ", vec!["宇宙=そら"]),
             ("身（か）体（らだ）", "身体", vec!["身=か", "体=らだ"]),
             ("漢字[かんじ]と仮名【かな】", "漢字と仮名", vec!["漢字=かんじ", "仮名=かな"]),
             (
@@ -194,6 +264,8 @@ mod tests {
             "はい（ジョン）",
             "次回[予告]",
             "資料【ア】",
+            "{\\i1}斜体",
+            "{選択|choice}",
             "東京 （トウキョウ）",
         ] {
             assert_eq!(read(text), (text.to_string(), vec![]), "{text}");
