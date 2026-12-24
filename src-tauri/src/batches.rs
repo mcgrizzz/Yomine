@@ -20,6 +20,7 @@ use yomine::{
         mined,
     },
     core::{
+        given_readings::without_readings,
         models::SourceFile,
         Sentence,
     },
@@ -59,7 +60,7 @@ impl BatchSource {
                     let (a, b) = t.to_secs();
                     ((a * 1000.0).round() as i64, (b * 1000.0).round() as i64)
                 });
-                (&s.text, times)
+                (s.read_before.as_ref().unwrap_or(&s.text), times)
             })
             .collect();
         let bytes = serde_json::to_vec(&(source.epub_chapters.as_ref(), sentences))
@@ -282,12 +283,15 @@ impl BatchRecord {
     }
 
     fn from_stored(stored: db::batches::StoredBatch) -> Result<Self, String> {
-        let items = stored
+        let mut items = stored
             .items
             .iter()
             .map(|item| serde_json::from_str(item))
-            .collect::<Result<_, _>>()
+            .collect::<Result<Vec<BatchItem>, _>>()
             .map_err(|e| format!("The last batch record is unreadable: {e}"))?;
+        for item in &mut items {
+            item.sentence = without_readings(&item.sentence);
+        }
         Ok(Self {
             id: stored.id,
             started_at: stored.started_at,
@@ -588,6 +592,11 @@ fn mark_deleted(batch: &mut BatchRecord, remaining: &[u64]) {
 
 #[cfg(test)]
 mod tests {
+    use yomine::core::{
+        pipeline::filter_text,
+        text_filter::CompiledFilter,
+    };
+
     use super::*;
 
     fn batch() -> BatchRecord {
@@ -621,6 +630,33 @@ mod tests {
             auto: false,
             collection: None,
         }
+    }
+
+    #[test]
+    fn a_file_with_bracketed_readings_is_still_the_same_file() {
+        let path = std::env::temp_dir().join(format!("yomine-readings-{}.srt", std::process::id()));
+        let lines = [
+            "00:00:01,000 --> 00:00:02,000\n高順（ガオシュン）様は<ruby>私<rt>わたくし</rt></ruby>だ",
+            "00:00:02,000 --> 00:00:03,000\n高順（ガオシュン）",
+            "00:00:03,000 --> 00:00:04,000\n高順",
+            "00:00:05,000 --> 00:00:06,000\n（鈴麗(リンリー)の泣き声）",
+        ];
+        std::fs::write(&path, lines.map(|line| format!("1\n{line}\n")).join("\n")).unwrap();
+        let source = SourceFile {
+            file_type: yomine::core::models::SourceFileType::SRT,
+            original_file: path.display().to_string(),
+            ..Default::default()
+        };
+        let mut sentences = yomine::parser::read(&source).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let brackets = CompiledFilter::new("（[^（）()]*）|\\([^（）()]*\\)", "").unwrap();
+        filter_text(&[brackets], &mut sentences);
+        assert_eq!(BatchSource::new(&source, &sentences).fingerprint, "22a0c0fcde9f58c8");
+
+        let mut stored = batch();
+        stored.items[0].sentence = "高順（ガオシュン）様だ".into();
+        let read = BatchRecord::from_stored(stored.stored()).unwrap();
+        assert_eq!(read.items[0].sentence, "高順様だ");
     }
 
     #[test]

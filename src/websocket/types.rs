@@ -111,7 +111,8 @@ fn deserialize_millis<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Resu
 
 impl RemoteSubtitle {
     pub fn to_sentence(&self, id: usize, source_id: u32) -> Option<Sentence> {
-        let (text, readings) = crate::parser::read_subtitle_text(&self.text);
+        let crate::parser::Line { text, readings, read_before } =
+            crate::parser::read_subtitle_text(&self.text);
         if text.is_empty() {
             return None;
         }
@@ -120,6 +121,7 @@ impl RemoteSubtitle {
             source_id,
             text,
             readings,
+            read_before,
             segments: Vec::new(),
             timestamp: Some(TimeStamp { start: ms_to_time(self.start), end: ms_to_time(self.end) }),
             comprehension: 0.0,

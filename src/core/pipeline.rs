@@ -51,6 +51,21 @@ pub async fn process_source_file(
     process_sentences(sentences, language_tools, text_filters, anki_state).await
 }
 
+pub fn filter_text(filters: &[CompiledFilter], sentences: &mut Vec<Sentence>) {
+    for sentence in sentences.iter_mut() {
+        sentence.text = apply_to_text(filters, &sentence.text, &mut sentence.readings);
+        let Some(before) = sentence.read_before.take() else { continue };
+        let before = apply_to_text(filters, &before, &mut Vec::new());
+        if sentence.text.is_empty() {
+            // Without this line the file would hash as one Yomine hasn't seen.
+            sentence.text = before;
+        } else {
+            sentence.read_before = Some(before);
+        }
+    }
+    sentences.retain(|s| !s.text.is_empty());
+}
+
 pub async fn process_sentences(
     mut sentences: Vec<Sentence>,
     language_tools: &LanguageTools,
@@ -60,10 +75,7 @@ pub async fn process_sentences(
     let total_start = Instant::now();
 
     if !text_filters.is_empty() {
-        for sentence in &mut sentences {
-            sentence.text = apply_to_text(text_filters, &sentence.text, &mut sentence.readings);
-        }
-        sentences.retain(|s| !s.text.is_empty());
+        filter_text(text_filters, &mut sentences);
         for (id, sentence) in sentences.iter_mut().enumerate() {
             sentence.id = id;
         }

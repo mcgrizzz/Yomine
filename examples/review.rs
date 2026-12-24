@@ -79,6 +79,7 @@ fn main() {
             source_id: 0,
             text: text.clone(),
             readings,
+            read_before: None,
             segments: Vec::new(),
             timestamp: None,
             comprehension: 0.0,

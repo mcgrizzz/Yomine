@@ -193,7 +193,10 @@ pub(super) fn show_given(
 ) {
     let listed = |form: &str, reading: &str| {
         jmdict_lexicon::readings(form).iter().any(|r| fold_katakana(r) == reading)
-            || manager.get_harmonic_frequency_for_pair(form, reading).is_some()
+            || manager
+                .get_frequency_data_by_term(form)
+                .iter()
+                .any(|entry| entry.reading().is_some_and(|r| fold_katakana(r) == reading))
     };
     for word in words {
         let (from, to) = word.byte_span();

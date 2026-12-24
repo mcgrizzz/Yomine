@@ -279,9 +279,9 @@ mod tests {
     #[test]
     fn a_note_saved_with_readings_left_in_matches_the_line_without_them() {
         let saved = normalize_sentence("(男) 高順(ガオシュン)様だ");
-        let (line, _) = read_subtitle_text("(男) 高順(ガオシュン)様だ");
-        assert_ne!(saved, normalize_sentence(&line));
-        assert_eq!(without_readings(&saved), normalize_sentence(&line));
+        let line = read_subtitle_text("(男) 高順(ガオシュン)様だ");
+        assert_ne!(saved, normalize_sentence(&line.text));
+        assert_eq!(without_readings(&saved), normalize_sentence(&line.text));
     }
 
     #[test]

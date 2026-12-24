@@ -419,6 +419,7 @@ mod tests {
             source_id: 3,
             text: "気になる人がよく来る".to_string(),
             readings: Vec::new(),
+            read_before: None,
             segments: vec![
                 ("キ".to_string(), POS::Noun, 0, 3),
                 ("ニ".to_string(), POS::Postposition, 3, 6),
