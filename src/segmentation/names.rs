@@ -47,7 +47,10 @@ pub fn find<'a>(worker: &mut Worker, lines: impl Iterator<Item = &'a str>) -> Ha
     let mut seen = HashMap::<&str, Seen>::new();
     let mut phrases = HashMap::<&str, bool>::new();
     for line in lines {
-        for (name, phrase) in called(line) {
+        for (name, phrase, honorific_at) in called(line) {
+            if line[honorific_at..].starts_with('君') && means_you(worker, line, honorific_at) {
+                continue;
+            }
             if !*phrases.entry(phrase).or_insert_with(|| kind(worker, phrase) == Kind::Word) {
                 seen.entry(name).or_default().called += 1;
             }
@@ -119,8 +122,25 @@ fn kind(worker: &mut Worker, name: &str) -> Kind {
     }
 }
 
-/// Each run of one script before an honorific, alone and with it: (桜, 桜ちゃん).
-fn called(line: &str) -> Vec<(&str, &str)> {
+/// UniDic often reads the 君 of あの時君が as an honorific, but still reads 時 as a time word there.
+fn means_you(worker: &mut Worker, line: &str, at: usize) -> bool {
+    worker.reset_sentence(line);
+    worker.tokenize();
+    let mut before = None;
+    for token in worker.token_iter() {
+        let range = token.range_byte();
+        let token = UnidicToken::from_parts(token.surface(), token.feature(), range.clone());
+        if range.start == at {
+            return token.pos1 == UnidicTag::Daimeshi || before == Some(UnidicTag::Fukushikanou);
+        }
+        before = Some(token.pos3);
+    }
+    false
+}
+
+/// Each run of one script before an honorific, alone and with it, and where the honorific starts:
+/// (桜, 桜ちゃん, 3).
+fn called(line: &str) -> Vec<(&str, &str, usize)> {
     let mut found = Vec::new();
     for honorific in HONORIFICS {
         for (at, _) in line.match_indices(honorific) {
@@ -140,7 +160,7 @@ fn called(line: &str) -> Vec<(&str, &str)> {
                 None
             };
             if let Some(&(start, _)) = start {
-                found.push((&before[start..], &line[start..at + honorific.len()]));
+                found.push((&before[start..], &line[start..at + honorific.len()], at));
             }
         }
     }
@@ -186,5 +206,18 @@ mod tests {
             find(&mut tokenizer.new_worker(), lines.into_iter()).into_iter().collect();
         names.sort();
         assert_eq!(names, ["エミリコ", "桜", "雫"]);
+    }
+
+    #[test]
+    fn kimi_meaning_you_names_nobody() {
+        let Some(tokenizer) = crate::segmentation::lexeme_resolver::test_tokenizer() else {
+            return;
+        };
+        let lines =
+            ["あの時君がいた", "この夏君と会った", "俺はまだ君を認めてない", "桜君とアキ君だ"];
+        let mut names: Vec<_> =
+            find(&mut tokenizer.new_worker(), lines.into_iter()).into_iter().collect();
+        names.sort();
+        assert_eq!(names, ["アキ", "桜"]);
     }
 }
