@@ -69,6 +69,7 @@ mod tests {
                 id,
                 source_id: 0,
                 text: text.to_string(),
+                readings: Vec::new(),
                 segments: Vec::new(),
                 timestamp: None,
                 comprehension: 0.0,

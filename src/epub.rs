@@ -6,7 +6,15 @@ use quick_xml::{
 };
 use rbook::Epub;
 
-use crate::core::YomineError;
+use crate::core::{
+    given_readings::{
+        self,
+        BASE,
+        END,
+        READING,
+    },
+    YomineError,
+};
 
 #[derive(Debug, Clone)]
 pub struct EpubChapter {
@@ -141,7 +149,7 @@ fn book_chapters(epub: &Epub) -> Vec<Chapter> {
             let Ok(xhtml) = manifest_entry.read_str() else { continue };
             lines.extend(extract_lines(&xhtml));
         }
-        let char_count: usize = lines.iter().map(|l| l.chars().count()).sum();
+        let char_count: usize = lines.iter().map(|l| visible_chars(l)).sum();
         if char_count < NEGLIGIBLE_CHARS {
             continue;
         }
@@ -162,7 +170,7 @@ fn split_chapter(lines: Vec<String>, char_count: usize) -> Vec<Section> {
     let mut current_chars = 0;
     let mut consumed = 0;
     for line in lines {
-        let chars = line.chars().count();
+        let chars = visible_chars(&line);
         current.push(line);
         current_chars += chars;
         consumed += chars;
@@ -179,10 +187,15 @@ fn split_chapter(lines: Vec<String>, char_count: usize) -> Vec<Section> {
     splits
 }
 
-const SKIPPED_TAGS: &[&[u8]] = &[b"rt", b"rp", b"script", b"style", b"head", b"title"];
+fn visible_chars(line: &str) -> usize {
+    given_readings::take(line).0.chars().count()
+}
+
+const SKIPPED_TAGS: &[&[u8]] = &[b"rtc", b"rp", b"script", b"style", b"head", b"title"];
 const BLOCK_TAGS: &[&[u8]] =
     &[b"p", b"div", b"h1", b"h2", b"h3", b"h4", b"h5", b"h6", b"li", b"br", b"blockquote"];
 
+/// Lines keep their ruby between `given_readings` marks.
 fn extract_lines(xhtml: &str) -> Vec<String> {
     let mut reader = Reader::from_str(xhtml);
     let config = reader.config_mut();
@@ -199,6 +212,10 @@ fn extract_lines(xhtml: &str) -> Vec<String> {
                 let name = e.local_name().as_ref().to_ascii_lowercase();
                 if SKIPPED_TAGS.contains(&name.as_slice()) {
                     skip_depth += 1;
+                } else if skip_depth == 0 && name == b"ruby" {
+                    text.push(BASE);
+                } else if skip_depth == 0 && name == b"rt" {
+                    text.push(READING);
                 } else if BLOCK_TAGS.contains(&name.as_slice()) {
                     text.push('\n');
                 }
@@ -207,6 +224,10 @@ fn extract_lines(xhtml: &str) -> Vec<String> {
                 let name = e.local_name().as_ref().to_ascii_lowercase();
                 if SKIPPED_TAGS.contains(&name.as_slice()) {
                     skip_depth = skip_depth.saturating_sub(1);
+                } else if skip_depth == 0 && name == b"rt" {
+                    text.extend([END, BASE]);
+                } else if skip_depth == 0 && name == b"ruby" && text.ends_with(BASE) {
+                    text.pop();
                 } else if BLOCK_TAGS.contains(&name.as_slice()) {
                     text.push('\n');
                 }
@@ -256,12 +277,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extract_lines_strips_ruby_and_breaks_blocks() {
+    fn extract_lines_lifts_ruby_out_and_breaks_blocks() {
         let xhtml = "<html><head><title>t</title><style>p{color:red}</style></head><body>\
                      <p><ruby>漢字<rt>かんじ</rt></ruby>を読む。</p>\
                      <p>次の&#12385;段落&nbsp;と<b>強調</b></p>\
                      <div>行A<br/>行B</div></body></html>";
-        assert_eq!(extract_lines(xhtml), vec!["漢字を読む。", "次のち段落 と強調", "行A", "行B"]);
+        let lines: Vec<String> =
+            extract_lines(xhtml).iter().map(|l| given_readings::take(l).0).collect();
+        assert_eq!(lines, vec!["漢字を読む。", "次のち段落 と強調", "行A", "行B"]);
     }
 
     fn fixture_epub(name: &str) -> std::path::PathBuf {
@@ -395,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn chapter_lines_strips_ruby_and_honors_selection() {
+    fn chapter_lines_keep_ruby_marked_and_honor_selection() {
         let path = fixture_epub("lines");
         let all = chapter_lines(path.to_str().unwrap(), None).unwrap();
         let only_c2 = chapter_lines(path.to_str().unwrap(), Some(&[1])).unwrap();
@@ -405,7 +428,7 @@ mod tests {
             all,
             vec![
                 "第一章",
-                "漢字を読む。",
+                format!("{BASE}漢字{READING}かんじ{END}を読む。").as_str(),
                 "第二段落はこちらです。",
                 "見出しです",
                 "二章の文はここにある。"

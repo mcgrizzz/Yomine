@@ -21,6 +21,7 @@
 use rand::seq::SliceRandom;
 use yomine::{
     core::{
+        given_readings,
         models::{
             Sentence,
             SourceFile,
@@ -72,10 +73,12 @@ fn main() {
     let tokenizer = init_vibrato(&DictType::Unidic, None).expect("UniDic tokenizer unavailable");
 
     for (n, text) in texts.iter().enumerate() {
+        let (text, readings) = given_readings::take(&given_readings::mark(text));
         let mut sentences = vec![Sentence {
             id: 0,
             source_id: 0,
             text: text.clone(),
+            readings,
             segments: Vec::new(),
             timestamp: None,
             comprehension: 0.0,

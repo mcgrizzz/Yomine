@@ -5,6 +5,7 @@ use std::{
 
 use time::Time;
 
+use super::GivenReading;
 use crate::segmentation::word::POS;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -113,6 +114,7 @@ pub struct Sentence {
     pub id: usize,
     pub source_id: u32,
     pub text: String,
+    pub readings: Vec<GivenReading>,
     pub segments: Vec<(String, POS, usize, usize)>,
     pub timestamp: Option<TimeStamp>,
     pub comprehension: f32,

@@ -39,6 +39,7 @@ use std::{
 use serde::Deserialize;
 use yomine::{
     core::{
+        given_readings,
         models::Sentence,
         TermOptions,
     },
@@ -153,6 +154,7 @@ fn citations_survive_dictionary_backed_rescue_and_keep_their_highlights() {
             id: 0,
             source_id: 0,
             text: text.into(),
+            readings: Vec::new(),
             segments: Vec::new(),
             timestamp: None,
             comprehension: 0.0,
@@ -235,10 +237,12 @@ fn build_manager(entries: &[FreqEntry]) -> FrequencyManager {
 
 fn run_case(tok: &Tokenizer, manager: &FrequencyManager, case: &Case) -> Vec<String> {
     let mut failures = Vec::new();
+    let (text, readings) = given_readings::take(&given_readings::mark(&case.text));
     let mut sentences = vec![Sentence {
         id: 0,
         source_id: 0,
-        text: case.text.clone(),
+        text,
+        readings,
         segments: Vec::new(),
         timestamp: None,
         comprehension: 0.0,
@@ -249,7 +253,7 @@ fn run_case(tok: &Tokenizer, manager: &FrequencyManager, case: &Case) -> Vec<Str
         .segments
         .iter()
         .map(|(reading, pos, start, end)| {
-            (case.text[*start..*end].to_string(), reading.clone(), pos.as_key().to_string())
+            (sentences[0].text[*start..*end].to_string(), reading.clone(), pos.as_key().to_string())
         })
         .collect();
 

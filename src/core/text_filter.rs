@@ -1,6 +1,9 @@
 use regex::Regex;
 
-use super::settings::SettingsData;
+use super::{
+    settings::SettingsData,
+    GivenReading,
+};
 
 pub struct FilterPreset {
     pub id: &'static str,
@@ -70,12 +73,47 @@ pub fn compile_filters(settings: &SettingsData) -> Vec<CompiledFilter> {
     filters
 }
 
-pub fn apply_to_text(filters: &[CompiledFilter], text: &str) -> String {
-    let mut out = text.to_string();
+/// Readings move with the text around them. One whose word a filter rewrote no longer applies.
+pub fn apply_to_text(
+    filters: &[CompiledFilter],
+    text: &str,
+    readings: &mut Vec<GivenReading>,
+) -> String {
+    let mut text = text.to_string();
     for filter in filters {
-        out = filter.regex.replace_all(&out, filter.replacement.as_str()).into_owned();
+        let mut out = String::with_capacity(text.len());
+        let mut last = 0;
+        let mut edits = Vec::new();
+        for found in filter.regex.captures_iter(&text) {
+            let edited = found.get(0).expect("whole match").range();
+            out.push_str(&text[last..edited.start]);
+            last = edited.end;
+            let written_at = out.len();
+            found.expand(&filter.replacement, &mut out);
+            edits.push((edited, out.len() - written_at));
+        }
+        out.push_str(&text[last..]);
+        text = out;
+        readings.retain_mut(|reading| {
+            let mut start = reading.start;
+            for (edited, written) in &edits {
+                if edited.end <= reading.start {
+                    start = start + written - edited.len();
+                } else if edited.start < reading.end {
+                    return false;
+                }
+            }
+            reading.end = reading.end - reading.start + start;
+            reading.start = start;
+            true
+        });
     }
-    out.trim().to_string()
+    let lead = text.len() - text.trim_start().len();
+    for reading in readings {
+        reading.start -= lead;
+        reading.end -= lead;
+    }
+    text.trim().to_string()
 }
 
 #[cfg(test)]
@@ -99,23 +137,29 @@ mod tests {
     #[test]
     fn parentheses_preset_strips_names_and_drops_sfx_lines() {
         let filters = preset_only("parentheses");
-        assert_eq!(apply_to_text(&filters, "（田中）こんにちは"), "こんにちは");
-        assert_eq!(apply_to_text(&filters, "（ スマホ の 着信音 ）"), "");
-        assert_eq!(apply_to_text(&filters, "(山田)おはよう"), "おはよう");
-        assert_eq!(apply_to_text(&filters, "括弧なしの文"), "括弧なしの文");
+        assert_eq!(apply_to_text(&filters, "（田中）こんにちは", &mut Vec::new()), "こんにちは");
+        assert_eq!(apply_to_text(&filters, "（ スマホ の 着信音 ）", &mut Vec::new()), "");
+        assert_eq!(apply_to_text(&filters, "(山田)おはよう", &mut Vec::new()), "おはよう");
+        assert_eq!(apply_to_text(&filters, "括弧なしの文", &mut Vec::new()), "括弧なしの文");
     }
 
     #[test]
     fn lyric_preset_drops_marked_lines_only() {
         let filters = preset_only("lyric-lines");
-        assert_eq!(apply_to_text(&filters, "♪ 夢の中へ"), "");
-        assert_eq!(apply_to_text(&filters, "普通のセリフ"), "普通のセリフ");
+        assert_eq!(apply_to_text(&filters, "♪ 夢の中へ", &mut Vec::new()), "");
+        assert_eq!(apply_to_text(&filters, "普通のセリフ", &mut Vec::new()), "普通のセリフ");
     }
 
     #[test]
     fn bracket_presets_strip_their_pair() {
-        assert_eq!(apply_to_text(&preset_only("lenticular"), "【次回予告】続きへ"), "続きへ");
-        assert_eq!(apply_to_text(&preset_only("angle"), "《ラジオ》ニュースです"), "ニュースです");
+        assert_eq!(
+            apply_to_text(&preset_only("lenticular"), "【次回予告】続きへ", &mut Vec::new()),
+            "続きへ"
+        );
+        assert_eq!(
+            apply_to_text(&preset_only("angle"), "《ラジオ》ニュースです", &mut Vec::new()),
+            "ニュースです"
+        );
     }
 
     #[test]
@@ -131,7 +175,7 @@ mod tests {
         };
         let filters = compile_filters(&settings);
         assert_eq!(filters.len(), 1);
-        assert_eq!(apply_to_text(&filters, "そ〜だA"), "そーだA");
+        assert_eq!(apply_to_text(&filters, "そ〜だA", &mut Vec::new()), "そーだA");
     }
 
     #[test]
@@ -145,5 +189,23 @@ mod tests {
             ..Default::default()
         };
         assert!(compile_filters(&settings).is_empty());
+    }
+
+    #[test]
+    fn readings_move_with_the_text() {
+        let filters = vec![
+            CompiledFilter::new(r"（[^（）]*）", "").unwrap(),
+            CompiledFilter::new("俺", "おれ").unwrap(),
+        ];
+        let text = "（田中） 俺の家と俺";
+        let given = |word: &str, reading: &str| {
+            let start = text.find(word).unwrap();
+            GivenReading { start, end: start + word.len(), reading: reading.into(), exact: true }
+        };
+        let mut readings = vec![given("俺", "オレ"), given("家", "うち")];
+        let out = apply_to_text(&filters, text, &mut readings);
+        assert_eq!(out, "おれの家とおれ");
+        assert_eq!(readings.len(), 1);
+        assert_eq!(&out[readings[0].start..readings[0].end], "家");
     }
 }

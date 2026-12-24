@@ -17,6 +17,10 @@ use rsubs_lib::{
 use time::Time;
 
 use crate::core::{
+    given_readings::{
+        self,
+        GivenReading,
+    },
     models::{
         SourceFileType,
         TimeStamp,
@@ -78,12 +82,17 @@ fn decode_html_entities(text: &str) -> String {
 }
 
 pub fn clean_subtitle_text(raw: &str) -> String {
+    read_subtitle_text(raw).0
+}
+
+pub fn read_subtitle_text(raw: &str) -> (String, Vec<GivenReading>) {
     // Entity-encoded tags (&lt;i&gt; from asbplayer/YouTube) must decode before the tag strip sees them.
     let text = decode_html_entities(raw);
     let text = join_wrapped_lines(&text);
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = given_readings::mark(&text);
     let text = KANA_READING_REGEX.replace_all(&text, "");
-    STRIP_INLINE_TAGS.replace_all(&text, "").trim().to_string()
+    given_readings::take(STRIP_INLINE_TAGS.replace_all(&text, "").trim())
 }
 
 /// Joins a cue's lines with no space between Japanese letters: some subtitles wrap at a width,
@@ -112,7 +121,7 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
         .filter(|s| !s.text.is_empty())
         .enumerate()
         .filter_map(|(id, entry)| {
-            let text = clean_subtitle_text(&entry.text);
+            let (text, readings) = read_subtitle_text(&entry.text);
 
             if text.is_empty() {
                 return None;
@@ -124,7 +133,8 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
                 id: id,
                 source_id: source_file.id,
                 segments: vec![],
-                text: text,
+                text,
+                readings,
                 timestamp: Some(timestamp),
                 comprehension: 0.0,
             }))
@@ -293,9 +303,10 @@ fn sentences_from_lines<'a>(
             }
 
             let part = decode_html_entities(part);
-            let text = KANA_READING_REGEX.replace_all(&part, "");
+            let text = given_readings::mark(&part);
+            let text = KANA_READING_REGEX.replace_all(&text, "");
             let text = STRIP_INLINE_TAGS.replace_all(&text, "");
-            let text = text.trim().to_string();
+            let (text, readings) = given_readings::take(text.trim());
 
             if !text.is_empty() {
                 sentences.push(Sentence {
@@ -303,6 +314,7 @@ fn sentences_from_lines<'a>(
                     source_id: source_file.id,
                     segments: vec![],
                     text,
+                    readings,
                     timestamp: None,
                     comprehension: 0.0,
                 });

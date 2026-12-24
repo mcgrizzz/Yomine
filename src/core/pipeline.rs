@@ -61,7 +61,7 @@ pub async fn process_sentences(
 
     if !text_filters.is_empty() {
         for sentence in &mut sentences {
-            sentence.text = apply_to_text(text_filters, &sentence.text);
+            sentence.text = apply_to_text(text_filters, &sentence.text, &mut sentence.readings);
         }
         sentences.retain(|s| !s.text.is_empty());
         for (id, sentence) in sentences.iter_mut().enumerate() {

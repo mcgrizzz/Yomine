@@ -7,7 +7,6 @@ use serde::{
     Deserialize,
     Serialize,
 };
-use wana_kana::ConvertJapanese;
 use yomine::{
     core::models::{
         Sentence,
@@ -145,7 +144,7 @@ impl SentenceDto {
             .iter()
             .map(|(reading, pos, start, end)| SegmentDto {
                 surface: text[*start..*end].to_string(),
-                reading: reading.to_hiragana(),
+                reading: reading.clone(),
                 pos: *pos,
                 start: *start,
                 end: *end,
@@ -419,6 +418,7 @@ mod tests {
             id: 1,
             source_id: 3,
             text: "気になる人がよく来る".to_string(),
+            readings: Vec::new(),
             segments: vec![
                 ("キ".to_string(), POS::Noun, 0, 3),
                 ("ニ".to_string(), POS::Postposition, 3, 6),

@@ -16,6 +16,12 @@ use wana_kana::{
 };
 
 use super::{
+    given::{
+        covers,
+        read_as_given,
+        show_given,
+        show_over_segments,
+    },
     names,
     nbest::rescue_words,
     phrases::{
@@ -43,6 +49,7 @@ use crate::{
             pairwise_deinflection,
             NormalizeLongVowel,
         },
+        GivenReading,
         Sentence,
         Term,
         TermOptions,
@@ -185,11 +192,12 @@ pub(super) fn resolve_citation(word: &mut Word, manager: &FrequencyManager) {
 fn analyze_sentence(
     worker: &mut Worker,
     text: &str,
+    given: &[GivenReading],
     manager: &FrequencyManager,
     options: &TermOptions,
 ) -> Vec<Word> {
     if !text.contains(is_invisible_mark) {
-        return analyze_visible(worker, text, manager, options);
+        return analyze_visible(worker, text, given, manager, options);
     }
     let mut visible = String::with_capacity(text.len());
     let mut written_at = Vec::with_capacity(text.len());
@@ -197,7 +205,12 @@ fn analyze_sentence(
         visible.push(c);
         written_at.extend(at..at + c.len_utf8());
     }
-    let mut words = analyze_visible(worker, &visible, manager, options);
+    let visible_at = |at: usize| written_at.partition_point(|&written| written < at);
+    let given: Vec<GivenReading> = given
+        .iter()
+        .map(|g| GivenReading { start: visible_at(g.start), end: visible_at(g.end), ..g.clone() })
+        .collect();
+    let mut words = analyze_visible(worker, &visible, &given, manager, options);
     for token in words.iter_mut().flat_map(|w| w.tokens.iter_mut().chain(&mut w.main_word)) {
         let written = &written_at[token.start_byte..token.end_byte];
         if let (Some(&first), Some(&last)) = (written.first(), written.last()) {
@@ -210,13 +223,14 @@ fn analyze_sentence(
 fn analyze_visible(
     worker: &mut Worker,
     text: &str,
+    given: &[GivenReading],
     manager: &FrequencyManager,
     options: &TermOptions,
 ) -> Vec<Word> {
     let Cow::Owned(read) = stretched_as_long_vowels(text) else {
-        return analyze_text(worker, text, manager, options);
+        return analyze_text(worker, text, given, manager, options);
     };
-    let mut words = analyze_text(worker, &read, manager, options);
+    let mut words = analyze_text(worker, &read, given, manager, options);
     for word in &mut words {
         let span = word.byte_span();
         restore_written(&mut word.surface_form, span, text, &read);
@@ -258,6 +272,7 @@ fn restore_written(surface: &mut String, span: (usize, usize), text: &str, read:
 fn analyze_text(
     worker: &mut Worker,
     text: &str,
+    given: &[GivenReading],
     manager: &FrequencyManager,
     options: &TermOptions,
 ) -> Vec<Word> {
@@ -290,7 +305,8 @@ fn analyze_text(
     unvoice_initial_sounds(&mut words);
     let words = reparse_katakana_speech(worker, words, manager);
     let mut words = rescue_words(worker, text, words, manager);
-    read_ties_as_commoner(worker, &mut words, manager);
+    let given = read_as_given(worker, text, &mut words, given, manager);
+    read_ties_as_commoner(worker, &mut words, &given, manager);
     let mut words =
         split_unlisted_affixes(split_unvalidated_compounds(words, manager), manager, options);
     keep_listed_words(&mut words, manager);
@@ -303,6 +319,7 @@ fn analyze_text(
     read_contracted_prohibitive(&mut words);
     tag_split_syllables(&mut words);
     tag_kana_an(&mut words);
+    show_given(text, &mut words, &given, manager);
     words
 }
 
@@ -452,7 +469,12 @@ const COMMONER_READING: u32 = 3;
 /// Entries that share a spelling, part of speech and connection ids differ only by a fixed cost,
 /// so UniDic gives the same one in every sentence (私 as わたくし, 懐く as いだく). Frequency
 /// picks between them instead.
-fn read_ties_as_commoner(worker: &mut Worker, words: &mut [Word], manager: &FrequencyManager) {
+fn read_ties_as_commoner(
+    worker: &mut Worker,
+    words: &mut [Word],
+    given: &[GivenReading],
+    manager: &FrequencyManager,
+) {
     let ranked = |word: &Word| {
         [(&word.surface_form, &word.surface_hatsuon), (&word.lemma_form, &word.lemma_hatsuon)]
             .into_iter()
@@ -463,6 +485,9 @@ fn read_ties_as_commoner(worker: &mut Worker, words: &mut [Word], manager: &Freq
     for word in words {
         let mut tokens = word.tokens.clone();
         for token in &mut tokens {
+            if covers(given, token.start_byte, token.end_byte) {
+                continue;
+            }
             if let Some(commoner) = commoner_tie(worker, token, manager) {
                 *token = commoner;
             }
@@ -1142,7 +1167,13 @@ fn extract(
     let mut grammar_counts = HashMap::<(String, String), (usize, usize)>::new();
 
     for (ord, sentence) in sentences.iter_mut().enumerate() {
-        let words = analyze_sentence(&mut worker, &sentence.text, frequency_manager, options);
+        let words = analyze_sentence(
+            &mut worker,
+            &sentence.text,
+            &sentence.readings,
+            frequency_manager,
+            options,
+        );
 
         let mut term_spans: Vec<(usize, usize)> = Vec::with_capacity(words.len());
         let mut sentence_terms: Vec<Term> = Vec::with_capacity(words.len());
@@ -1199,6 +1230,7 @@ fn extract(
                 )
             },
         ));
+        show_over_segments(&sentence.text, &mut sentence.segments, &sentence.readings);
 
         let base_len = sentence_terms.len();
         let labels: Vec<(usize, usize)> = speaker_labels::bracket_labels(&sentence.text)
@@ -1369,6 +1401,7 @@ pub fn extract_words_for_frequency(
                 let words = analyze_sentence(
                     worker,
                     &sentence.text,
+                    &sentence.readings,
                     frequency_manager,
                     &TermOptions::default(),
                 );
@@ -1780,6 +1813,7 @@ mod tests {
             id,
             source_id: 0,
             text: text.to_string(),
+            readings: Vec::new(),
             segments: vec![],
             timestamp: None,
             comprehension: 0.0,
@@ -1810,6 +1844,7 @@ mod tests {
             id: 0,
             source_id: 0,
             text: written.into(),
+            readings: Vec::new(),
             segments: vec![],
             timestamp: None,
             comprehension: 0.0,
@@ -1834,6 +1869,7 @@ mod tests {
             id: 0,
             source_id: 0,
             text: "ゲームとアルバイトとサラリーマンとダメなゴッツイ奴".into(),
+            readings: Vec::new(),
             segments: vec![],
             timestamp: None,
             comprehension: 0.0,
