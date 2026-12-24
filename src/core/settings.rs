@@ -242,6 +242,8 @@ pub struct SettingsData {
     pub use_serif_font: bool,
     #[serde(default = "default_true")]
     pub show_possible_known_matches: bool,
+    #[serde(default)]
+    pub show_auto_skipped: bool,
     #[serde(default = "default_true")]
     pub dark_mode: bool,
     #[serde(default = "default_theme_dark")]
@@ -372,6 +374,7 @@ impl Default for SettingsData {
             freq_include_unknown: false,
             use_serif_font: false,
             show_possible_known_matches: true,
+            show_auto_skipped: false,
             dark_mode: true,
             theme_dark: default_theme_dark(),
             theme_light: default_theme_light(),

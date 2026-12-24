@@ -1,7 +1,7 @@
-import { showPossibleKnownMatches } from './knowledgeView';
+import { autoSkipKinds, showAutoSkipped, showPossibleKnownMatches } from './knowledgeView';
 import { derived, get, writable } from 'svelte/store';
 import type * as ipc from '$lib/ipc';
-import { applyControls, freqBounds, type SortDir, type SortField } from '$lib/table';
+import { applyControls, freqBounds, skippedKind, type SortDir, type SortField } from '$lib/table';
 import { fileResult } from './file';
 import { saveFreqFilter, saveJlptFilters, settings } from './settings';
 
@@ -46,7 +46,7 @@ fileResult.subscribe((r) => {
 	});
 });
 
-export const visibleTerms = derived(
+const filteredTerms = derived(
 	[
 		fileResult,
 		tableSearch,
@@ -67,6 +67,16 @@ export const visibleTerms = derived(
 					jlpt: $jlpt
 				})
 			: []
+);
+
+export const autoSkippedCount = derived(
+	[filteredTerms, autoSkipKinds],
+	([$terms, $kinds]) => $terms.filter((t) => skippedKind(t, $kinds)).length
+);
+
+export const visibleTerms = derived(
+	[filteredTerms, autoSkipKinds, showAutoSkipped],
+	([$terms, $kinds, $show]) => ($show ? $terms : $terms.filter((t) => !skippedKind(t, $kinds)))
 );
 
 export function clearTableFilters(): void {

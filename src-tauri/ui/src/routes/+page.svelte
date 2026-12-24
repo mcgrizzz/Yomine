@@ -14,6 +14,8 @@
 		initProgress,
 		fileResult,
 		visibleTerms,
+		autoSkippedCount,
+		setShowAutoSkipped,
 		clearTableFilters,
 		posCatalog,
 		posEnabled,
@@ -37,6 +39,7 @@
 		openBrowseModal,
 		mediaMatch
 	} from '$lib/stores';
+	import { showAutoSkipped } from '$lib/stores/knowledgeView';
 	import BatchRecovery from '$lib/components/BatchRecovery.svelte';
 	import CloseGuard from '$lib/components/CloseGuard.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
@@ -288,6 +291,11 @@
 								{#if posNarrowed}
 									<button class="landing-open" onclick={openPosModal}>
 										Part of Speech Filters…
+									</button>
+								{/if}
+								{#if $autoSkippedCount > 0 && !$showAutoSkipped}
+									<button class="landing-open" onclick={() => setShowAutoSkipped(true)}>
+										Show Auto Mode Skips
 									</button>
 								{/if}
 							</div>

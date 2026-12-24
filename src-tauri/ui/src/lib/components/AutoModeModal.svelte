@@ -288,7 +288,9 @@
 		<section>
 			<div class="section-head">
 				<h3>Skip</h3>
-				<span class="hint">Auto mode never picks a checked kind. The table still lists them.</span>
+				<span class="hint"
+					>Auto mode never picks a checked kind, and the table hides them unless you show them.</span
+				>
 			</div>
 			<div class="skips">
 				{#each SKIP_REASONS as reason (reason.key)}

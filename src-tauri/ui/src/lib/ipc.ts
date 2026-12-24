@@ -273,6 +273,8 @@ export interface SettingsData {
 	frequency_weights: Record<string, FrequencyDictionarySetting>;
 	pos_filters: Record<string, boolean>;
 	show_possible_known_matches: boolean;
+	/** Lists the words `auto_mine.skip` covers in the table. */
+	show_auto_skipped: boolean;
 	/** JLPT chip key (N5..N1, 'none') → enabled; missing = enabled. */
 	jlpt_filters: Record<string, boolean>;
 	/** Absolute harmonic ranks; null = not narrowed (full range). */
