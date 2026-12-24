@@ -163,7 +163,7 @@
 		const plain = window.getSelection()?.toString() || sentence.text;
 		const ruby =
 			selectionFuriganaText() ??
-			sentence.segments.map((s) => furiganaText(s.surface, s.reading)).join('');
+			sentence.segments.map((s) => furiganaText(s.surface, s.reading, s.given)).join('');
 		const menu = await Menu.new({
 			items: [
 				{
@@ -220,7 +220,7 @@
 			style="color: {isTerm ? 'var(--term)' : 'inherit'}"
 			onmouseenter={(e) => segEnter(e, seg)}
 			onmouseleave={() => onhover(null)}
-			><Furigana surface={seg.surface} reading={seg.reading} /></span
+			><Furigana surface={seg.surface} reading={seg.reading} given={seg.given} /></span
 		>
 	{/each}
 </p>

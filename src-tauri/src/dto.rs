@@ -71,6 +71,8 @@ pub struct SegmentDto {
     pub pos: POS,
     pub start: usize,
     pub end: usize,
+    /// The text itself gives its reading.
+    pub given: bool,
     pub knowledge: Option<SegmentKnowledge>,
 }
 
@@ -148,6 +150,7 @@ impl SentenceDto {
                 pos: *pos,
                 start: *start,
                 end: *end,
+                given: s.readings.iter().any(|given| given.start < *end && given.end > *start),
                 knowledge: term_spans
                     .iter()
                     .filter(|(ts, te, _)| ts < end && te > start)

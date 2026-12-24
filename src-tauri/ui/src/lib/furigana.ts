@@ -1,4 +1,5 @@
 const KANJI = /[\p{Script=Han}〆]/u;
+const LETTER = /[\p{Script=Latin}\p{Nd}]/u;
 
 export type FuriganaPart = { text: string; rt: string | null };
 
@@ -11,10 +12,11 @@ function toHiragana(s: string): string {
 	return out;
 }
 
-export function furiganaParts(surface: string, reading: string): FuriganaPart[] {
+export function furiganaParts(surface: string, reading: string, given = false): FuriganaPart[] {
 	const plain: FuriganaPart[] = [{ text: surface, rt: null }];
 	const whole: FuriganaPart[] = [{ text: surface, rt: reading }];
-	if (!reading || reading === surface || !KANJI.test(surface)) return plain;
+	if (!reading || reading === surface) return plain;
+	if (!KANJI.test(surface)) return given && LETTER.test(surface) ? whole : plain;
 
 	const runs: { text: string; kanji: boolean }[] = [];
 	for (const c of surface) {
@@ -46,8 +48,8 @@ export function furiganaParts(surface: string, reading: string): FuriganaPart[] 
 	return r === reading.length ? parts : whole;
 }
 
-export function furiganaText(surface: string, reading: string): string {
-	return furiganaParts(surface, reading)
+export function furiganaText(surface: string, reading: string, given = false): string {
+	return furiganaParts(surface, reading, given)
 		.map((p) => (p.rt ? `${p.text}(${p.rt})` : p.text))
 		.join('');
 }

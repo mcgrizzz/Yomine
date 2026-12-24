@@ -1,8 +1,12 @@
 <script lang="ts">
 	import { furiganaParts } from '$lib/furigana';
 
-	let { surface, reading }: { surface: string; reading: string } = $props();
-	const parts = $derived(furiganaParts(surface, reading));
+	let {
+		surface,
+		reading,
+		given = false
+	}: { surface: string; reading: string; given?: boolean } = $props();
+	const parts = $derived(furiganaParts(surface, reading, given));
 	const hasRuby = $derived(parts.some((p) => p.rt !== null));
 </script>
 
