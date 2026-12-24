@@ -41,7 +41,6 @@ struct Row {
     anchor: f32,
     x: f32,
     y: f32,
-    size: f32,
     unpadded_advance: f32,
 }
 
@@ -64,9 +63,8 @@ impl Row {
         let left = self.left(advance) + first.column * advance;
         let middle = (left + self.left(advance) + (last.column + last.columns) * advance) / 2.0;
         let ruby_left = ruby.left(ruby.unpadded_advance * scale);
-        let off = (ruby_left + ruby.columns * ruby.unpadded_advance * scale / 2.0 - middle).abs();
-        let off = if ruby.anchor == 0.0 { off.min((ruby_left - left).abs()) } else { off };
-        off / advance
+        let ruby_middle = ruby_left + ruby.columns * ruby.unpadded_advance * scale / 2.0;
+        (ruby_middle - middle).abs() / advance
     }
 
     fn nearest(&self, ruby: &Row, scale: f32) -> f32 {
@@ -83,7 +81,7 @@ fn number(text: &str, tag: &Regex) -> Option<Vec<f32>> {
 }
 
 fn glyph_columns(c: char) -> f32 {
-    if c.is_ascii() || matches!(c, '\u{A0}' | '\u{FF61}'..='\u{FF9F}') {
+    if c.is_ascii() || matches!(c, '\u{FF61}'..='\u{FF9F}') {
         0.5
     } else {
         1.0
@@ -91,9 +89,8 @@ fn glyph_columns(c: char) -> f32 {
 }
 
 fn rows(ssa: &SSA, index: usize, event: &SSAEvent, style: &SSAStyle) -> Vec<Row> {
-    static POS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\\(?:pos|move)\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)").expect("pos regex")
-    });
+    static POS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\pos\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)").expect("pos regex"));
     static ALIGN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\\an([1-9])").expect("alignment regex"));
     static SIZE: LazyLock<Regex> =
@@ -112,8 +109,6 @@ fn rows(ssa: &SSA, index: usize, event: &SSAEvent, style: &SSAStyle) -> Vec<Row>
                 lines.push(Vec::new());
             }
             _ => {
-                let hard_space = c == '\\' && chars.next_if(|&(_, next)| next == 'h').is_some();
-                let c = if hard_space { '\u{A0}' } else { c };
                 let line = lines.last_mut().expect("a first line");
                 let column = line.last().map_or(0.0, |glyph| glyph.column + glyph.columns);
                 line.push(Glyph { at, c, column, columns: glyph_columns(c) });
@@ -149,7 +144,6 @@ fn rows(ssa: &SSA, index: usize, event: &SSAEvent, style: &SSAStyle) -> Vec<Row>
             anchor,
             x,
             y: top + (i as f32 + 0.5) * size,
-            size,
             unpadded_advance: size * style.scale_x / 100.0 + style.spacing,
         })
         .filter(|row| !row.glyphs.is_empty())
@@ -157,19 +151,9 @@ fn rows(ssa: &SSA, index: usize, event: &SSAEvent, style: &SSAStyle) -> Vec<Row>
 }
 
 fn misread_penalty(row: &Row, base: &Range<usize>, reading: &str) -> f32 {
-    let written = |to: usize| row.glyphs[base.start..to].iter().map(|g| g.c).collect::<String>();
-    let mut okurigana = String::new();
-    for to in base.end..=row.glyphs.len().min(base.end + 3) {
-        if to > base.end {
-            match row.glyphs[to - 1].c {
-                c @ 'ぁ'..='ゖ' => okurigana.push(c),
-                _ => break,
-            }
-        }
-        let read = format!("{reading}{okurigana}");
-        if jmdict_lexicon::readings(&written(to)).iter().any(|r| *r == read) {
-            return 0.0;
-        }
+    let written: String = row.glyphs[base.clone()].iter().map(|glyph| glyph.c).collect();
+    if jmdict_lexicon::readings(&written).contains(&reading) {
+        return 0.0;
     }
     let (kanji, kana) = (base.len() as f32, reading.chars().count() as f32);
     0.5 + 0.1 * (kana - 3.0 * kanji).max(kanji - kana).max(0.0)
@@ -242,7 +226,7 @@ pub(super) fn mark_drawn_readings(ssa: &mut SSA, is_ruby: impl Fn(&str) -> bool)
             .iter()
             .filter(|row| row.nearest(ruby, scales[style_of(row)]) < MAX_CHARS_OFF)
             .min_by(|a, b| apart(a).total_cmp(&apart(b)));
-        let Some(row) = row.filter(|row| apart(row) < 6.0 * row.size) else { continue };
+        let Some(row) = row else { continue };
         let base = row
             .bases()
             .map(|base| (row.chars_off(&base, ruby, scales[style_of(row)]), base))

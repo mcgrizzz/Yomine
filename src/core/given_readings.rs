@@ -12,15 +12,6 @@ pub struct GivenReading {
     pub base_marked: bool,
 }
 
-impl GivenReading {
-    pub(crate) fn unread_base(&self, text: &str) -> Self {
-        let base = &text[self.start..self.end];
-        let letters = letters_start(base);
-        let narrow = !self.base_marked && letters < base.len();
-        Self { start: self.start + if narrow { letters } else { 0 }, ..self.clone() }
-    }
-}
-
 /// Unicode's interlinear annotation characters hold a reading in place (base, reading) while the
 /// text around it is still being cleaned. Without a `BASE`, the base is the word before.
 pub const BASE: char = '\u{FFF9}';

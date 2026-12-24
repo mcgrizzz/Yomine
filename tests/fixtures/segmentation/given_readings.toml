@@ -81,7 +81,6 @@ name = "a name of letters and kanji is read whole"
 text = "新生Ｂ小町(ビーこまち)だ"
 segments = [
 	{ surface = "新生", reading = "しんせい" },
-	{ surface = "Ｂ" },
-	{ surface = "小町", reading = "こまち" },
+	{ surface = "Ｂ小町", reading = "ビーこまち" },
 	{ surface = "だ" },
 ]

@@ -4,7 +4,11 @@ use vibrato::tokenizer::worker::{
     LatticeCandidate,
     Worker,
 };
-use wana_kana::IsJapaneseStr;
+use wana_kana::{
+    ConvertJapanese,
+    IsJapaneseStr,
+    Options,
+};
 
 use super::{
     rule_matcher::parse_into_words,
@@ -43,13 +47,13 @@ type HeardUpTo = u64;
 impl Sounds {
     fn of(text: &str, start: usize, end: usize, given: &GivenReading) -> Option<Self> {
         let mut sounds = spelled(text.get(start..given.start)?);
-        sounds.extend(spell_long_vowels(&given.reading).chars().map(Sound::Is));
+        sounds.extend(sound(&given.reading).chars().map(Sound::Is));
         sounds.extend(spelled(text.get(given.end..end)?));
         (sounds.len() < HeardUpTo::BITS as usize).then_some(Self(sounds))
     }
 
     fn hear(&self, from: HeardUpTo, reading: &str) -> HeardUpTo {
-        spell_long_vowels(reading).chars().fold(from, |at, c| {
+        sound(reading).chars().fold(from, |at, c| {
             let next = |i: usize| match self.0.get(i) {
                 Some(Sound::Is(is)) if *is == c => 2 << i,
                 Some(Sound::OneOrMore) => 3 << i,
@@ -70,7 +74,7 @@ impl Sounds {
 
 fn spelled(text: &str) -> Vec<Sound> {
     let mut sounds: Vec<Sound> = Vec::new();
-    for c in spell_long_vowels(text).chars() {
+    for c in sound(text).chars() {
         if matches!(c, 'ぁ'..='ゖ' | 'ー') {
             sounds.push(Sound::Is(c));
         } else if sounds.last() != Some(&Sound::OneOrMore) {
@@ -80,21 +84,9 @@ fn spelled(text: &str) -> Vec<Sound> {
     sounds
 }
 
-fn spell_long_vowels(reading: &str) -> String {
-    const ROWS: [(char, &str); 5] = [
-        ('あ', "あかさたなはまやらわがざだばぱぁゃゎ"),
-        ('い', "いきしちにひみりぎじぢびぴぃ"),
-        ('う', "うくすつぬふむゆるぐずづぶぷぅゅゔ"),
-        ('え', "えけせてねへめれげぜでべぺぇ"),
-        ('お', "おこそとのほもよろごぞどぼぽぉょを"),
-    ];
-    let mut out = String::with_capacity(reading.len());
-    for c in fold_katakana(reading).chars().filter(|c| !matches!(c, '・' | '･')) {
-        let drawn = out.chars().last().filter(|_| c == 'ー');
-        let vowel = drawn.and_then(|last| ROWS.iter().find(|(_, row)| row.contains(last)));
-        out.push(vowel.map_or(c, |(vowel, _)| *vowel));
-    }
-    out
+fn sound(reading: &str) -> String {
+    let letters_too = Options { pass_romaji: true, ..Default::default() };
+    reading.replace(['・', '･'], "").to_hiragana_with_opt(letters_too)
 }
 
 fn read_aloud(worker: &mut Worker, text: &str) -> String {
@@ -117,26 +109,18 @@ fn with_rest_of_word(
     given: &GivenReading,
     read: &str,
 ) -> Option<String> {
-    let kana = |c: char| matches!(c, 'ぁ'..='ゖ' | 'ァ'..='ヶ' | 'ー');
+    let kana = |c: &char| matches!(c, 'ぁ'..='ゖ');
     let (before, after) = (text.get(start..given.start)?, text.get(given.end..end)?);
-    let cuts: Vec<usize> = read.char_indices().map(|(at, _)| at).skip(1).collect();
-    let rest = |part: &str| Sounds(spelled(part));
-    let before = if before.is_kana() {
-        before.to_string()
-    } else {
-        cuts.iter()
-            .map(|&at| &read[..at])
-            .find(|read| before.ends_with(kana) && rest(before).match_all(read))
-            .map_or_else(|| read_aloud(worker, before), str::to_string)
+    let last = before.chars().next_back().filter(kana).and_then(|c| read.rmatch_indices(c).next());
+    let first = after.chars().next().filter(kana);
+    let first = first.and_then(|c| read.match_indices(c).find(|(at, _)| *at > 0));
+    let before = match last {
+        Some((at, c)) if !before.is_kana() => read[..at + c.len()].to_string(),
+        _ => read_aloud(worker, before),
     };
-    let after = if after.is_kana() {
-        after.to_string()
-    } else {
-        cuts.iter()
-            .rev()
-            .map(|&at| &read[at..])
-            .find(|read| after.starts_with(kana) && rest(after).match_all(read))
-            .map_or_else(|| read_aloud(worker, after), str::to_string)
+    let after = match first {
+        Some((at, _)) if !after.is_kana() => read[at..].to_string(),
+        _ => read_aloud(worker, after),
     };
     Some(format!("{before}{}{after}", given.reading))
 }
@@ -196,7 +180,7 @@ pub(super) fn read_as_given(
                 .into_iter()
                 .map(|start| GivenReading { start, ..given.clone() })
                 .find(|given| reread(text, words, given, &nodes, manager))
-                .unwrap_or_else(|| given.unread_base(text))
+                .unwrap_or(given)
         })
         .collect()
 }
@@ -268,12 +252,6 @@ struct Fit {
     cost: i64,
 }
 
-impl Fit {
-    fn rank(&self) -> (usize, usize, i64) {
-        (self.tokens.len(), self.names, self.cost)
-    }
-}
-
 fn entries_reading(
     entries: &[(i64, UnidicToken)],
     start: usize,
@@ -291,6 +269,7 @@ fn entries_reading(
     if let Some(fit) = seen.get(&(start, heard)) {
         return fit.clone();
     }
+    let rank = |fit: &Fit| (fit.tokens.len(), fit.names, fit.cost);
     let mut best: Option<Fit> = None;
     for (cost, entry) in entries.iter().filter(|(_, t)| t.start_byte == start) {
         if entry.surface_hatsuon.is_empty() {
@@ -304,7 +283,7 @@ fn entries_reading(
         fit.tokens.insert(0, entry.clone());
         fit.names += usize::from(is_name(entry));
         fit.cost = fit.cost.max(*cost);
-        if best.as_ref().is_none_or(|b| fit.rank() < b.rank()) {
+        if best.as_ref().is_none_or(|b| rank(&fit) < rank(b)) {
             best = Some(fit);
         }
     }
@@ -403,17 +382,23 @@ pub(super) fn show_over_segments(
         if i == j {
             continue;
         }
-        let (start, end) = (segments[i].2, segments[j].3);
-        let reads_from = |k: usize| {
+        let end = segments[j].3;
+        let from = |k: usize| {
             let read: String = segments[k..=j].iter().map(|s| s.0.as_str()).collect();
-            let given = GivenReading { start: given.start.max(segments[k].2), ..given.clone() };
+            (GivenReading { start: given.start.max(segments[k].2), ..given.clone() }, read)
+        };
+        let reads_so = |&k: &usize| {
+            let (given, read) = from(k);
             Sounds::of(text, segments[k].2, end, &given).is_some_and(|s| s.match_all(&read))
         };
-        if reads_from(i) || (!given.base_marked && (i..=j).any(reads_from)) {
+        let same = (i..=if given.base_marked { i } else { j }).find(reads_so);
+        if same.is_some() && fold_katakana(&given.reading) == given.reading {
             continue;
         }
-        let read: String = segments[i..=j].iter().map(|s| s.0.as_str()).collect();
-        let Some(written) = with_rest_of_word(worker, text, (start, end), given, &read) else {
+        let i = same.unwrap_or(i);
+        let start = segments[i].2;
+        let (given, read) = from(i);
+        let Some(written) = with_rest_of_word(worker, text, (start, end), &given, &read) else {
             continue;
         };
         segments[i] = (written, segments[j].1, start, end);
