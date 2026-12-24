@@ -1,12 +1,7 @@
 //! Subtitle speaker labels: `（伊黒）` before a line names who speaks; `（足音）` describes a sound.
-use std::collections::HashSet;
-
 use crate::{
     core::{
-        models::{
-            Sentence,
-            Term,
-        },
+        models::Term,
         utils::{
             is_invisible_mark,
             is_kanji_char,
@@ -64,27 +59,13 @@ pub(super) fn names_speaker(content: &str, words: &[&Term], manager: &FrequencyM
                 && manager.get_frequency_data_by_term(content).is_empty()))
 }
 
-pub(super) fn mark_speaker_names(
-    terms: &mut [Term],
-    sentences: &[Sentence],
-    names: &HashSet<String>,
-) {
-    for term in terms {
-        term.auto_skip.speaker_name = !term.sentence_references.is_empty()
-            && term.sentence_references.iter().all(|&(ord, start)| {
-                let text = &sentences[ord].text;
-                names.iter().any(|name| {
-                    text.match_indices(name.as_str())
-                        .any(|(at, _)| (at..at + name.len()).contains(&start))
-                })
-            });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::segmentation::tokenizer::extract_words;
+    use crate::{
+        core::Sentence,
+        segmentation::tokenizer::extract_words,
+    };
 
     #[test]
     fn a_name_from_a_speaker_label_is_flagged_in_dialogue() {

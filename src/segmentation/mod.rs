@@ -4,6 +4,8 @@ mod grammar;
 
 mod phrases;
 
+pub mod names;
+
 mod speaker_labels;
 
 pub mod numbers;

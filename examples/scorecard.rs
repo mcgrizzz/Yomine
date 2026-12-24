@@ -38,9 +38,12 @@ use yomine::{
         token_dictionary::DictType,
     },
     persistence::get_app_data_dir,
-    segmentation::tokenizer::{
-        extract_words_with,
-        init_vibrato,
+    segmentation::{
+        names,
+        tokenizer::{
+            extract_words_with,
+            init_vibrato,
+        },
     },
 };
 
@@ -73,6 +76,9 @@ struct Judged {
     #[serde(default)]
     note: String,
     want: Option<Want>,
+    /// The subtitle's lines, in `files` beside the labels, to find characters' names in.
+    #[serde(default)]
+    file: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -158,7 +164,9 @@ fn main() {
     let settings: SettingsData =
         serde_json::from_str(&read(file("--settings", "settings.json"))).expect("settings");
 
-    let now = run(&judged, &settings);
+    let now = run(&judged, &settings, |name| {
+        read(file("--labels", "labels.jsonl").with_file_name("files").join(name))
+    });
     let before: Option<Run> = option("--against")
         .map(|path| serde_json::from_str(&read(path.into())).expect("a file --save wrote"));
 
@@ -180,7 +188,7 @@ fn main() {
     }
 }
 
-fn run(judged: &[Judged], settings: &SettingsData) -> Run {
+fn run(judged: &[Judged], settings: &SettingsData, lines: impl Fn(&str) -> String) -> Run {
     let manager = process_frequency_dictionaries(None).expect("frequency dictionaries");
     let states: HashMap<String, DictionaryState> = settings
         .frequency_weights
@@ -192,10 +200,17 @@ fn run(judged: &[Judged], settings: &SettingsData) -> Run {
     println!("Frequency dictionaries: {}", manager.get_enabled_dictionaries().len());
     let tokenizer = init_vibrato(&DictType::Unidic, None).expect("UniDic");
 
-    let texts: BTreeSet<&str> = judged.iter().map(|j| j.sentence.as_str()).collect();
+    let mut names = HashMap::new();
+    let mut texts = BTreeMap::<&str, &str>::new();
+    for j in judged {
+        let file = texts.entry(&j.sentence).or_default();
+        if file.is_empty() {
+            *file = &j.file;
+        }
+    }
     texts
         .into_iter()
-        .map(|text| {
+        .map(|(text, file)| {
             let mut sentences = vec![Sentence {
                 id: 0,
                 source_id: 0,
@@ -204,12 +219,18 @@ fn run(judged: &[Judged], settings: &SettingsData) -> Run {
                 timestamp: None,
                 comprehension: 0.0,
             }];
-            let terms = extract_words_with(
+            let mut terms = extract_words_with(
                 tokenizer.new_worker(),
                 &mut sentences,
                 &manager,
                 &settings.term_options,
             );
+            if !file.is_empty() {
+                let names = names.entry(file).or_insert_with(|| {
+                    names::find(&mut tokenizer.new_worker(), lines(file).lines())
+                });
+                names::mark(&mut terms, &sentences, names);
+            }
             let shown = terms.into_iter().map(|t| Shown {
                 skipped: skipped(&t.auto_skip, &settings.auto_mine.skip)
                     || settings.pos_filters.get(t.part_of_speech.as_key()) == Some(&false),

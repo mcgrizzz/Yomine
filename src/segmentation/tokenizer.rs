@@ -16,6 +16,7 @@ use wana_kana::{
 };
 
 use super::{
+    names,
     nbest::rescue_words,
     phrases::{
         self,
@@ -1231,7 +1232,8 @@ fn extract(
         term.auto_skip.grammar = grammar * 2 > all;
     }
 
-    speaker_labels::mark_speaker_names(&mut terms, sentences, &speaker_names);
+    speaker_names.extend(names::find(&mut worker, sentences.iter().map(|s| s.text.as_str())));
+    names::mark(&mut terms, sentences, &speaker_names);
     mark_kanji_fragments(&mut terms, sentences);
 
     terms
