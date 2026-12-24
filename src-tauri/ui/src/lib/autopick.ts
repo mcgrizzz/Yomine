@@ -1,5 +1,5 @@
 import type { AutoMine, SentenceDto, Term } from '$lib/ipc';
-import { harmonic, occurrencesOf, termKey } from '$lib/table';
+import { harmonic, occurrencesOf, skippedKind, termKey } from '$lib/table';
 import { termHighlightText } from '$lib/components/SentenceView.svelte';
 import type { QueueItem } from '$lib/stores/mining';
 
@@ -70,9 +70,7 @@ function skipped(t: Term, opts: PickOptions): boolean {
 		SINGLE_KANA.test(t.lemma_form) ||
 		// Anki refuses a second note with the same first field.
 		t.auto_skip?.spelling_in_anki ||
-		(Object.keys(opts.prefs.skip) as (keyof AutoMine['skip'])[]).some(
-			(reason) => opts.prefs.skip[reason] && t.auto_skip?.[reason]
-		)
+		skippedKind(t, opts.prefs.skip)
 	);
 }
 

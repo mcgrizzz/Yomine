@@ -1,5 +1,5 @@
 import { isHiragana, toHiragana } from 'wanakana';
-import type { SentenceDto, Term } from '$lib/ipc';
+import type { AutoMine, SentenceDto, Term } from '$lib/ipc';
 
 export const NO_FREQ = 4294967295;
 
@@ -141,6 +141,13 @@ export function matchesSearch(term: Term, sentences: SentenceDto[], query: strin
 		if (s && textMatches(s.text, q)) return true;
 	}
 	return false;
+}
+
+export function skippedKind(t: Term, skip: AutoMine['skip'] | undefined): boolean {
+	if (!skip) return false;
+	return (Object.keys(skip) as (keyof typeof skip)[]).some(
+		(reason) => skip[reason] && t.auto_skip?.[reason]
+	);
 }
 
 export function applyControls(

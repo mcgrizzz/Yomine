@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { showPossibleKnownMatches } from '$lib/stores/knowledgeView';
-	import { setShowPossibleKnownMatches } from '$lib/stores/settings';
+	import { showAutoSkipped, showPossibleKnownMatches } from '$lib/stores/knowledgeView';
+	import { setShowAutoSkipped, setShowPossibleKnownMatches } from '$lib/stores/settings';
 	import { get } from 'svelte/store';
 	import {
+		autoSkippedCount,
 		tableSearch,
 		posEnabled,
 		posCatalog,
@@ -79,6 +80,20 @@
 	}
 </script>
 
+{#snippet toggle(label: string, title: string, on: boolean, set: (on: boolean) => unknown)}
+	<button
+		class="switch"
+		role="switch"
+		aria-label={label}
+		aria-checked={on}
+		{title}
+		onclick={() => void set(!on)}
+	>
+		<span class="switch-track" class:on aria-hidden="true"><span class="switch-thumb"></span></span>
+		{label}
+	</button>
+{/snippet}
+
 <div class="controls">
 	<input
 		class="search"
@@ -91,19 +106,20 @@
 		POS ({posOn}/{posTotal})
 	</button>
 
-	<button
-		class="possible-toggle"
-		role="switch"
-		aria-label="Show uncertain matches"
-		aria-checked={$showPossibleKnownMatches}
-		title="Include words with an uncertain Anki match in the table"
-		onclick={() => void setShowPossibleKnownMatches(!$showPossibleKnownMatches)}
-	>
-		<span class="switch-track" class:on={$showPossibleKnownMatches} aria-hidden="true"
-			><span class="switch-thumb"></span></span
-		>
-		Show uncertain matches
-	</button>
+	<div class="switches">
+		{@render toggle(
+			'Show uncertain matches',
+			'Include words with an uncertain Anki match in the table',
+			$showPossibleKnownMatches,
+			setShowPossibleKnownMatches
+		)}
+		{@render toggle(
+			`Show auto mode skips (${$autoSkippedCount})`,
+			'Include the kinds of words auto mode skips, such as grammar and speaker names. Choose them in Mining → Auto Mode.',
+			$showAutoSkipped,
+			setShowAutoSkipped
+		)}
+	</div>
 	<div class="filters">
 		{#if hasJlpt}
 			<div class="group">
@@ -244,7 +260,12 @@
 		align-items: center;
 		gap: 0.6rem 1.25rem;
 	}
-	.possible-toggle {
+	.switches {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 0.9rem;
+	}
+	.switch {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -280,7 +301,7 @@
 	.switch-track.on .switch-thumb {
 		transform: translateX(0.85rem);
 	}
-	.possible-toggle:focus-visible {
+	.switch:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 3px;
 		border-radius: var(--radius);

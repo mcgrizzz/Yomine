@@ -1,4 +1,4 @@
-import { showPossibleKnownMatches } from './knowledgeView';
+import { autoSkipKinds, showAutoSkipped, showPossibleKnownMatches } from './knowledgeView';
 
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
@@ -8,9 +8,14 @@ import { refreshMinedState } from './mining';
 
 export const settings = writable<ipc.SettingsData | null>(null);
 export const defaultSettings = writable<ipc.SettingsData | null>(null);
-settings.subscribe((s) => showPossibleKnownMatches.set(s?.show_possible_known_matches ?? true));
+settings.subscribe((s) => {
+	showPossibleKnownMatches.set(s?.show_possible_known_matches ?? true);
+	showAutoSkipped.set(s?.show_auto_skipped ?? false);
+	autoSkipKinds.set(s?.auto_mine.skip);
+});
 export const setShowPossibleKnownMatches = (show: boolean) =>
 	patchSettings({ show_possible_known_matches: show });
+export const setShowAutoSkipped = (show: boolean) => patchSettings({ show_auto_skipped: show });
 
 async function patchSettings(patch: Partial<ipc.SettingsData>): Promise<boolean> {
 	const s = get(settings);
