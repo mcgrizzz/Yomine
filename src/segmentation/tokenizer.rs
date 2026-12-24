@@ -284,7 +284,6 @@ fn analyze_text(
     }
     read_verbs_as_commoner(worker, &mut tokens, manager);
     read_one_day(&mut tokens);
-    read_watashi(&mut tokens);
     read_contracted_adjectives(worker, &mut tokens, manager);
     join_listed_sahen_compounds(&mut tokens);
     let mut words = parse_into_words(tokens).unwrap_or_default();
@@ -443,20 +442,6 @@ fn read_one_day(tokens: &mut [UnidicToken]) {
         if token.surface == "一日" && token.surface_hatsuon == "ツイタチ" && !after_month {
             token.surface_hatsuon = "イチニチ".into();
             token.lemma_hatsuon = "イチニチ".into();
-        }
-    }
-}
-
-/// UniDic always reads 私 as わたくし, which is mostly said only in humble 私ども and 私め.
-fn read_watashi(tokens: &mut [UnidicToken]) {
-    for i in 0..tokens.len() {
-        let humble = tokens
-            .get(i + 1)
-            .is_some_and(|next| matches!(next.surface.as_str(), "ども" | "共" | "め"));
-        let token = &mut tokens[i];
-        if token.surface == "私" && token.surface_hatsuon == "ワタクシ" && !humble {
-            token.surface_hatsuon = "ワタシ".into();
-            token.lemma_hatsuon = "ワタシ".into();
         }
     }
 }

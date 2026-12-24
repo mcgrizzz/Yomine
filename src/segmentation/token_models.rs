@@ -142,6 +142,15 @@ impl UnidicToken {
     }
 }
 
+/// Words UniDic gives a rare reading in every sentence: the dictionary form, how its reading
+/// starts, and how the usual one does.
+const USUAL_READINGS: &[(&str, &str, &str)] = &[
+    ("私", "ワタクシ", "ワタシ"),
+    ("叩き込む", "ハタ", "タタ"),
+    ("封じる", "ホウ", "フウ"),
+    ("緩い", "ヌル", "ユル"),
+];
+
 impl From<(String, RawToken)> for UnidicToken {
     fn from(item: (String, RawToken)) -> Self {
         let (surface, raw) = item;
@@ -151,7 +160,7 @@ impl From<(String, RawToken)> for UnidicToken {
         // pron spells them as spoken (ワ, オ, ズ) and covers entries without kana.
         let spelled =
             |kana: String, pron: String| if kana.as_str().is_kana() { kana } else { pron };
-        let surface_hatsuon = replace_missing(spelled(raw.kana, raw.pron));
+        let mut surface_hatsuon = replace_missing(spelled(raw.kana, raw.pron));
         let mut lemma_form = replace_missing(raw.orth_base);
         let lexeme = replace_missing(raw.lemma);
         let lexeme_reading = replace_missing(raw.l_form);
@@ -165,6 +174,15 @@ impl From<(String, RawToken)> for UnidicToken {
                 (lemma_form.strip_suffix("ずる"), lemma_hatsuon.strip_suffix("ズル"))
             {
                 (lemma_form, lemma_hatsuon) = (format!("{form}じる"), format!("{reading}ジル"));
+            }
+        }
+
+        if let Some((_, rare, usual)) = USUAL_READINGS
+            .iter()
+            .find(|(form, rare, _)| lemma_form == *form && lemma_hatsuon.starts_with(rare))
+        {
+            for reading in [&mut surface_hatsuon, &mut lemma_hatsuon] {
+                *reading = reading.replacen(rare, usual, 1);
             }
         }
 

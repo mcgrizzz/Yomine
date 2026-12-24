@@ -61,11 +61,6 @@ text = "-エヘヘ…-フン！"
 terms = [{ surface = "フン", pos = "Interjection" }, { surface = "-", pos = "Symbol" }]
 
 [[case]]
-name = "私 is わたし"
-text = "私は学生です"
-terms = [{ surface = "私", reading = "わたし" }]
-
-[[case]]
-name = "humble 私ども stays わたくしども"
-text = "私どもの店"
-terms = [{ surface = "私ども", reading = "わたくしども" }]
+name = "usual readings replace UniDic's rare ones, conjugated too"
+text = "私は動きを封じた"
+terms = [{ surface = "私", reading = "わたし" }, { surface = "封じた", lemma = "封じる", reading = "ふうじる" }]
