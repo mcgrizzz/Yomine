@@ -11,3 +11,8 @@ test.each([
 ])('only the kanji in %s get a reading', (surface, reading, expected) => {
 	expect(furiganaText(surface, reading)).toBe(expected);
 });
+
+test('a reading the text gives shows over kana too', () => {
+	expect(furiganaText('ここ', 'ふるさと', true)).toBe('ここ(ふるさと)');
+	expect(furiganaText('ダメ', 'だめ', true)).toBe('ダメ');
+});
