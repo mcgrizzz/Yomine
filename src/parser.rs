@@ -95,7 +95,7 @@ pub struct Line {
 fn read_line(raw: &str) -> Line {
     let clean = |text: &str| {
         let text = KANA_READING_REGEX.replace_all(text, "");
-        given_readings::take(STRIP_INLINE_TAGS.replace_all(&text, "").trim())
+        given_readings::take(&STRIP_INLINE_TAGS.replace_all(&text, ""))
     };
     let (text, readings) = clean(&given_readings::mark(raw));
     let text_with_readings = Some(clean(raw).0).filter(|before| *before != text);

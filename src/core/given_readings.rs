@@ -173,23 +173,30 @@ pub fn take(marked: &str) -> (String, Vec<GivenReading>) {
                 let read_up_to = readings.last().map_or(0, |r| r.end);
                 let start = base
                     .take()
-                    .or_else(|| implied_base(&text, &reading).map(|at| at.max(read_up_to)));
+                    .or_else(|| implied_base(&text, &reading).map(|at| at.max(read_up_to)))
+                    .map(|at| text.len() - text[at..].trim_start().len());
+                let end = text.trim_end().len();
                 let reading: String = reading.chars().filter(|c| !c.is_whitespace()).collect();
                 let (Some(start), true) = (start, is_reading(&reading)) else { continue };
-                if start < text.len() {
-                    readings.push(GivenReading { start, end: text.len(), reading, base_marked });
-                } else if let Some(group) = readings.last_mut().filter(|r| r.end == start) {
+                if start < end {
+                    readings.push(GivenReading { start, end, reading, base_marked });
+                } else if let Some(group) = readings.last_mut().filter(|r| r.end == end) {
                     group.reading.push_str(&reading);
                 }
             }
             c => open.as_mut().unwrap_or(&mut text).push(c),
         }
     }
-    (text, readings)
+    (trim(&text, &mut readings), readings)
 }
 
-pub fn without_readings(text: &str) -> String {
-    take(&mark(text)).0
+pub(super) fn trim(text: &str, readings: &mut [GivenReading]) -> String {
+    let lead = text.len() - text.trim_start().len();
+    for reading in readings {
+        reading.start -= lead;
+        reading.end -= lead;
+    }
+    text.trim().to_string()
 }
 
 #[cfg(test)]
@@ -232,6 +239,7 @@ mod tests {
                 "漢字",
                 vec!["漢字=かんじ"],
             ),
+            ("<ruby> 宇宙 <rt>そら</rt></ruby>", "宇宙", vec!["宇宙=そら"]),
         ] {
             let readings = readings.into_iter().map(String::from).collect();
             assert_eq!(read(written), (text.to_string(), readings), "{written}");

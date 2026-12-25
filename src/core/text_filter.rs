@@ -1,6 +1,7 @@
 use regex::Regex;
 
 use super::{
+    given_readings::trim,
     settings::SettingsData,
     GivenReading,
 };
@@ -107,12 +108,7 @@ pub fn apply_to_text(
             true
         });
     }
-    let lead = text.len() - text.trim_start().len();
-    for reading in readings {
-        reading.start -= lead;
-        reading.end -= lead;
-    }
-    text.trim().to_string()
+    trim(&text, readings)
 }
 
 #[cfg(test)]

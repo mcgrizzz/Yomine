@@ -9,6 +9,7 @@ use rbook::Epub;
 use crate::core::{
     given_readings::{
         self,
+        is_reading,
         BASE,
         END,
         READING,
@@ -224,6 +225,13 @@ fn extract_lines(xhtml: &str) -> Vec<String> {
                 if SKIPPED_TAGS.contains(&name.as_slice()) {
                     skip_depth = skip_depth.saturating_sub(1);
                 } else if skip_depth == 0 && name == b"rt" {
+                    let open =
+                        text.rfind([READING, END]).filter(|&at| text[at..].starts_with(READING));
+                    let at = open.map_or(text.len(), |at| at + READING.len_utf8());
+                    let reading: String = text.split_off(at).split_whitespace().collect();
+                    if is_reading(&reading) {
+                        text.push_str(&reading);
+                    }
                     text.extend([END, BASE]);
                 } else if skip_depth == 0 && name == b"ruby" && text.ends_with(BASE) {
                     text.pop();
@@ -284,6 +292,10 @@ mod tests {
         let lines: Vec<String> =
             extract_lines(xhtml).iter().map(|l| given_readings::take(l).0).collect();
         assert_eq!(lines, vec!["漢字を読む。", "次のち段落 と強調", "行A", "行B"]);
+        let odd =
+            extract_lines("<ruby>宇宙<rt>S.P.</rt></ruby>だ。<ruby>私<rt>し</rt></ruby>も</rt>だ");
+        assert_eq!(given_readings::take(&odd.concat()).0, "宇宙だ。私もだ");
+        assert!(!odd.concat().contains('.'));
     }
 
     fn fixture_epub(name: &str) -> std::path::PathBuf {
