@@ -56,17 +56,28 @@ export function needsReview(batch: BatchRecord): boolean {
 	return batch.finished_at === null || batch.items.some((i) => i.outcome.status === 'attempting');
 }
 
-export function occurrenceIndex(item: BatchItem, file: FileLoadResult): number | null {
-	const refs = item.adhoc
-		? file.sentences.map((_, i) => [i])
-		: file.terms.find((t) => termKey(t) === item.key)?.sentence_references;
-	const index = refs?.findIndex(([sid]) => sameOccurrence(item, file.sentences[sid])) ?? -1;
-	return index < 0 ? null : index;
+export function findOccurrence(
+	item: BatchItem,
+	file: FileLoadResult
+): { key: string; index: number } | null {
+	if (item.adhoc) {
+		const index = file.sentences.findIndex((s) => sameOccurrence(item, s));
+		return index < 0 ? null : { key: item.key, index };
+	}
+	const found = file.terms
+		.filter((t) => t.lemma_form === item.lemma)
+		.map((t) => ({
+			key: termKey(t),
+			index: t.sentence_references.findIndex(([sid]) => sameOccurrence(item, file.sentences[sid]))
+		}))
+		.filter(({ index }) => index >= 0);
+	return found.find(({ key }) => key === item.key) ?? (found.length === 1 ? found[0] : null);
 }
 
 function sameOccurrence(item: BatchItem, sentence: SentenceDto | undefined): boolean {
 	const compact = (text: string) => text.replace(/\s+/g, '');
-	if (!sentence || compact(sentence.text) !== compact(item.sentence)) return false;
+	const texts = [sentence?.text, sentence?.text_with_readings];
+	if (!sentence || !texts.some((t) => t && compact(t) === compact(item.sentence))) return false;
 	const a = sentence.timestamp;
 	const b = item.timestamp;
 	if (!a || !b) return a === b;

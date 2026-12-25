@@ -7,12 +7,9 @@ use rusqlite::Connection;
 use wana_kana::IsJapaneseStr;
 
 use crate::{
-    core::{
-        given_readings::without_readings,
-        utils::{
-            normalize_japanese_text,
-            FilterKana,
-        },
+    core::utils::{
+        normalize_japanese_text,
+        FilterKana,
     },
     persistence::db,
 };
@@ -85,7 +82,7 @@ pub fn mined_sentences() -> Vec<String> {
             Vec::new()
         })
         .into_iter()
-        .map(|entry| without_readings(&entry.sentence))
+        .map(|entry| entry.sentence)
         .collect();
     sentences.into_iter().collect()
 }
@@ -116,7 +113,7 @@ impl Unrecorded {
         let mut notes: HashMap<String, Vec<u64>> = HashMap::new();
         for note in db::anki::live_sentences(conn, collection)? {
             if !recorded.contains(&note.note_id) {
-                notes.entry(without_readings(&note.sentence)).or_default().push(note.note_id);
+                notes.entry(note.sentence).or_default().push(note.note_id);
             }
         }
         Ok(Self(notes))
@@ -220,7 +217,6 @@ pub fn strip_html(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::read_subtitle_text;
 
     #[test]
     fn strips_tags_and_nbsp() {
@@ -274,14 +270,6 @@ mod tests {
     #[test]
     fn ruby_furigana_readings_survive() {
         assert_eq!(normalize_sentence("<ruby>食<rt>た</rt></ruby>べる"), "食たべる");
-    }
-
-    #[test]
-    fn a_note_saved_with_readings_left_in_matches_the_line_without_them() {
-        let saved = normalize_sentence("(男) 高順(ガオシュン)様だ");
-        let line = read_subtitle_text("(男) 高順(ガオシュン)様だ");
-        assert_ne!(saved, normalize_sentence(&line.text));
-        assert_eq!(without_readings(&saved), normalize_sentence(&line.text));
     }
 
     #[test]

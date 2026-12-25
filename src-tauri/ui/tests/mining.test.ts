@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import type { AutoMine, BatchRecord, SentenceDto, Term } from '$lib/ipc';
+import type { AutoMine, BatchItem, BatchRecord, FileLoadResult, SentenceDto, Term } from '$lib/ipc';
 import { autoPick } from '$lib/autopick';
-import { needsReview } from '$lib/batch';
+import { findOccurrence, needsReview } from '$lib/batch';
 import { poolCards } from '$lib/pool';
 
 test('auto mode leaves out a word Anki already has a note for', () => {
@@ -48,4 +48,44 @@ test('a pool makes no more cards than either limit allows', () => {
 	expect(poolCards(3, 5, 100)).toBe(15);
 	expect(poolCards(3, 5, null)).toBe(15);
 	expect(poolCards(3, null, 10)).toBe(10);
+});
+
+test('a line saved with its readings in is still the same line', () => {
+	const saved = '私（わたくし）は私だ';
+	const sentences = [
+		{ text: '私は私だ', text_with_readings: saved, timestamp: null, segments: [], comprehension: 1 }
+	] as unknown as SentenceDto[];
+	const term = (lemma_reading: string) =>
+		({
+			lemma_form: '私',
+			surface_form: '私',
+			full_segment: '私',
+			lemma_reading,
+			frequencies: { HARMONIC: 500 },
+			sentence_references: [[0, 0]],
+			auto_skip: {}
+		}) as unknown as Term;
+	const item = { lemma: '私', key: '私 わたし', sentence: saved, timestamp: null } as BatchItem;
+	const found = (...readings: string[]) =>
+		findOccurrence(item, { sentences, terms: readings.map(term) } as unknown as FileLoadResult);
+	expect(found('わたくし')).toEqual({ key: '私 わたくし', index: 0 });
+	expect(found('わたくし', 'わたし')).toEqual({ key: '私 わたし', index: 0 });
+	expect(found('わたくし', 'わし')).toBeNull();
+
+	const { picks, next } = autoPick([term('わたくし')], sentences, {
+		prefs: {
+			stop: 'count',
+			limit: 10,
+			pos_points: {},
+			jlpt_points: {},
+			skip: {}
+		} as unknown as AutoMine,
+		horizon: 1000,
+		isMined: () => false,
+		isPartOnly: () => false,
+		minedSentences: new Set([saved]),
+		normalize: (s) => s
+	});
+	expect(picks).toEqual([]);
+	expect(next.map((n) => n.reason)).toEqual(['sentence_used']);
 });

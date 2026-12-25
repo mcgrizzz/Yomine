@@ -20,7 +20,6 @@ use yomine::{
         mined,
     },
     core::{
-        given_readings::without_readings,
         models::SourceFile,
         Sentence,
     },
@@ -283,15 +282,12 @@ impl BatchRecord {
     }
 
     fn from_stored(stored: db::batches::StoredBatch) -> Result<Self, String> {
-        let mut items = stored
+        let items = stored
             .items
             .iter()
             .map(|item| serde_json::from_str(item))
-            .collect::<Result<Vec<BatchItem>, _>>()
+            .collect::<Result<_, _>>()
             .map_err(|e| format!("The last batch record is unreadable: {e}"))?;
-        for item in &mut items {
-            item.sentence = without_readings(&item.sentence);
-        }
         Ok(Self {
             id: stored.id,
             started_at: stored.started_at,
@@ -640,6 +636,7 @@ mod tests {
             "00:00:02,000 --> 00:00:03,000\n高順（ガオシュン）",
             "00:00:03,000 --> 00:00:04,000\n高順",
             "00:00:05,000 --> 00:00:06,000\n（鈴麗(リンリー)の泣き声）",
+            "00:00:07,000 --> 00:00:08,000\n予告《よこく》",
         ];
         std::fs::write(&path, lines.map(|line| format!("1\n{line}\n")).join("\n")).unwrap();
         let source = SourceFile {
@@ -649,14 +646,9 @@ mod tests {
         };
         let mut sentences = yomine::parser::read(&source).unwrap();
         std::fs::remove_file(&path).unwrap();
-        let brackets = CompiledFilter::new("（[^（）()]*）|\\([^（）()]*\\)", "").unwrap();
-        filter_text(&[brackets], &mut sentences);
+        let filters = ["（[^（）()]*）|\\([^（）()]*\\)", "^予告《よこく》$"];
+        filter_text(&filters.map(|f| CompiledFilter::new(f, "").unwrap()), &mut sentences);
         assert_eq!(BatchSource::new(&source, &sentences).fingerprint, "22a0c0fcde9f58c8");
-
-        let mut stored = batch();
-        stored.items[0].sentence = "高順（ガオシュン）様だ".into();
-        let read = BatchRecord::from_stored(stored.stored()).unwrap();
-        assert_eq!(read.items[0].sentence, "高順様だ");
     }
 
     #[test]

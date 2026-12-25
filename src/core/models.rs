@@ -121,6 +121,12 @@ pub struct Sentence {
     pub comprehension: f32,
 }
 
+impl Sentence {
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.text.as_str()).chain(self.text_with_readings.as_deref())
+    }
+}
+
 #[derive(serde::Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PartOfSpeech {
     pub key: String,

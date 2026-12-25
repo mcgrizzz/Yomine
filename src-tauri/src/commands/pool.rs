@@ -30,6 +30,7 @@ use yomine::{
     core::{
         pipeline::process_source_file,
         text_filter,
+        Sentence,
         Term,
     },
     media::{
@@ -281,7 +282,7 @@ async fn read(
             .map_err(|e| e.to_string())?;
     steps.since("process", at);
     let batch_source = BatchSource::new(&source_file, &sentences);
-    let lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
+    let lines: Vec<&str> = sentences.iter().flat_map(Sentence::texts).collect();
     let at = Instant::now();
     let mined_before = mined::count_mined_before(&batch_source.fingerprint, &lines);
     steps.since("mined_before", at);

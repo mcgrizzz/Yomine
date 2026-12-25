@@ -43,6 +43,7 @@ use yomine::{
             SourceFile,
             SourceFileType,
         },
+        Sentence,
         YomineError,
     },
     media::{
@@ -442,7 +443,8 @@ fn subtitle_lines(file: &Path) -> Vec<String> {
         original_file: path,
         ..Default::default()
     };
-    parser::read(&source).map(|s| s.into_iter().map(|s| s.text).collect()).unwrap_or_default()
+    let sentences = parser::read(&source).unwrap_or_default();
+    sentences.iter().flat_map(Sentence::texts).map(String::from).collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]

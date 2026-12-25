@@ -65,6 +65,7 @@ export interface SentenceDto {
 	id: number;
 	source_id: number;
 	text: string;
+	text_with_readings: string | null;
 	segments: SegmentDto[];
 	timestamp: TimeStampDto | null;
 	comprehension: number;
