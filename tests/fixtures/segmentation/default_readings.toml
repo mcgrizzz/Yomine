@@ -4,6 +4,8 @@ frequencies = [
 	{ term = "婆", reading = "ばば", rank = 9000 },
 	{ term = "歩兵", reading = "ふひょう", rank = 22940 },
 	{ term = "婆ちゃん", reading = "ばあちゃん", rank = 5000 },
+	{ term = "体", reading = "たい", rank = 5000 },
+	{ term = "体", reading = "からだ", rank = 200 },
 ]
 
 [[case]]
@@ -26,3 +28,8 @@ terms = [
 name = "a reading no list has is not called rarer than one they do"
 text = "（旬） 歩兵たちはＢ級ハンター程度か"
 terms = [{ surface = "歩兵", reading = "ほへい" }]
+
+[[case]]
+name = "体 is still たい after 融合, where UniDic goes by the words around it"
+text = "ミミズと人間の融合体だ"
+terms = [{ surface = "体", reading = "たい" }]
