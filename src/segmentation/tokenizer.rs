@@ -289,11 +289,10 @@ fn analyze_text(
     let mut words = parse_into_words(tokens).unwrap_or_default();
     unvoice_initial_sounds(&mut words);
     let words = reparse_katakana_speech(worker, words, manager);
-    let mut words = split_unlisted_affixes(
-        split_unvalidated_compounds(rescue_words(worker, text, words, manager), manager),
-        manager,
-        options,
-    );
+    let mut words = rescue_words(worker, text, words, manager);
+    read_ties_as_commoner(worker, &mut words, manager);
+    let mut words =
+        split_unlisted_affixes(split_unvalidated_compounds(words, manager), manager, options);
     keep_listed_words(&mut words, manager);
     keep_listed_suru_verbs(&mut words);
     if options.suru_as_verb {
@@ -444,6 +443,79 @@ fn read_one_day(tokens: &mut [UnidicToken]) {
             token.lemma_hatsuon = "イチニチ".into();
         }
     }
+}
+
+const MIN_TIMES_COMMONER: u32 = 3;
+
+fn read_ties_as_commoner(worker: &mut Worker, words: &mut [Word], manager: &FrequencyManager) {
+    let ranked = |word: &Word| {
+        [(&word.surface_form, &word.surface_hatsuon), (&word.lemma_form, &word.lemma_hatsuon)]
+            .into_iter()
+            .any(|(form, reading)| {
+                manager.get_harmonic_frequency_for_pair(form, &fold_katakana(reading)).is_some()
+            })
+    };
+    for word in words {
+        let mut tokens = word.tokens.clone();
+        for token in &mut tokens {
+            if let Some(commoner) = commoner_tie(worker, token, manager) {
+                *token = commoner;
+            }
+        }
+        if tokens == word.tokens {
+            continue;
+        }
+        let reread = parse_into_words(tokens).unwrap_or_default();
+        if let Ok([mut reread]) = <[Word; 1]>::try_from(reread) {
+            if ranked(&reread) || !ranked(word) {
+                resolve_citation(&mut reread, manager);
+                *word = reread;
+            }
+        }
+    }
+}
+
+fn commoner_tie(
+    worker: &mut Worker,
+    token: &UnidicToken,
+    manager: &FrequencyManager,
+) -> Option<UnidicToken> {
+    let affix_or_name = matches!(token.pos1, UnidicTag::Settouji | UnidicTag::Setsubiji)
+        || token.pos2 == UnidicTag::Koyuumeishi;
+    if affix_or_name {
+        return None;
+    }
+    let rank = |reading: &str| {
+        manager.get_harmonic_frequency_for_pair(&token.lemma_form, &fold_katakana(reading))
+    };
+    let limit = rank(&token.lemma_hatsuon)? / MIN_TIMES_COMMONER;
+    let commoner = |reading: &str| rank(reading).filter(|&rank| rank <= limit);
+    let listed = manager.get_frequency_data_by_term(&token.lemma_form);
+    if !listed.iter().filter_map(|d| d.reading()).any(|reading| commoner(reading).is_some()) {
+        return None;
+    }
+
+    worker.reset_sentence(&token.surface);
+    worker.tokenize();
+    let entries: Vec<_> = worker
+        .lattice_snapshot()?
+        .nodes
+        .into_iter()
+        .filter(|node| node.range_byte == (0..token.surface.len()))
+        .map(|node| {
+            let span = token.start_byte..token.end_byte;
+            let entry = UnidicToken::from_parts(&token.surface, &node.feature, span);
+            ((node.left_id, node.right_id), entry)
+        })
+        .collect();
+    // Of entries sharing connection ids, UniDic picks the same one in every sentence (私 as わたくし).
+    let (connection_ids, _) = entries.iter().find(|(_, entry)| entry == token)?;
+    entries
+        .iter()
+        .filter(|(other, _)| other == connection_ids)
+        .filter_map(|(_, entry)| Some((commoner(&entry.lemma_hatsuon)?, entry)))
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, entry)| entry.clone())
 }
 
 /// A ぇ UniDic splits off is an adjective's い said as え: after the stem (弱ぇ for 弱い), or

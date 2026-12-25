@@ -1,0 +1,36 @@
+frequencies = [
+	{ term = "私", reading = "わたくし", rank = 28801 },
+	{ term = "私", reading = "わたし", rank = 32 },
+	{ term = "婆", reading = "ばあ", rank = 40000 },
+	{ term = "婆", reading = "ばば", rank = 9000 },
+	{ term = "歩兵", reading = "ふひょう", rank = 22940 },
+	{ term = "婆ちゃん", reading = "ばあちゃん", rank = 5000 },
+	{ term = "体", reading = "たい", rank = 5000 },
+	{ term = "体", reading = "からだ", rank = 200 },
+]
+
+[[case]]
+name = "私 takes its commoner reading, alone and in 私たち"
+text = "私は私たちの家に帰る"
+terms = [
+	{ surface = "私", reading = "わたし" },
+	{ surface = "私たち", reading = "わたしたち" },
+]
+
+[[case]]
+name = "婆 is ばば, but 婆ちゃん keeps the reading it is listed with"
+text = "婆ちゃんは麻婆の婆を見た"
+terms = [
+	{ surface = "婆ちゃん", reading = "ばあちゃん" },
+	{ surface = "婆", reading = "ばば" },
+]
+
+[[case]]
+name = "a reading no list has is not called rarer than one they do"
+text = "（旬） 歩兵たちはＢ級ハンター程度か"
+terms = [{ surface = "歩兵", reading = "ほへい" }]
+
+[[case]]
+name = "体 is still たい after 融合, where UniDic goes by the words around it"
+text = "ミミズと人間の融合体だ"
+terms = [{ surface = "体", reading = "たい" }]
