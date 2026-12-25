@@ -447,8 +447,6 @@ fn read_one_day(tokens: &mut [UnidicToken]) {
 
 const MIN_TIMES_COMMONER: u32 = 3;
 
-/// Entries that share a spelling, part of speech and connection ids differ only by a fixed cost,
-/// so UniDic gives the same one in every sentence (私 as わたくし, 懐く as いだく).
 fn read_ties_as_commoner(worker: &mut Worker, words: &mut [Word], manager: &FrequencyManager) {
     let ranked = |word: &Word| {
         [(&word.surface_form, &word.surface_hatsuon), (&word.lemma_form, &word.lemma_hatsuon)]
@@ -484,7 +482,7 @@ fn commoner_tie(
 ) -> Option<UnidicToken> {
     let affix_or_name = matches!(token.pos1, UnidicTag::Settouji | UnidicTag::Setsubiji)
         || token.pos2 == UnidicTag::Koyuumeishi;
-    if affix_or_name || !token.surface.chars().any(is_kanji_char) {
+    if affix_or_name {
         return None;
     }
     let rank = |reading: &str| {
@@ -510,14 +508,11 @@ fn commoner_tie(
             ((node.left_id, node.right_id), entry)
         })
         .collect();
-    let (ids, _) = entries.iter().find(|(_, entry)| entry == token)?;
+    // Of entries sharing connection ids, UniDic picks the same one in every sentence (私 as わたくし).
+    let (connection_ids, _) = entries.iter().find(|(_, entry)| entry == token)?;
     entries
         .iter()
-        .filter(|(other, entry)| {
-            other == ids
-                && entry.lemma_form == token.lemma_form
-                && (&entry.pos1, &entry.pos2) == (&token.pos1, &token.pos2)
-        })
+        .filter(|(other, _)| other == connection_ids)
         .filter_map(|(_, entry)| Some((commoner(&entry.lemma_hatsuon)?, entry)))
         .min_by_key(|(rank, _)| *rank)
         .map(|(_, entry)| entry.clone())
