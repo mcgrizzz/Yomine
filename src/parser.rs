@@ -17,6 +17,10 @@ use rsubs_lib::{
 use time::Time;
 
 use crate::core::{
+    given_readings::{
+        self,
+        GivenReading,
+    },
     models::{
         SourceFileType,
         TimeStamp,
@@ -77,13 +81,32 @@ fn decode_html_entities(text: &str) -> String {
     out
 }
 
+pub struct Line {
+    pub text: String,
+    pub readings: Vec<GivenReading>,
+    pub text_with_readings: Option<String>,
+}
+
+fn read_line(raw: &str) -> Line {
+    let clean = |text: &str| {
+        let text = KANA_READING_REGEX.replace_all(text, "");
+        given_readings::take(&STRIP_INLINE_TAGS.replace_all(&text, ""))
+    };
+    let (text, readings) = clean(&given_readings::mark(raw));
+    let text_with_readings = Some(clean(raw).0).filter(|before| *before != text);
+    Line { text, readings, text_with_readings }
+}
+
 pub fn clean_subtitle_text(raw: &str) -> String {
+    read_subtitle_text(raw).text
+}
+
+pub fn read_subtitle_text(raw: &str) -> Line {
     // Entity-encoded tags (&lt;i&gt; from asbplayer/YouTube) must decode before the tag strip sees them.
     let text = decode_html_entities(raw);
     let text = join_wrapped_lines(&text);
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = KANA_READING_REGEX.replace_all(&text, "");
-    STRIP_INLINE_TAGS.replace_all(&text, "").trim().to_string()
+    read_line(&text)
 }
 
 /// Joins a cue's lines with no space between Japanese letters: some subtitles wrap at a width,
@@ -112,7 +135,7 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
         .filter(|s| !s.text.is_empty())
         .enumerate()
         .filter_map(|(id, entry)| {
-            let text = clean_subtitle_text(&entry.text);
+            let Line { text, readings, text_with_readings } = read_subtitle_text(&entry.text);
 
             if text.is_empty() {
                 return None;
@@ -124,7 +147,9 @@ fn parse_srt(srt: SRT, source_file: &SourceFile) -> Result<Vec<Sentence>, Yomine
                 id: id,
                 source_id: source_file.id,
                 segments: vec![],
-                text: text,
+                text,
+                readings,
+                text_with_readings,
                 timestamp: Some(timestamp),
                 comprehension: 0.0,
             }))
@@ -144,7 +169,9 @@ fn merge_split_cues(sentences: Vec<Sentence>) -> Vec<Sentence> {
     for sentence in sentences {
         if let Some(last) = merged.last_mut() {
             if let (Some(prev), Some(next)) = (&mut last.timestamp, &sentence.timestamp) {
-                if last.text == sentence.text && next.start - prev.end <= SPLIT_CUE_GAP {
+                let same = last.text == sentence.text
+                    && last.text_with_readings == sentence.text_with_readings;
+                if same && next.start - prev.end <= SPLIT_CUE_GAP {
                     prev.end = prev.end.max(next.end);
                     continue;
                 }
@@ -293,9 +320,7 @@ fn sentences_from_lines<'a>(
             }
 
             let part = decode_html_entities(part);
-            let text = KANA_READING_REGEX.replace_all(&part, "");
-            let text = STRIP_INLINE_TAGS.replace_all(&text, "");
-            let text = text.trim().to_string();
+            let Line { text, readings, text_with_readings } = read_line(&part);
 
             if !text.is_empty() {
                 sentences.push(Sentence {
@@ -303,6 +328,8 @@ fn sentences_from_lines<'a>(
                     source_id: source_file.id,
                     segments: vec![],
                     text,
+                    readings,
+                    text_with_readings,
                     timestamp: None,
                     comprehension: 0.0,
                 });

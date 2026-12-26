@@ -3,9 +3,9 @@ import * as ipc from '$lib/ipc';
 import {
 	cueSecs,
 	estimateProgress,
+	findOccurrence,
 	lacksMedia,
 	needsReview,
-	occurrenceIndex,
 	recordsNow,
 	retryIndices,
 	sameSource,
@@ -210,15 +210,15 @@ function clearUnchangedSelection(item: ipc.BatchItem): void {
 	}
 	const file = get(fileResult);
 	if (!file) return;
-	const option = get(queuedMineOptions)[item.key];
-	const index = occurrenceIndex(item, file);
+	const found = findOccurrence(item, file);
+	if (!found) return;
+	const option = get(queuedMineOptions)[found.key];
 	const unchanged =
-		index !== null &&
-		(option?.occIdx ?? 0) === index &&
+		(option?.occIdx ?? 0) === found.index &&
 		(option?.entryIndex ?? null) === item.entry_index &&
 		(option?.formatName ?? null) === item.format_name &&
 		(option?.scanText ?? null) === item.scan_text;
-	if (unchanged) setSelected([item.key], false);
+	if (unchanged) setSelected([found.key], false);
 }
 
 function toBatchItems(items: QueueItem[], pooled: boolean): ipc.BatchItem[] {
@@ -479,8 +479,8 @@ export function restoreBatchSelection(): void {
 	}
 	let restored = 0;
 	for (const item of batch.items) {
-		const occIdx = occurrenceIndex(item, file);
-		if (occIdx === null) continue;
+		const found = findOccurrence(item, file);
+		if (!found) continue;
 		const options = {
 			entryIndex: item.entry_index ?? undefined,
 			formatName: item.format_name ?? undefined,
@@ -498,9 +498,9 @@ export function restoreBatchSelection(): void {
 		} else {
 			queuedMineOptions.update((m) => ({
 				...m,
-				[item.key]: { ...options, occIdx, userChosen: true }
+				[found.key]: { ...options, occIdx: found.index, userChosen: true }
 			}));
-			setSelected([item.key], true);
+			setSelected([found.key], true);
 		}
 		restored++;
 	}

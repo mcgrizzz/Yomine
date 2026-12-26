@@ -1,0 +1,86 @@
+frequencies = [
+	{ term = "私", reading = "わたくし", rank = 28801 },
+	{ term = "私", reading = "わたし", rank = 32 },
+	{ term = "主人", reading = "あるじ", rank = 9000 },
+	{ term = "主人", reading = "しゅじん", rank = 1200 },
+	{ term = "宇宙", reading = "うちゅう", rank = 1500 },
+]
+
+[[case]]
+name = "a given 私 is わたくし and a later plain one is わたし"
+text = "私《わたくし》は私の家《うち》に帰る"
+segments = [
+	{ surface = "私", reading = "わたくし", pos = "Pronoun" },
+	{ surface = "は", pos = "Postposition" },
+	{ surface = "私", reading = "わたし", pos = "Pronoun" },
+	{ surface = "の", pos = "Postposition" },
+	{ surface = "家", reading = "うち", pos = "Noun" },
+	{ surface = "に", pos = "Postposition" },
+	{ surface = "帰る", reading = "かえる", pos = "Verb" },
+]
+
+[[case]]
+name = "part of an inflected word"
+text = "<ruby>開<rt>あ</rt></ruby>いた窓"
+terms = [{ surface = "開いた", lemma = "開く", reading = "あく" }]
+
+[[case]]
+name = "an artistic reading shows, but the card keeps the word's own"
+text = "広い宇宙《そら》を見た"
+terms = [{ surface = "宇宙", surface_reading = "そら", reading = "うちゅう" }]
+
+[[case]]
+name = "a reading only the dictionary knows makes the card"
+text = "主人《あるじ》が来た"
+terms = [{ surface = "主人", reading = "あるじ" }]
+
+[[case]]
+name = "a bracket reads only the word it follows"
+text = "今日東京（とうきょう）に着いた"
+segments = [
+	{ surface = "今日", reading = "きょう" },
+	{ surface = "東京", reading = "とうきょう" },
+	{ surface = "に" },
+	{ surface = "着いた" },
+]
+
+[[case]]
+name = "a reading over several words shows over all of them, in the kana it is written in"
+text = "中枢美食機関（セントラル）の連中"
+segments = [
+	{ surface = "中枢美食機関", reading = "セントラル" },
+	{ surface = "の" },
+	{ surface = "連中" },
+]
+
+[[case]]
+name = "a word read kanji by kanji, with or without kana between"
+text = "<ruby>明<rt>みょう</rt>日<rt>にち</rt></ruby>の食《た》べ物《もの》"
+terms = [
+	{ surface = "明日", reading = "みょうにち" },
+	{ surface = "食べ物", surface_reading = "たべもの" },
+]
+
+[[case]]
+name = "two readings in one word both show"
+text = "淫《い》売《ん》婦《ばいふ》"
+terms = [{ surface = "淫売婦", surface_reading = "いんばいふ" }]
+
+[[case]]
+name = "part of a word: the dictionary fills in the rest, splits it, or the rest is read alone"
+text = "<ruby>人<rt>ひと</rt></ruby>気のない<ruby>間<rt>あいだ</rt></ruby>口を<ruby>塗<rt>なす</rt></ruby>り付ける"
+terms = [
+	{ surface = "人気", reading = "ひとけ" },
+	{ surface = "間", reading = "あいだ" },
+	{ surface = "口", reading = "くち" },
+	{ surface = "塗り付ける", surface_reading = "なすりつける", reading = "ぬりつける" },
+]
+
+[[case]]
+name = "a name of letters and kanji is read whole"
+text = "新生Ｂ小町(ビーこまち)だ"
+segments = [
+	{ surface = "新生", reading = "しんせい" },
+	{ surface = "Ｂ小町", reading = "ビーこまち" },
+	{ surface = "だ" },
+]

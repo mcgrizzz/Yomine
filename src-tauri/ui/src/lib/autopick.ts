@@ -117,6 +117,10 @@ export function autoPick(
 		);
 
 	const used = new Set(opts.minedSentences);
+	for (const { text, text_with_readings } of sentences) {
+		if (text_with_readings && used.has(opts.normalize(text_with_readings)))
+			used.add(opts.normalize(text));
+	}
 	const chosen: {
 		term: Term;
 		occs: ReturnType<typeof occurrencesOf>;

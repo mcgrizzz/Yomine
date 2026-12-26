@@ -239,7 +239,7 @@ pub fn test_text_filters(
     let staged =
         SettingsData { text_filters: filters, text_filter_presets: presets, ..Default::default() };
     let compiled = text_filter::compile_filters(&staged);
-    Ok(text_filter::apply_to_text(&compiled, &sample))
+    Ok(text_filter::apply_to_text(&compiled, &sample, &mut Vec::new()))
 }
 
 #[tauri::command]

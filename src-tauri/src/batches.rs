@@ -59,7 +59,7 @@ impl BatchSource {
                     let (a, b) = t.to_secs();
                     ((a * 1000.0).round() as i64, (b * 1000.0).round() as i64)
                 });
-                (&s.text, times)
+                (s.text_with_readings.as_ref().unwrap_or(&s.text), times)
             })
             .collect();
         let bytes = serde_json::to_vec(&(source.epub_chapters.as_ref(), sentences))
@@ -588,6 +588,11 @@ fn mark_deleted(batch: &mut BatchRecord, remaining: &[u64]) {
 
 #[cfg(test)]
 mod tests {
+    use yomine::core::{
+        pipeline::filter_text,
+        text_filter::CompiledFilter,
+    };
+
     use super::*;
 
     fn batch() -> BatchRecord {
@@ -621,6 +626,29 @@ mod tests {
             auto: false,
             collection: None,
         }
+    }
+
+    #[test]
+    fn a_file_with_bracketed_readings_is_still_the_same_file() {
+        let path = std::env::temp_dir().join(format!("yomine-readings-{}.srt", std::process::id()));
+        let lines = [
+            "00:00:01,000 --> 00:00:02,000\n高順（ガオシュン）様は<ruby>私<rt>わたくし</rt></ruby>だ",
+            "00:00:02,000 --> 00:00:03,000\n高順（ガオシュン）",
+            "00:00:03,000 --> 00:00:04,000\n高順",
+            "00:00:05,000 --> 00:00:06,000\n（鈴麗(リンリー)の泣き声）",
+            "00:00:07,000 --> 00:00:08,000\n予告《よこく》",
+        ];
+        std::fs::write(&path, lines.map(|line| format!("1\n{line}\n")).join("\n")).unwrap();
+        let source = SourceFile {
+            file_type: yomine::core::models::SourceFileType::SRT,
+            original_file: path.display().to_string(),
+            ..Default::default()
+        };
+        let mut sentences = yomine::parser::read(&source).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let filters = ["（[^（）()]*）|\\([^（）()]*\\)", "^予告《よこく》$"];
+        filter_text(&filters.map(|f| CompiledFilter::new(f, "").unwrap()), &mut sentences);
+        assert_eq!(BatchSource::new(&source, &sentences).fingerprint, "22a0c0fcde9f58c8");
     }
 
     #[test]

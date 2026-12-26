@@ -302,6 +302,8 @@ mod tests {
             id: 7,
             source_id: 3,
             text: "要らないです。形態化させて。".to_string(),
+            readings: Vec::new(),
+            text_with_readings: None,
             segments: Vec::new(),
             timestamp: None,
             comprehension: 0.0,

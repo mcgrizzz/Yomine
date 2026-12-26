@@ -7,7 +7,6 @@ use serde::{
     Deserialize,
     Serialize,
 };
-use wana_kana::ConvertJapanese;
 use yomine::{
     core::models::{
         Sentence,
@@ -72,6 +71,7 @@ pub struct SegmentDto {
     pub pos: POS,
     pub start: usize,
     pub end: usize,
+    pub reading_given: bool,
     pub knowledge: Option<SegmentKnowledge>,
 }
 
@@ -132,6 +132,7 @@ pub struct SentenceDto {
     pub id: usize,
     pub source_id: u32,
     pub text: String,
+    pub text_with_readings: Option<String>,
     pub segments: Vec<SegmentDto>,
     pub timestamp: Option<TimeStampDto>,
     pub comprehension: f32,
@@ -145,10 +146,14 @@ impl SentenceDto {
             .iter()
             .map(|(reading, pos, start, end)| SegmentDto {
                 surface: text[*start..*end].to_string(),
-                reading: reading.to_hiragana(),
+                reading: reading.clone(),
                 pos: *pos,
                 start: *start,
                 end: *end,
+                reading_given: s
+                    .readings
+                    .iter()
+                    .any(|given| given.start < *end && given.end > *start),
                 knowledge: term_spans
                     .iter()
                     .filter(|(ts, te, _)| ts < end && te > start)
@@ -167,6 +172,7 @@ impl SentenceDto {
             id: s.id,
             source_id: s.source_id,
             text: s.text.clone(),
+            text_with_readings: s.text_with_readings.clone(),
             segments,
             timestamp,
             comprehension: s.comprehension,
@@ -419,6 +425,8 @@ mod tests {
             id: 1,
             source_id: 3,
             text: "気になる人がよく来る".to_string(),
+            readings: Vec::new(),
+            text_with_readings: None,
             segments: vec![
                 ("キ".to_string(), POS::Noun, 0, 3),
                 ("ニ".to_string(), POS::Postposition, 3, 6),

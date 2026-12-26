@@ -18,6 +18,8 @@ pub mod token_models;
 
 pub mod unidic_tags;
 
+mod reading_overrides;
+
 pub mod rule_matcher;
 
 pub mod word_rules;

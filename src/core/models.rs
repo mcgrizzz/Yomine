@@ -5,6 +5,7 @@ use std::{
 
 use time::Time;
 
+use super::GivenReading;
 use crate::segmentation::word::POS;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -113,9 +114,17 @@ pub struct Sentence {
     pub id: usize,
     pub source_id: u32,
     pub text: String,
+    pub readings: Vec<GivenReading>,
+    pub text_with_readings: Option<String>,
     pub segments: Vec<(String, POS, usize, usize)>,
     pub timestamp: Option<TimeStamp>,
     pub comprehension: f32,
+}
+
+impl Sentence {
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.text.as_str()).chain(self.text_with_readings.as_deref())
+    }
 }
 
 #[derive(serde::Deserialize, Debug, Clone, PartialEq, Eq, Hash)]

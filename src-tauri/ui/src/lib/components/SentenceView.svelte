@@ -120,8 +120,10 @@
 	const filledBars = $derived(Math.min(Math.ceil(comprehensionPct / 20), 5));
 
 	const sentenceMined = $derived.by(() => {
-		const key = normalizeSentence(occ.sentence.text);
-		return $minedSentences.has(key) || $sessionMinedSentences.has(key);
+		const { text, text_with_readings } = occ.sentence;
+		return [text, text_with_readings ?? text]
+			.map(normalizeSentence)
+			.some((key) => $minedSentences.has(key) || $sessionMinedSentences.has(key));
 	});
 
 	// Yomitan scans from the string start, so the remainder of the sentence lets
@@ -163,7 +165,7 @@
 		const plain = window.getSelection()?.toString() || sentence.text;
 		const ruby =
 			selectionFuriganaText() ??
-			sentence.segments.map((s) => furiganaText(s.surface, s.reading)).join('');
+			sentence.segments.map((s) => furiganaText(s.surface, s.reading, s.reading_given)).join('');
 		const menu = await Menu.new({
 			items: [
 				{
@@ -220,7 +222,7 @@
 			style="color: {isTerm ? 'var(--term)' : 'inherit'}"
 			onmouseenter={(e) => segEnter(e, seg)}
 			onmouseleave={() => onhover(null)}
-			><Furigana surface={seg.surface} reading={seg.reading} /></span
+			><Furigana surface={seg.surface} reading={seg.reading} given={seg.reading_given} /></span
 		>
 	{/each}
 </p>

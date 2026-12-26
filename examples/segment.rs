@@ -84,6 +84,8 @@ fn main() {
         id: 0,
         source_id: 0,
         text: text.clone(),
+        readings: Vec::new(),
+        text_with_readings: None,
         segments: Vec::new(),
         timestamp: None,
         comprehension: 0.0,

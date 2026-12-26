@@ -46,6 +46,7 @@ export interface SegmentDto {
 	/** UTF-8 byte offsets into the sentence text (for the term-overlap test). */
 	start: number;
 	end: number;
+	reading_given: boolean;
 	/** Covering term's Anki state for underline coloring;
 	 * `null` when no extracted term covers the segment. */
 	knowledge: SegmentKnowledge | null;
@@ -64,6 +65,7 @@ export interface SentenceDto {
 	id: number;
 	source_id: number;
 	text: string;
+	text_with_readings: string | null;
 	segments: SegmentDto[];
 	timestamp: TimeStampDto | null;
 	comprehension: number;
