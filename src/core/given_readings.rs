@@ -28,7 +28,7 @@ pub(crate) fn is_reading(text: &str) -> bool {
         && !text.chars().all(separator)
 }
 
-pub(crate) fn is_base_kanji(c: char) -> bool {
+fn is_base_kanji(c: char) -> bool {
     is_kanji_char(c) || matches!(c, '々' | '〆' | 'ヶ' | '仝')
 }
 
