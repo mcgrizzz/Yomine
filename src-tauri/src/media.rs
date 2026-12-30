@@ -503,10 +503,7 @@ fn source_text(
     let file = escape(&video.file_name().unwrap_or_default().to_string_lossy());
     let at = at_secs.map_or(String::new(), |secs| format!(" ({})", clock(secs)));
     let Some(shown) = shown else { return format!("{file}{at}") };
-    let mut name = escape(match shown.work.original_title.as_str() {
-        "" => &shown.work.title,
-        original => original,
-    });
+    let mut name = escape(shown.work.displayed_title());
     match (shown.season, shown.episode) {
         (Some(season), Some(episode)) => name += &format!(" S{season:02}E{episode:02}"),
         (None, Some(episode)) => name += &format!(" Episode {episode}"),

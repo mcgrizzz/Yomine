@@ -63,6 +63,21 @@ pub struct Work {
     pub original_title: String,
 }
 
+impl Work {
+    pub fn displayed_title(&self) -> &str {
+        match self.original_title.as_str() {
+            "" => &self.title,
+            original => original,
+        }
+    }
+
+    /// Anki ends a tag at a space and nests it at `::`.
+    pub fn anki_tag(&self) -> String {
+        let words: Vec<_> = self.displayed_title().split_whitespace().collect();
+        format!("yomine::show::{}", words.join("_").replace("::", "_"))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Match {
     pub work: Work,
@@ -521,6 +536,18 @@ pub fn normalize_title(title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_stays_one_anki_tag() {
+        let tag = |title: &str, original_title: &str| {
+            let (title, original_title) = (title.to_string(), original_title.to_string());
+            Work { kind: Kind::Tv, tmdb_id: 1, title, original_title }.anki_tag()
+        };
+        assert_eq!(tag("Spy x Family", "SPY×FAMILY"), "yomine::show::SPY×FAMILY");
+        assert_eq!(tag("Spy x Family", ""), "yomine::show::Spy_x_Family");
+        assert_eq!(tag("", "映画\u{3000}聲の 形"), "yomine::show::映画_聲の_形");
+        assert_eq!(tag("", "Re:ゼロ::二期"), "yomine::show::Re:ゼロ_二期");
+    }
 
     #[test]
     fn reads_tmdb_links_and_bare_ids() {

@@ -24,6 +24,10 @@ use yomine::{
         settings::MiningMode,
         YomineError,
     },
+    persistence::db::{
+        self,
+        works,
+    },
     yomitan::{
         self,
         EntryChoice,
@@ -538,6 +542,10 @@ async fn mine(
     }
     if batch.auto {
         tags.push("yomine::auto".to_string());
+    }
+    let found = db::with(|conn| works::source_match(conn, &batch.source.fingerprint));
+    if let Some((found, _)) = found.ok().flatten() {
+        tags.push(found.work.anki_tag());
     }
     let note = NewNote {
         deck: format.deck.clone(),
