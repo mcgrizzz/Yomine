@@ -9,14 +9,12 @@ use yomine::{
         TermMetaBankV3,
     },
     segmentation::tokenizer::{
-        batch_deinflect_terms,
         extract_words,
-        extract_words_for_frequency,
         init_vibrato,
     },
 };
 #[test]
-fn production_and_corpus_keep_their_acceptance_policies() {
+fn phrases_keep_their_acceptance_policy() {
     let tokenizer =
         init_vibrato(&DictType::Unidic, None).expect("phrase regressions require installed UniDic");
     let entries = [
@@ -71,11 +69,7 @@ fn production_and_corpus_keep_their_acceptance_policies() {
             comprehension: 0.0,
         }];
         let production = extract_words(tokenizer.new_worker(), &mut source, &manager);
-        let corpus = extract_words_for_frequency(&tokenizer, &mut source, &manager, None);
-        let mut deinflections: Vec<_> =
-            batch_deinflect_terms(&corpus, &manager).into_iter().collect();
-        deinflections.sort();
-        snapshot.push(serde_json::json!({ "text": text, "production": production, "families": production.iter().map(|t| t.lexical_family.as_ref().map(|f| &f.spellings)).collect::<Vec<_>>(), "segments": source[0].segments, "corpus": corpus, "batch": deinflections }));
+        snapshot.push(serde_json::json!({ "text": text, "production": production, "families": production.iter().map(|t| t.lexical_family.as_ref().map(|f| &f.spellings)).collect::<Vec<_>>(), "segments": source[0].segments }));
     }
     let actual = serde_json::to_value(snapshot).unwrap();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -121,9 +115,9 @@ fn promoted_phrases_cannot_be_reused_as_adjacent_source_tokens() {
         comprehension: 0.0,
     }];
     let production = extract_words(tokenizer.new_worker(), &mut sentences, &manager);
-    let corpus = extract_words_for_frequency(&tokenizer, &mut sentences, &manager, None);
-    for terms in [production, corpus] {
-        assert!(terms.iter().any(|t| t.surface_form == "なんとなく"), "{terms:?}");
-        assert!(terms.iter().all(|t| sentences[0].text.contains(&t.full_segment)), "{terms:?}");
-    }
+    assert!(production.iter().any(|t| t.surface_form == "なんとなく"), "{production:?}");
+    assert!(
+        production.iter().all(|t| sentences[0].text.contains(&t.full_segment)),
+        "{production:?}"
+    );
 }

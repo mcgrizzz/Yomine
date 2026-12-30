@@ -245,7 +245,7 @@ fn analyze_visible(
 /// Subtitles stretch a sound with a wave dash (くださ～い, え～と), which UniDic reads as a
 /// symbol that splits the word; it reads the long-vowel mark as part of it. Both are three
 /// bytes, so spans stay the same.
-fn stretched_as_long_vowels(text: &str) -> Cow<'_, str> {
+pub(crate) fn stretched_as_long_vowels(text: &str) -> Cow<'_, str> {
     if !text.contains(['～', '〜']) {
         return Cow::Borrowed(text);
     }
@@ -360,7 +360,7 @@ fn unvoice_initial_sounds(words: &mut [Word]) {
     }
 }
 
-fn plain_sound(kana: char) -> Option<char> {
+pub(crate) fn plain_sound(kana: char) -> Option<char> {
     const VOICED: &str = "ガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポ";
     let katakana = match kana {
         'ぁ'..='ゖ' => char::from_u32(kana as u32 + 0x60)?,
@@ -996,21 +996,6 @@ fn keep_listed_words(words: &mut [Word], manager: &FrequencyManager) {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum PhraseMode {
-    Production,
-    Corpus,
-}
-
-impl PhraseMode {
-    fn readings(self, terms: &[Term]) -> Vec<String> {
-        match self {
-            Self::Production => phrase_reading_candidates(terms),
-            Self::Corpus => vec![terms.iter().map(|t| t.full_segment_reading.as_str()).collect()],
-        }
-    }
-}
-
 fn best_ranked(
     manager: &FrequencyManager,
     form: &str,
@@ -1040,17 +1025,14 @@ fn as_written(ours: &str, dictionary: String) -> String {
 pub(super) fn phrase_candidate(
     subrange: &[Term],
     manager: &FrequencyManager,
-    mode: PhraseMode,
 ) -> (Term, Option<u32>) {
     let mut phrase = Term::from_slice(subrange);
-    let readings = mode.readings(subrange);
-    if matches!(mode, PhraseMode::Production) {
-        for reading in &readings {
-            let evidence = manager.lexical_families(reading);
-            if let Some(family) = evidence.phrase_family(&phrase.surface_form) {
-                phrase.lexical_family = Some(family);
-                break;
-            }
+    let readings = phrase_reading_candidates(subrange);
+    for reading in &readings {
+        let evidence = manager.lexical_families(reading);
+        if let Some(family) = evidence.phrase_family(&phrase.surface_form) {
+            phrase.lexical_family = Some(family);
+            break;
         }
     }
     let mut frequency = None;
@@ -1065,10 +1047,7 @@ pub(super) fn phrase_candidate(
     // UniDic can read a component differently inside a compound (表 as ひょう, but
     // 表沙汰 is おもてざた; 何 as なに, but 何でもない is なんでもない), so a spelling every
     // dictionary reads one way takes that reading.
-    if frequency.is_none()
-        && matches!(mode, PhraseMode::Production)
-        && jmdict_lexicon::is_word(&phrase.surface_form)
-    {
+    if frequency.is_none() && jmdict_lexicon::is_word(&phrase.surface_form) {
         let sole = manager.sole_reading(&phrase.surface_form).and_then(|reading| {
             let reading = as_written(&phrase.full_segment_reading, reading);
             phrase_frequency(manager, &phrase.surface_form, &reading).map(|rank| (reading, rank))
@@ -1098,7 +1077,9 @@ pub(super) fn phrase_candidate(
             break;
         }
         let form: String = citation.iter().map(|t| t.full_segment.as_str()).collect();
-        if let Some((rank, reading)) = best_ranked(manager, &form, mode.readings(&citation)) {
+        if let Some((rank, reading)) =
+            best_ranked(manager, &form, phrase_reading_candidates(&citation))
+        {
             phrase.lemma_form = form;
             phrase.lemma_reading = reading;
             frequency = Some(rank);
@@ -1363,175 +1344,6 @@ fn mark_kanji_fragments(terms: &mut [Term], sentences: &[Sentence]) {
                             .is_some_and(is_kanji_char))
             });
     }
-}
-
-pub fn extract_words_for_frequency(
-    tokenizer: &Tokenizer,
-    sentences: &mut [Sentence],
-    frequency_manager: &FrequencyManager,
-    progress_callback: Option<&(dyn Fn(bool, usize, usize) + Sync)>,
-) -> Vec<Term> {
-    use std::sync::atomic::{
-        AtomicUsize,
-        Ordering,
-    };
-
-    use rayon::prelude::*;
-
-    let total_sentences = sentences.len();
-    let report_interval = std::cmp::min(1000, std::cmp::max(1, total_sentences / 20));
-    let processed_count = AtomicUsize::new(0);
-
-    let all_terms: Vec<Vec<Term>> = sentences
-        .par_iter()
-        .map_init(
-            || tokenizer.new_worker(),
-            |worker, sentence| {
-                let words = analyze_sentence(
-                    worker,
-                    &sentence.text,
-                    &sentence.readings,
-                    frequency_manager,
-                    &TermOptions::default(),
-                );
-
-                let mut sentence_terms: Vec<Term> = words
-                    .into_iter()
-                    .filter_map(|word| {
-                        let mut term: Term = word.into();
-
-                        if term.surface_form.trim().is_empty() {
-                            return None;
-                        }
-
-                        term.lemma_form = term.surface_form.clone();
-                        term.lemma_reading = term.surface_reading.clone();
-
-                        Some(term)
-                    })
-                    .collect();
-
-                let base_len = sentence_terms.len();
-                for start in 0..base_len {
-                    for end in (start + 1..base_len).rev() {
-                        let subrange = &sentence_terms[start..=end];
-                        if !phrase_endpoint_ok(&subrange[0])
-                            || !phrase_endpoint_ok(&subrange[end - start])
-                        {
-                            continue;
-                        }
-                        let (mut phrase, freq) =
-                            phrase_candidate(subrange, frequency_manager, PhraseMode::Corpus);
-
-                        if let Some(_frequency) = freq {
-                            let char_count = phrase.lemma_form.chars().count();
-                            let all_nouns = subrange.iter().all(|term| {
-                                matches!(
-                                    term.part_of_speech,
-                                    POS::Noun | POS::CompoundNoun | POS::ProperNoun
-                                )
-                            });
-                            let min_len =
-                                if all_nouns && phrase.lemma_form.chars().all(is_kanji_char) {
-                                    3
-                                } else {
-                                    4
-                                };
-
-                            if char_count < min_len {
-                                continue;
-                            }
-
-                            phrase.part_of_speech =
-                                if all_nouns { POS::NounExpression } else { POS::Expression };
-
-                            sentence_terms.push(phrase);
-                            break;
-                        }
-                    }
-                }
-
-                let current = processed_count.fetch_add(1, Ordering::Relaxed) + 1;
-                if let Some(ref callback) = progress_callback {
-                    if current % report_interval == 0 || current == total_sentences {
-                        callback(true, current, total_sentences);
-                    }
-                }
-
-                sentence_terms
-            },
-        )
-        .collect();
-
-    let terms: Vec<Term> = all_terms.into_iter().flatten().collect();
-
-    terms
-}
-
-pub fn batch_deinflect_terms(
-    terms: &[Term],
-    frequency_manager: &FrequencyManager,
-) -> HashMap<(String, String), (String, String)> {
-    use std::collections::HashSet;
-
-    use rayon::prelude::*;
-
-    let mut unique_surfaces: HashSet<(String, String, POS)> = HashSet::new();
-    for term in terms {
-        if term.surface_form.as_str().is_japanese() {
-            unique_surfaces.insert((
-                term.surface_form.clone(),
-                term.surface_reading.clone(),
-                term.part_of_speech.clone(),
-            ));
-        }
-    }
-
-    let deinflection_map: HashMap<(String, String), (String, String)> = unique_surfaces
-        .par_iter()
-        .map(|(surface_form, surface_reading, pos)| {
-            let (lemma_form, lemma_reading) = match pos {
-                POS::Verb
-                | POS::SuruVerb
-                | POS::AdjectivalNoun
-                | POS::Adjective
-                | POS::NounExpression
-                | POS::Expression
-                | POS::Noun => {
-                    let deinflections: Vec<(String, String)> =
-                        pairwise_deinflection(surface_form, surface_reading);
-
-                    let mut sorted_deinflections: Vec<(String, String)> = deinflections
-                        .into_iter()
-                        .filter(|(word, reading)| {
-                            frequency_manager
-                                .get_harmonic_frequency_for_pair(word, reading)
-                                .is_some()
-                        })
-                        .collect();
-
-                    sorted_deinflections.sort_by_key(|(word, reading)| {
-                        frequency_manager.get_harmonic_frequency_for_pair(word, reading)
-                    });
-
-                    if *pos == POS::Verb {
-                        retain_verb_final_candidates(&mut sorted_deinflections, surface_form);
-                    }
-
-                    if !sorted_deinflections.is_empty() {
-                        sorted_deinflections[0].clone()
-                    } else {
-                        (surface_form.clone(), surface_reading.clone())
-                    }
-                }
-                _ => (surface_form.clone(), surface_reading.clone()),
-            };
-
-            ((surface_form.clone(), surface_reading.clone()), (lemma_form, lemma_reading))
-        })
-        .collect();
-
-    deinflection_map
 }
 
 // Verb dictionary forms always end in u-row kana; the ない/surface arms keep lexicalized words (つまらない).

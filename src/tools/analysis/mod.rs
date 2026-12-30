@@ -3,6 +3,7 @@ pub mod corpus_balancer;
 pub mod file_tree;
 pub mod models;
 pub mod utils;
+pub mod word_counter;
 
 pub use analyzer::FrequencyAnalysisResult;
 pub use corpus_balancer::CorpusBalancer;

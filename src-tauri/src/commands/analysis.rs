@@ -128,7 +128,7 @@ pub async fn start_analysis(
     };
 
     let result = tauri::async_runtime::spawn_blocking(move || {
-        analyze_files(file_paths, &tools, Some(callback), Some(cancel_flag))
+        analyze_files(file_paths, &tools.tokenizer, Some(callback), Some(cancel_flag))
     })
     .await
     .map_err(|e| format!("Analysis task panicked: {e}"))?;
