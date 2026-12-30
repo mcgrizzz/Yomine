@@ -391,6 +391,10 @@ pub fn export_csv(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dictionary::{
+        frequency_dict::FrequencyDictionary,
+        TermMetaBankV3,
+    };
 
     #[test]
     fn file_order_does_not_change_counts_by_part_of_speech() {
@@ -403,18 +407,37 @@ mod tests {
             term.part_of_speech = pos;
             term
         };
+        let manager = FrequencyManager::from_dictionaries(vec![FrequencyDictionary::new(
+            "test".into(),
+            "1".into(),
+            [("星む", "ほしむ"), ("月星む", "つきほしむ")]
+                .into_iter()
+                .map(|(term, reading)| TermMetaBankV3 {
+                    term: term.into(),
+                    data_type: "freq".into(),
+                    data: Some(JsonFrequencyData::Nested {
+                        reading: reading.into(),
+                        frequency: JsonFrequency::Number(1),
+                    }),
+                })
+                .collect(),
+        )]);
         let verbs = vec![phrase(POS::Verb), phrase(POS::Verb)];
         let name = vec![phrase(POS::ProperNoun)];
         for files in [[verbs.clone(), name.clone()], [name, verbs]] {
             let mut counts = SurfaceCounts::new();
             let total: usize = files.into_iter().map(|file| count_file(&mut counts, file)).sum();
             assert_eq!(total, 3);
-            assert_eq!(counts.len(), 4);
-            for (form, reading) in [("星んだ", "ほしんだ"), ("月星んだ", "つきほしんだ")]
-            {
-                assert_eq!(counts[&(form.into(), reading.into(), POS::Verb)], 2);
-                assert_eq!(counts[&(form.into(), reading.into(), POS::ProperNoun)], 1);
-            }
+            let mut lemmas = deinflect_counts(counts, &manager);
+            lemmas.sort();
+            let mut expected = vec![
+                (("星む".into(), "ほしむ".into()), 2),
+                (("星んだ".into(), "ほしんだ".into()), 1),
+                (("月星む".into(), "つきほしむ".into()), 2),
+                (("月星んだ".into(), "つきほしんだ".into()), 1),
+            ];
+            expected.sort();
+            assert_eq!(lemmas, expected);
         }
     }
 }
