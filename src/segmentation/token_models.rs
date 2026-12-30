@@ -2,52 +2,6 @@ use wana_kana::IsJapaneseStr;
 
 use super::unidic_tags::UnidicTag;
 
-pub struct VibratoToken {
-    pub surface: String,
-    pub features: String,
-}
-
-impl From<vibrato::token::Token<'_>> for VibratoToken {
-    fn from(value: vibrato::token::Token) -> Self {
-        Self { surface: value.surface().into(), features: value.feature().into() }
-    }
-}
-
-/// A UniDic feature row, in column order. POS tags:
-/// <https://gist.github.com/masayu-a/e3eee0637c07d4019ec9>
-#[derive(serde::Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RawToken {
-    pub pos1: String,
-    pub pos2: String,
-    pub pos3: String,
-    pub pos4: String,
-    pub c_type: String,
-    pub c_form: String,
-    pub l_form: String, // Lexeme reading (語彙素読み)
-    pub lemma: String,  // Lexeme (語彙素)
-    pub orth: String,
-    pub pron: String,
-    pub orth_base: String,
-    pub pron_base: String,
-    pub goshu: String,
-    pub i_type: String,
-    pub i_form: String,
-    pub f_type: String,
-    pub f_form: String,
-    pub i_con_type: String,
-    pub f_con_type: String,
-    pub _type: String,
-    pub kana: String,
-    pub kana_base: String,
-    pub form: String,
-    pub form_base: String,
-    pub a_type: String,
-    pub a_con_type: String,
-    pub a_mod_type: String,
-    pub lid: String,
-    pub lemma_id: String,
-}
-
 /// Splits a UniDic feature string. Some fields are quoted and contain commas
 /// (`"B1WB2WB3WB4WBjS,B1WB2WB8SjS"`); a plain split shifts every later column.
 fn split_features(features: &str) -> Vec<&str> {
@@ -65,46 +19,6 @@ fn split_features(features: &str) -> Vec<&str> {
     }
     fields.push(features[start..].trim_matches('"'));
     fields
-}
-
-impl From<VibratoToken> for RawToken {
-    fn from(vt: VibratoToken) -> Self {
-        let fields = split_features(&vt.features);
-
-        let get_field = |idx: usize| fields.get(idx).unwrap_or(&"*").to_string();
-
-        RawToken {
-            pos1: get_field(0),
-            pos2: get_field(1),
-            pos3: get_field(2),
-            pos4: get_field(3),
-            c_type: get_field(4),
-            c_form: get_field(5),
-            l_form: get_field(6),
-            lemma: get_field(7),
-            orth: get_field(8),
-            pron: get_field(9),
-            orth_base: get_field(10),
-            pron_base: get_field(11),
-            goshu: get_field(12),
-            i_type: get_field(13),
-            i_form: get_field(14),
-            f_type: get_field(15),
-            f_form: get_field(16),
-            i_con_type: get_field(17),
-            f_con_type: get_field(18),
-            _type: get_field(19),
-            kana: get_field(20),
-            kana_base: get_field(21),
-            form: get_field(22),
-            form_base: get_field(23),
-            a_type: get_field(24),
-            a_con_type: get_field(25),
-            a_mod_type: get_field(26),
-            lid: get_field(27),
-            lemma_id: get_field(28),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -132,33 +46,25 @@ pub struct UnidicToken {
 }
 
 impl UnidicToken {
+    /// `features` is a UniDic row. Its columns:
+    /// <https://gist.github.com/masayu-a/e3eee0637c07d4019ec9>
     pub fn from_parts(surface: &str, features: &str, span: std::ops::Range<usize>) -> Self {
-        let raw: RawToken =
-            VibratoToken { surface: surface.to_string(), features: features.to_string() }.into();
-        let mut token: UnidicToken = (surface.to_string(), raw).into();
-        token.start_byte = span.start;
-        token.end_byte = span.end;
-        token
-    }
-}
-
-impl From<(String, RawToken)> for UnidicToken {
-    fn from(item: (String, RawToken)) -> Self {
-        let (surface, raw) = item;
-
-        let replace_missing = |s: String| if s == "*" { surface.clone() } else { s };
+        let fields = split_features(features);
+        let column = |at: usize| fields.get(at).copied().unwrap_or("*");
+        let or_surface = |s: &str| if s == "*" { surface } else { s }.to_string();
         // The kana columns spell readings the way dictionaries do (は, を, 気づく's づ);
         // pron spells them as spoken (ワ, オ, ズ) and covers entries without kana.
-        let spelled =
-            |kana: String, pron: String| if kana.as_str().is_kana() { kana } else { pron };
-        let surface_hatsuon = replace_missing(spelled(raw.kana, raw.pron));
-        let mut lemma_form = replace_missing(raw.orth_base);
-        let lexeme = replace_missing(raw.lemma);
-        let lexeme_reading = replace_missing(raw.l_form);
-        let mut lemma_hatsuon = replace_missing(spelled(raw.kana_base, raw.pron_base));
+        let spelled = |kana: usize, pron: usize| {
+            or_surface(column(if column(kana).is_kana() { kana } else { pron }))
+        };
+        let pos1 = column(0);
+        let (lexeme_reading, lexeme) = (or_surface(column(6)), or_surface(column(7)));
+        let mut lemma_form = or_surface(column(10));
+        let surface_hatsuon = spelled(20, 9);
+        let mut lemma_hatsuon = spelled(21, 11);
         // UniDic files 信じる/感じる under the literary 信ずる/感ずる; a じ-stem is the
         // modern verb.
-        if raw.pos1 == "動詞"
+        if pos1 == "動詞"
             && ["ジ", "ジル", "ジレ", "ジロ"].iter().any(|e| surface_hatsuon.ends_with(e))
         {
             if let (Some(form), Some(reading)) =
@@ -169,21 +75,21 @@ impl From<(String, RawToken)> for UnidicToken {
         }
 
         UnidicToken {
-            surface,
-            pos1: raw.pos1.as_str().into(),
-            pos2: raw.pos2.as_str().into(),
-            pos3: raw.pos3.as_str().into(),
-            pos4: raw.pos4.as_str().into(),
-            conjugation_type: raw.c_type.as_str().into(),
-            conjugation_form: raw.c_form.as_str().into(),
-            surface_hatsuon: surface_hatsuon,
-            lemma_form: lemma_form,
-            lemma_hatsuon: lemma_hatsuon,
+            surface: surface.to_string(),
+            pos1: pos1.into(),
+            pos2: column(1).into(),
+            pos3: column(2).into(),
+            pos4: column(3).into(),
+            conjugation_type: column(4).into(),
+            conjugation_form: column(5).into(),
+            surface_hatsuon,
+            lemma_form,
+            lemma_hatsuon,
             lexeme,
             lexeme_reading,
-            foreign: raw.goshu == "外",
-            start_byte: 0,
-            end_byte: 0,
+            foreign: column(12) == "外",
+            start_byte: span.start,
+            end_byte: span.end,
         }
     }
 }

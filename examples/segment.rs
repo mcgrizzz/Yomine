@@ -16,11 +16,7 @@ use yomine::{
     },
     segmentation::{
         rule_matcher::parse_into_words,
-        token_models::{
-            RawToken,
-            UnidicToken,
-            VibratoToken,
-        },
+        token_models::UnidicToken,
         tokenizer::{
             extract_words,
             init_vibrato,
@@ -46,13 +42,7 @@ fn main() {
         .token_iter()
         .map(|t| {
             println!("{:8} | {}", t.surface(), t.feature());
-            let vt = VibratoToken {
-                surface: t.surface().to_string(),
-                features: t.feature().to_string(),
-            };
-            let surface = vt.surface.clone();
-            let raw: RawToken = vt.into();
-            (surface, raw).into()
+            UnidicToken::from_parts(t.surface(), t.feature(), t.range_byte())
         })
         .collect();
 
