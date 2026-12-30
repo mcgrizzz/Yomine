@@ -20,7 +20,6 @@ fn lookup(key: String) -> Option<&'static [u8]> {
     bundled().lookup(key.as_bytes())
 }
 
-/// Whether any word or phrase starts with `form`.
 pub(crate) fn starts_any(form: &str) -> bool {
     let index = bundled();
     let hit = |kind: &str, form: &str| {
