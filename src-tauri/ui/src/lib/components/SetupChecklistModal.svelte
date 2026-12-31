@@ -152,10 +152,14 @@
 				</div>
 				<div class="actions">
 					{#if item.action || item.actionText}
-						<button onclick={() => item.action?.()}>{item.actionText}</button>
+						<button class="btn-secondary btn-sm" onclick={() => item.action?.()}
+							>{item.actionText}</button
+						>
 					{/if}
 					{#if item.helpUrl}
-						<button onclick={() => openExternal(item.helpUrl!)}>📖 View Docs</button>
+						<button class="btn-ghost btn-sm" onclick={() => openExternal(item.helpUrl!)}
+							>View docs</button
+						>
 					{/if}
 				</div>
 			</li>
@@ -164,7 +168,7 @@
 
 	{#snippet footer()}
 		<footer>
-			<button onclick={close}>Close</button>
+			<button class="btn-secondary" onclick={close}>Close</button>
 		</footer>
 	{/snippet}
 </Modal>
@@ -237,11 +241,6 @@
 		align-items: center;
 		gap: 0.4rem;
 		flex-shrink: 0;
-	}
-	.actions button {
-		padding: 0.25rem 0.5rem;
-		font-size: 0.85rem;
-		white-space: nowrap;
 	}
 	footer {
 		display: flex;

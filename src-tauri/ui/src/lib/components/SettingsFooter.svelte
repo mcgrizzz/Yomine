@@ -35,17 +35,21 @@
 </div>
 <footer>
 	<button
-		class="primary"
+		class="btn-primary"
 		type={submits ? 'submit' : 'button'}
 		form={submits}
 		disabled={!form.dirty || invalid || busy}
 		onclick={submits ? undefined : onsave}>{saveLabel}</button
 	>
-	<button disabled={!form.dirty || busy} onclick={oncancel}>Discard Changes</button>
+	<button class="btn-ghost" disabled={!form.dirty || busy} onclick={oncancel}
+		>Discard Changes</button
+	>
 	<div class="end">
 		{@render children?.()}
 		{#if restore}
-			<button disabled={busy} title={restore.title} onclick={restore.run}>{restore.label}</button>
+			<button class="btn-ghost" disabled={busy} title={restore.title} onclick={restore.run}
+				>{restore.label}</button
+			>
 		{/if}
 	</div>
 </footer>

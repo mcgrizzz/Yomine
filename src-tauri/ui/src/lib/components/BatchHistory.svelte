@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
 	import BatchSummary from './BatchSummary.svelte';
 	import { getMediaMatches, listBatches, type BatchRecord, type Media } from '$lib/ipc';
 	import { mediaTitle } from '$lib/media';
@@ -111,7 +112,7 @@
 								<span class="title" title={batch.source.title}>{title(batch)}</span>
 								<span class="when">{new Date(batch.started_at).toLocaleString()}</span>
 								{@render meta(batch)}
-								<span class="chevron" aria-hidden="true">›</span>
+								<span class="chevron"><Icon name="right" /></span>
 							</button>
 						</li>
 					{:else}
@@ -122,7 +123,7 @@
 						<li class="group">
 							<button class="card group-head" aria-expanded={open} onclick={() => toggle(group)}>
 								<span class="title" title={group.show}
-									><span class="caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
+									><span class="caret"><Icon name={open ? 'down' : 'right'} size={13} /></span>
 									{group.show}</span
 								>
 								<span class="when">{new Date(newest.started_at).toLocaleDateString()}</span>
@@ -148,7 +149,7 @@
 														? new Date(batch.started_at).toLocaleTimeString()
 														: new Date(batch.started_at).toLocaleString()}</span
 												>
-												<span class="chevron" aria-hidden="true">›</span>
+												<span class="chevron"><Icon name="right" /></span>
 											</button>
 										</li>
 									{/each}
@@ -196,13 +197,12 @@
 		padding: 0.4rem 0.6rem;
 		text-align: left;
 		background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
-		border: 1px solid color-mix(in srgb, var(--border) 35%, transparent);
-		border-radius: var(--radius);
+		border: 1px solid transparent;
+		border-radius: var(--radius-soft);
 	}
 	.card:hover,
 	.card:focus-visible {
-		background: var(--bg-hover);
-		border-color: var(--accent);
+		background: var(--hover);
 	}
 	.title {
 		overflow: hidden;
@@ -214,6 +214,7 @@
 	.caret {
 		display: inline-block;
 		width: 1rem;
+		vertical-align: -0.1em;
 		color: var(--text-muted);
 	}
 	.when,
@@ -247,12 +248,11 @@
 		text-align: left;
 		background: transparent;
 		border: 1px solid transparent;
-		border-radius: var(--radius-sm);
+		border-radius: var(--radius);
 	}
 	.episode:hover,
 	.episode:focus-visible {
-		background: var(--bg-hover);
-		border-color: var(--accent);
+		background: var(--hover);
 	}
 	.part {
 		overflow: hidden;
@@ -273,6 +273,6 @@
 		color: var(--danger);
 	}
 	.latest {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 </style>

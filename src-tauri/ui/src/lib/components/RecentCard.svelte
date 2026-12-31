@@ -61,13 +61,11 @@
 		padding: 0.4rem 0.6rem;
 		text-align: left;
 		background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
-		border: 1px solid color-mix(in srgb, var(--border) 35%, transparent);
-		border-radius: var(--radius);
+		border: none;
+		border-radius: var(--radius-soft);
 	}
-	.card:hover,
-	.card:focus-visible {
-		background: var(--bg-hover);
-		border-color: var(--accent);
+	.card:hover {
+		background: var(--hover);
 	}
 	.badged {
 		padding-right: 6rem;

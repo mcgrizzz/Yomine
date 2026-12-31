@@ -117,11 +117,11 @@
 	{#snippet actions()}
 		{#if view === 'shows'}
 			<button
-				class="rescan"
+				class="btn-secondary btn-sm"
 				disabled={checking.size > 0}
 				title="Match and check every file in the folders of opened episodes again"
 				onclick={() => void scan(true).then(readMined)}
-				>{checking.size > 0 ? 'Checking folders…' : '⟳ Rescan folders'}</button
+				>{checking.size > 0 ? 'Checking folders…' : 'Rescan folders'}</button
 			>
 		{/if}
 	{/snippet}
@@ -228,8 +228,9 @@
 		border-radius: 999px;
 	}
 	.filters button.on {
-		color: var(--bg);
-		background: var(--accent);
+		font-weight: 600;
+		color: var(--text);
+		background: color-mix(in srgb, var(--accent) 18%, transparent);
 	}
 	.filters button:not(.on):hover {
 		color: var(--text);
@@ -247,10 +248,6 @@
 		padding: 0 1rem;
 		color: var(--text-muted);
 		font-size: 0.85rem;
-	}
-	.rescan {
-		padding: 0.15rem 0.5rem;
-		font-size: 0.7rem;
 	}
 	.section {
 		margin: 0.5rem 0 0.1rem;

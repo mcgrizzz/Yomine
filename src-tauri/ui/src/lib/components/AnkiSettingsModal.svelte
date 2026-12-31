@@ -2,6 +2,8 @@
 	import { tick, untrack } from 'svelte';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
+	import Popover from './Popover.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
 	import * as ipc from '$lib/ipc';
 	import {
@@ -62,7 +64,6 @@
 	let autoFilled = $state<Set<string>>(new Set());
 	let showPreview = $state(false);
 	let adding = $state(false);
-	let pickerStyle = $state('');
 	let modelSearch = $state('');
 	let modelIndex = $state(0);
 	let removed = $state<{ name: string; mapping: ipc.FieldMapping } | null>(null);
@@ -383,50 +384,9 @@
 		document.getElementById(`anki-edit-${name}`)?.focus();
 	}
 
-	async function toggleAdding() {
-		adding = !adding;
-		modelSearch = '';
-		modelIndex = 0;
-		if (adding) {
-			const anchor = document.getElementById('anki-add-model')!.getBoundingClientRect();
-			const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
-			const width = Math.min(420, window.innerWidth / zoom - 16);
-			const below = (window.innerHeight - anchor.bottom) / zoom - 14;
-			const above = below < 280 && anchor.top / zoom > below;
-			pickerStyle =
-				`width: ${width}px; left: ${Math.max(8, Math.min(anchor.left / zoom, window.innerWidth / zoom - width - 8))}px; ` +
-				(above
-					? `bottom: ${(window.innerHeight - anchor.top) / zoom + 6}px; max-height: ${anchor.top / zoom - 14}px;`
-					: `top: ${anchor.bottom / zoom + 6}px; max-height: ${below}px;`);
-		}
-		await tick();
-		document.getElementById(adding ? 'anki-model-search' : 'anki-add-model')?.focus();
-	}
-
-	$effect(() => {
-		if (!adding) return;
-		function dismissPicker(event: Event) {
-			if (
-				event.target instanceof Element &&
-				event.target.closest('#anki-model-picker, #anki-add-model')
-			)
-				return;
-			adding = false;
-		}
-		const events = ['pointerdown', 'focusin', 'scroll', 'resize'];
-		for (const event of events) window.addEventListener(event, dismissPicker, true);
-		return () => {
-			for (const event of events) window.removeEventListener(event, dismissPicker, true);
-		};
-	});
-
 	async function searchKeydown(event: KeyboardEvent) {
 		if (event.isComposing) return;
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			event.stopPropagation();
-			void toggleAdding();
-		} else if (event.key === 'Enter') {
+		if (event.key === 'Enter') {
 			event.preventDefault();
 			if (activeModel) void addMapping(activeModel.name);
 		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -670,14 +630,14 @@
 			</div>
 			{#if sample?.sample_note && (mapping.sentence_audio_field || mapping.picture_field)}<button
 					type="button"
-					class="link disclosure"
+					class="btn-link disclosure"
 					aria-expanded={showPreview}
 					aria-controls="anki-media-preview"
 					onclick={() => {
 						showPreview = !showPreview;
 						if (!showPreview) stopAudio();
 					}}
-					><span aria-hidden="true">{showPreview ? '▾' : '▸'}</span>
+					><Icon name={showPreview ? 'down' : 'right'} size={13} />
 					{showPreview ? 'Hide preview' : 'Show preview'}</button
 				>
 				{#if showPreview}
@@ -696,11 +656,11 @@
 									>{/if}{/await}{:else}<span class="hint">No picture in the sample note</span>{/if}
 						{#if sound}<button
 								type="button"
-								class="play"
+								class="btn-secondary btn-sm"
 								title={sound}
 								aria-pressed={playing === sound}
 								onclick={() => togglePlay(sound)}
-								><span aria-hidden="true">{playing === sound ? '■' : '▶'}</span>
+								><Icon name={playing === sound ? 'stop' : 'play'} size={12} />
 								{playing === sound ? 'Stop' : 'Play sample'}</button
 							>{:else}<span class="hint">No sentence audio in the sample note</span>{/if}
 					</div>
@@ -710,10 +670,11 @@
 		{#if sampleErrors[name]}<p class="hint">
 				Could not load the sample note. Your field selections are kept.
 			</p>
-			<button type="button" class="reset" onclick={() => loadSample(name)}>Retry sample</button
+			<button type="button" class="btn-secondary btn-sm start" onclick={() => loadSample(name)}
+				>Retry sample</button
 			>{:else if sample?.sample_note === null}<p class="hint">No sample note available yet.</p>{/if}
 		<div class="mapping-actions">
-			<button type="button" class="reset danger" onclick={() => removeMapping(name)}
+			<button type="button" class="btn-ghost btn-sm btn-danger" onclick={() => removeMapping(name)}
 				>Remove note type</button
 			><span class="hint">Anki notes are kept.</span>
 		</div>
@@ -757,8 +718,7 @@
 	page
 	onback={editingModel ? closeEditor : undefined}
 	onclose={() => {
-		if (adding) void toggleAdding();
-		else if (!saving) form.request();
+		if (!saving) form.request();
 	}}
 	oninteract={form.disarm}
 >
@@ -790,7 +750,7 @@
 								>
 								<button
 									type="button"
-									class="quiet"
+									class="btn-ghost btn-sm"
 									aria-expanded={ankiExpanded}
 									aria-controls="anki-connection-panel"
 									onclick={() => (ankiExpanded = !ankiExpanded)}
@@ -829,6 +789,7 @@
 										/>
 										<button
 											type="button"
+											class="btn-secondary"
 											disabled={!validHost || !validPort || ankiTest.phase === 'loading'}
 											onclick={() => testAnki()}>Test connection</button
 										>
@@ -871,7 +832,7 @@
 													aria-describedby="anki-key-help"
 												/><button
 													type="button"
-													class="quiet"
+													class="btn-ghost btn-sm"
 													aria-pressed={showKey}
 													onclick={() => (showKey = !showKey)}
 													>{showKey ? 'Hide' : 'Show'} key</button
@@ -895,7 +856,7 @@
 									role="status">{connectionLabel(yomitanActive.phase, yomitanActive.version)}</span
 								><button
 									type="button"
-									class="quiet"
+									class="btn-ghost btn-sm"
 									aria-expanded={yomitanExpanded}
 									aria-controls="yomitan-connection-panel"
 									onclick={() => (yomitanExpanded = !yomitanExpanded)}
@@ -914,6 +875,7 @@
 										/>
 										<button
 											type="button"
+											class="btn-secondary"
 											disabled={!validUrl(draft.yomitan_url.trim()) ||
 												yomitanTest.phase === 'loading'}
 											onclick={() => testYomitan()}>Test connection</button
@@ -931,13 +893,13 @@
 						<h3 id="anki-models-heading">Note types</h3>
 						<span class="hint">{noteTypeCounts}</span><button
 							type="button"
-							class="link"
+							class="btn-ghost btn-sm"
 							title="Reload the note types from Anki"
 							disabled={!validHost ||
 								!validPort ||
 								ankiTest.phase !== 'ready' ||
 								catalogPhase === 'loading'}
-							onclick={fetchModels}><span aria-hidden="true">↻</span> Refresh</button
+							onclick={fetchModels}><Icon name="refresh" size={13} />Refresh</button
 						>
 					</div>
 					<p class="hint">Configure how Yomine reads your Anki notes and saves local media.</p>
@@ -959,73 +921,84 @@
 									<button
 										id={`anki-edit-${name}`}
 										type="button"
-										class="quiet"
+										class="btn-ghost btn-sm"
 										aria-label={`Edit ${name}`}
-										onclick={() => editMapping(name)}>Edit ›</button
+										onclick={() => editMapping(name)}>Edit<Icon name="right" size={13} /></button
 									>
 								</div>
 							{/each}
 						</div>{:else}<p class="hint">
 							No note types configured. Add one to recognize words from your Anki cards.
 						</p>{/if}
-					<button
-						id="anki-add-model"
-						type="button"
-						class="quiet add-model"
-						aria-expanded={adding}
-						aria-controls="anki-model-picker"
-						disabled={!availableModels.length}
-						onclick={toggleAdding}>+ Add note type</button
-					>
-					{#if adding}<div id="anki-model-picker" class="model-picker" style={pickerStyle}>
-							<label for="anki-model-search">Search note types</label>
-							<div class="add-row">
-								<input
-									id="anki-model-search"
-									role="combobox"
-									aria-autocomplete="list"
-									aria-expanded="true"
-									aria-controls="anki-model-options"
-									aria-activedescendant={activeModel
-										? `anki-model-option-${modelIndex}`
-										: undefined}
-									bind:value={modelSearch}
-									oninput={() => {
-										modelIndex = 0;
-										document.getElementById('anki-model-options')?.scrollTo(0, 0);
-									}}
-									onkeydown={searchKeydown}
-									autocomplete="off"
-									placeholder="Type a name…"
-								/>
-								<button type="button" class="quiet" onclick={toggleAdding}>Dismiss</button>
+					<div class="add-model">
+						<Popover
+							label="Add note type"
+							icon="plus"
+							kind="btn-secondary btn-sm"
+							align="left"
+							disabled={!availableModels.length}
+							bind:open={
+								() => adding,
+								(value) => {
+									adding = value;
+									modelSearch = '';
+									modelIndex = 0;
+								}
+							}
+						>
+							<div class="model-picker">
+								<label class="search-field">
+									<Icon name="search" />
+									<input
+										id="anki-model-search"
+										role="combobox"
+										aria-label="Search note types"
+										aria-autocomplete="list"
+										aria-expanded="true"
+										aria-controls="anki-model-options"
+										aria-activedescendant={activeModel
+											? `anki-model-option-${modelIndex}`
+											: undefined}
+										bind:value={modelSearch}
+										oninput={() => {
+											modelIndex = 0;
+											document.getElementById('anki-model-options')?.scrollTo(0, 0);
+										}}
+										onkeydown={searchKeydown}
+										{@attach (node) => node.focus()}
+										autocomplete="off"
+										placeholder="Search note types…"
+									/>
+								</label>
+								<div
+									id="anki-model-options"
+									class="model-options"
+									role="listbox"
+									aria-label="Note types"
+								>
+									{#each filteredModels as model, index (model.name)}
+										<button
+											id={`anki-model-option-${index}`}
+											type="button"
+											class="pop-item"
+											role="option"
+											aria-selected={index === modelIndex}
+											tabindex="-1"
+											onpointermove={() => (modelIndex = index)}
+											onclick={() => addMapping(model.name)}>{model.name}</button
+										>
+									{/each}
+								</div>
+								{#if !filteredModels.length}<p class="hint" role="status">
+										No matching note types.
+									</p>{/if}
 							</div>
-							<div
-								id="anki-model-options"
-								class="model-options"
-								role="listbox"
-								aria-label="Note types"
-							>
-								{#each filteredModels as model, index (model.name)}
-									<button
-										id={`anki-model-option-${index}`}
-										type="button"
-										role="option"
-										aria-selected={index === modelIndex}
-										tabindex="-1"
-										onpointermove={() => (modelIndex = index)}
-										onclick={() => addMapping(model.name)}>{model.name}</button
-									>
-								{/each}
-							</div>
-							{#if !filteredModels.length}<p class="hint" role="status">
-									No matching note types.
-								</p>{/if}
-						</div>{/if}
+						</Popover>
+					</div>
 					{#if removed}<div class="removed">
 							<span class="hint">Removed {removed.name}.</span><button
 								type="button"
-								class="reset"
+								class="btn-ghost btn-sm"
 								onclick={() => {
 									if (removed) {
 										draft.anki_model_mappings[removed.name] = removed.mapping;
@@ -1113,8 +1086,7 @@
 	.mapping-row,
 	.mapping-actions,
 	.removed,
-	.input-row,
-	.add-row {
+	.input-row {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
@@ -1128,7 +1100,7 @@
 	}
 	.list {
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-soft);
 		margin-top: 0.5rem;
 	}
 	.list > * + * {
@@ -1157,7 +1129,7 @@
 		font-size: 0.78rem;
 	}
 	.add-model {
-		margin-top: 0.3rem;
+		margin-top: 0.6rem;
 	}
 	.panel {
 		margin: 0 0.75rem;
@@ -1190,31 +1162,10 @@
 		font-size: 0.8rem;
 		color: var(--text-muted);
 	}
-	.link {
-		padding: 0;
-		font-size: 0.8rem;
-		color: var(--accent);
-		background: none;
-		border: none;
-	}
-	.link:hover:not(:disabled) {
-		background: none;
-		text-decoration: underline;
-	}
-	.link:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
 	input,
 	select {
 		min-width: 0;
 		max-width: 100%;
-		padding: 0.4rem 0.5rem;
-		background: var(--bg-raised);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		font: inherit;
 	}
 	input[type='number'] {
 		width: 5.5rem;
@@ -1275,19 +1226,6 @@
 		font-size: 0.85rem;
 		overflow-wrap: anywhere;
 	}
-	.quiet,
-	.reset {
-		background: transparent;
-		border-color: transparent;
-	}
-	.reset {
-		color: var(--text-muted);
-		font-size: 0.8rem;
-		padding: 0.25rem 0;
-	}
-	.danger {
-		color: var(--danger);
-	}
 	.mapping-fields {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1307,30 +1245,12 @@
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
-	.play {
-		white-space: nowrap;
-	}
-	.play span {
-		font-size: 0.7rem;
-	}
-	.add-row,
 	.removed {
 		margin-top: 0.6rem;
 	}
-	.add-row input {
-		flex: 1;
-		width: 0;
-	}
 	.model-picker {
-		position: fixed;
-		z-index: var(--z-popover);
-		display: flex;
-		flex-direction: column;
-		padding: 0.75rem;
-		background: var(--bg-panel);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow-overlay);
+		width: 22rem;
+		max-width: 100%;
 	}
 	.model-options {
 		display: flex;
@@ -1339,21 +1259,18 @@
 		max-height: 14rem;
 		overflow-y: auto;
 		overscroll-behavior: contain;
-		margin-top: 0.35rem;
+		margin-top: 0.5rem;
 	}
 	.model-options button {
 		flex-shrink: 0;
-		text-align: left;
+		white-space: normal;
 		overflow-wrap: anywhere;
-		background: transparent;
-		border-color: transparent;
-		font-weight: normal;
-		cursor: pointer;
 	}
-	.model-options button:hover,
 	.model-options button[aria-selected='true'] {
-		background: var(--bg-hover);
-		border-color: var(--accent);
+		background: var(--hover);
+	}
+	.start {
+		justify-self: start;
 	}
 	.editor {
 		display: grid;
@@ -1377,7 +1294,11 @@
 		gap: 0.65rem 0.9rem;
 	}
 	.disclosure {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
 		margin-top: 0.75rem;
+		font-size: 0.8rem;
 	}
 	.preview {
 		display: flex;

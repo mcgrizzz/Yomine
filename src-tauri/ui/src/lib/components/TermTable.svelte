@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Tick from './Tick.svelte';
 	import UncertainMatch from './UncertainMatch.svelte';
 	import type { DefinitionEntry, SentenceDto, Term } from '$lib/ipc';
 	import {
@@ -58,6 +59,7 @@
 	import { untrack } from 'svelte';
 	import { Menu } from '@tauri-apps/api/menu';
 	import { furiganaText } from '$lib/furigana';
+	import { onEscape } from '$lib/dismiss';
 	import DefinitionPopover from './DefinitionPopover.svelte';
 	import Furigana from './Furigana.svelte';
 	import ReviewDialog from './ReviewDialog.svelte';
@@ -190,9 +192,6 @@
 	function trackMods(e: KeyboardEvent) {
 		ctrlHeld = e.ctrlKey || e.metaKey;
 		if (e.key === 'Shift' && e.shiftKey && !e.repeat && hovered) hovered();
-		if (e.key === 'Escape') {
-			editColumns = false;
-		}
 	}
 
 	const posLabels = $derived(Object.fromEntries($posCatalog.map((p) => [p.key, p.display_name])));
@@ -289,6 +288,9 @@
 	);
 
 	let editColumns = $state(false);
+	$effect(() => {
+		if (editColumns) return onEscape(() => (editColumns = false));
+	});
 	let editCols = $state<{ id: ColumnId; visible: boolean }[]>([]);
 	let dragId = $state<ColumnId | null>(null);
 
@@ -364,10 +366,7 @@
 		return '';
 	});
 	const selectableKeys = $derived(terms.filter((t) => !isMined(t)).map(termKey));
-	const allSelected = $derived(
-		selectableKeys.length > 0 && selectableKeys.every((k) => $selectedTerms.has(k))
-	);
-	const someSelected = $derived(selectableKeys.some((k) => $selectedTerms.has(k)));
+	const selectedKeys = $derived(selectableKeys.filter((k) => $selectedTerms.has(k)).length);
 
 	function rowClick(e: MouseEvent, term: Term) {
 		if (defPopover) return;
@@ -513,7 +512,7 @@
 			{$queuedCount} selected{hiddenSelected > 0 ? ` · ${hiddenSelected} hidden by filters` : ''}
 		</span>
 		<button
-			class="bulk-btn"
+			class="btn-secondary"
 			disabled={$checkingPicks}
 			title={$checkingPicks
 				? CHECKING_PICKS
@@ -522,7 +521,7 @@
 		>
 		{#if canMine}
 			<button
-				class="bulk-btn primary"
+				class="btn-primary"
 				disabled={$miningTerm !== null || $playerBusy || $checkingPicks}
 				title={$checkingPicks
 					? CHECKING_PICKS
@@ -530,7 +529,7 @@
 				onclick={startBatch}>Mine {$queuedCount}</button
 			>
 		{/if}
-		<button class="bulk-btn" onclick={clearSelection}>Clear</button>
+		<button class="btn-ghost" onclick={clearSelection}>Clear</button>
 	</div>
 {/if}
 
@@ -560,7 +559,7 @@
 			</span>
 		{/each}
 		<span class="col-edit-hint">drag to reorder · untick to hide · saves as you go</span>
-		<button class="bulk-btn" onclick={() => (editColumns = false)}>Done</button>
+		<button class="btn-secondary btn-sm" onclick={() => (editColumns = false)}>Done</button>
 	</div>
 {/if}
 
@@ -574,13 +573,11 @@
 	>
 		<span class="sel">
 			{#if canMine && selectableKeys.length > 0}
-				<input
-					type="checkbox"
-					checked={allSelected}
-					indeterminate={someSelected && !allSelected}
-					onchange={() => setSelected(selectableKeys, !allSelected, pinFor)}
-					title="Select all visible terms"
-					aria-label="Select all visible terms"
+				<Tick
+					label="Select all visible terms"
+					on={selectedKeys}
+					of={selectableKeys.length}
+					onchange={(on) => setSelected(selectableKeys, on, pinFor)}
 				/>
 			{/if}
 		</span>
@@ -827,9 +824,6 @@
 		align-items: center;
 		justify-content: center;
 	}
-	.sel input {
-		cursor: pointer;
-	}
 	.row:not(.head):hover {
 		background: var(--bg-raised);
 	}
@@ -887,7 +881,7 @@
 		color: var(--text);
 	}
 	.arrow.active {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.arrow.hint {
 		opacity: 0.55;
@@ -1008,22 +1002,15 @@
 		align-items: center;
 		gap: 0.6rem;
 		max-width: 90%;
-		padding: 0.45rem 0.9rem;
+		padding: 0.45rem 0.6rem 0.45rem 1rem;
 		background: var(--bg-panel);
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: 10px;
 		box-shadow: var(--shadow-overlay);
 		font-size: 0.85rem;
 	}
 	.bulk-info {
 		color: var(--text);
-	}
-	.bulk-btn {
-		padding: 0.25rem 0.6rem;
-	}
-	.bulk-btn:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 	.empty {
 		color: var(--text-muted);

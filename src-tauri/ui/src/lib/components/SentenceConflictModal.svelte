@@ -156,7 +156,7 @@
 		return { selected, mined: selected - skippedTerms - undecided, skippedTerms, byHand };
 	});
 
-	const COLORS = ['var(--accent)', 'var(--know-young)', 'var(--success)', 'var(--warning)'];
+	const COLORS = ['var(--accent-text)', 'var(--know-young)', 'var(--success)', 'var(--warning)'];
 	const colorOf = (i: number) => COLORS[i % COLORS.length];
 
 	const freqOf = (e: BatchEntry) => {
@@ -397,22 +397,22 @@
 					{#if byHand > 0}You pick for {sentences(byHand)} two of your picks share.{/if}
 				{/if}
 			</p>
-			<footer>
-				<button class="right" onclick={oncancel}>Cancel</button>
-				<button class="primary" onclick={resolve}
+			<div class="dialog-footer">
+				<button class="btn-ghost push-right" onclick={oncancel}>Cancel</button>
+				<button class="btn-primary" onclick={resolve}
 					>{rule === 'manual'
 						? `Review ${byHand} conflict${byHand === 1 ? '' : 's'}`
 						: 'Resolve'}</button
 				>
-			</footer>
+			</div>
 		{:else if group}
 			<p class="hint">Unpicked terms are skipped for this batch.</p>
-			<footer>
-				<button onclick={mineAll}
+			<div class="dialog-footer">
+				<button class="btn-secondary" onclick={mineAll}
 					>{group.length === 2 ? 'Mine both' : `Mine all ${group.length}`}</button
 				>
-				<button class="right" onclick={oncancel}>Cancel batch</button>
-			</footer>
+				<button class="btn-ghost push-right" onclick={oncancel}>Cancel batch</button>
+			</div>
 		{/if}
 	{/snippet}
 </Modal>
@@ -436,7 +436,7 @@
 		font-size: 1.6rem;
 		font-weight: 700;
 		line-height: 1;
-		color: var(--accent);
+		color: var(--accent-text);
 		font-variant-numeric: tabular-nums;
 	}
 	.muted {
@@ -508,10 +508,9 @@
 	.opt input {
 		margin: 0;
 		align-self: center;
-		accent-color: var(--accent);
 	}
 	.opt:hover {
-		background: var(--bg-hover);
+		background: var(--hover);
 	}
 	.opt:has(input:focus-visible) {
 		outline: 2px solid var(--accent);
@@ -526,7 +525,7 @@
 	}
 	.opt.selected .glyph,
 	.opt.selected .label {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.label {
 		font-weight: 600;
@@ -562,15 +561,14 @@
 		padding: 0 1rem;
 	}
 	.pick {
-		cursor: pointer;
 		padding: 0.3rem 0.8rem;
 		font-size: 1.15rem;
 		background: var(--bg-raised);
 		border: 1px solid;
-		border-radius: var(--radius);
+		border-radius: var(--radius-soft);
 	}
 	.pick:hover {
-		background: var(--bg-hover);
+		background: var(--hover);
 	}
 	.pick .freq {
 		margin-left: 0.35rem;
@@ -583,15 +581,5 @@
 		padding: 0 1rem;
 		font-size: 0.8rem;
 		color: var(--text-muted);
-	}
-	footer {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		padding: 0 1rem;
-	}
-	footer .right {
-		margin-left: auto;
 	}
 </style>

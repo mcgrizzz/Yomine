@@ -111,8 +111,44 @@ export function resolveTheme(s: SettingsData | null, user: UserTheme[] | null): 
 	);
 }
 
+const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+
+function luminance(hex: string): number {
+	const [r, g, b] = channels(hex)
+		.map((v) => v / 255)
+		.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio of two `#rrggbb` colours. */
+export function contrast(a: string, b: string): number {
+	const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+	return (light + 0.05) / (dark + 0.05);
+}
+
+export const textOn = (fill: string): string =>
+	contrast('#ffffff', fill) > contrast('#000000', fill) ? '#ffffff' : '#000000';
+
+function mix(from: string, to: string, share: number): string {
+	const end = channels(to);
+	const mixed = channels(from).map((v, i) => Math.round(v + (end[i] - v) * share));
+	return '#' + mixed.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+/** `color`, moved toward the theme's text only as far as it takes to read it on the background,
+ * with enough to spare for the theme's raised and tinted surfaces. */
+export function readable(color: string, { text, bg }: ThemeColors): string {
+	const steps = Array.from({ length: 11 }, (_, i) => mix(color, text, i / 10));
+	return steps.find((step) => contrast(step, bg) >= 5.5) ?? text;
+}
+
 export function applyTheme(theme: Theme): void {
+	const { colors, dark } = theme;
 	const style = document.documentElement.style;
-	for (const token of TOKENS) style.setProperty(`--${token}`, theme.colors[token]);
-	style.colorScheme = theme.dark ? 'dark' : 'light';
+	for (const token of TOKENS) style.setProperty(`--${token}`, colors[token]);
+	const fill = dark ? colors.accent : mix(colors.accent, '#000000', 0.12);
+	style.setProperty('--accent-fill', fill);
+	style.setProperty('--on-accent', textOn(fill));
+	style.setProperty('--accent-text', readable(colors.accent, colors));
+	style.colorScheme = dark ? 'dark' : 'light';
 }

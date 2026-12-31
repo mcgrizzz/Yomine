@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
 	import RecordingSteps from './RecordingSteps.svelte';
 	import AutoLedger from './AutoLedger.svelte';
 	import AutoWaiting from './AutoWaiting.svelte';
@@ -141,7 +142,7 @@
 				<div class="row">
 					{#if outcome.status === 'created'}
 						<button
-							class="word link"
+							class="word btn-link"
 							lang="ja"
 							title="Open in Anki"
 							onclick={() => openInAnki(outcome.note_id)}>{item.lemma}</button
@@ -150,15 +151,16 @@
 						<span class="word" lang="ja">{item.lemma}</span>
 					{/if}
 					<span class="sentence" lang="ja" title={item.sentence}>{item.sentence}</span>
-					{#if item.adhoc}<span class="tag">Ad-hoc</span>{/if}
+					{#if item.adhoc}<span class="badge-soft">Ad-hoc</span>{/if}
 					{#if tag?.detail}
 						<button
-							class="tag expandable"
+							class="badge-soft"
 							aria-expanded={expanded.has(index)}
-							onclick={() => toggle(index)}>{tag.text} {expanded.has(index) ? '▴' : '▾'}</button
+							onclick={() => toggle(index)}
+							>{tag.text}<Icon name={expanded.has(index) ? 'up' : 'down'} size={11} /></button
 						>
 					{:else if tag}
-						<span class="tag">{tag.text}</span>
+						<span class="badge-soft">{tag.text}</span>
 					{/if}
 				</div>
 				{#if tag?.detail && expanded.has(index)}<p class="detail">{tag.detail}</p>{/if}
@@ -167,7 +169,7 @@
 	</ul>
 {/snippet}
 
-<Modal title="Batch summary" width="min(44rem, calc(100vw - 2rem))" {onclose} {onback}>
+<Modal title="Batch summary" width="min(48rem, calc(100vw - 2rem))" {onclose} {onback}>
 	<div class="body">
 		<header class="heading">
 			<h2 title={batch.source.title}>{batch.source.title}</h2>
@@ -285,14 +287,16 @@
 	</div>
 
 	{#snippet footer()}
-		<footer>
+		<div class="dialog-footer">
 			{#if confirmUndo}
 				<span class="confirm">
 					Delete {plural(createdIds.length, 'note')} from Anki? Media files are kept.
 				</span>
-				<button disabled={$playerBusy} onclick={() => (confirmUndo = false)}>Cancel</button>
+				<button class="btn-secondary" disabled={$playerBusy} onclick={() => (confirmUndo = false)}
+					>Cancel</button
+				>
 				<button
-					class="danger-solid"
+					class="btn-secondary btn-danger"
 					disabled={$playerBusy}
 					onclick={async () => {
 						await undoLastBatch();
@@ -302,22 +306,26 @@
 			{:else}
 				{#if latest}
 					<button
-						class="undo"
+						class="btn-ghost btn-danger undo"
 						disabled={$playerBusy || !!$batchSaveError || createdIds.length === 0}
 						onclick={() => (confirmUndo = true)}>Undo batch…</button
 					>
 				{/if}
 				{#if latest}
-					<button disabled={$playerBusy || !sourceMatches} onclick={restoreBatchSelection}>
+					<button
+						class="btn-ghost"
+						disabled={$playerBusy || !sourceMatches}
+						onclick={restoreBatchSelection}
+					>
 						Restore selection
 					</button>
 				{/if}
-				<button disabled={createdIds.length === 0} onclick={openCreated}>
+				<button class="btn-secondary" disabled={createdIds.length === 0} onclick={openCreated}>
 					Open in Anki ({createdIds.length})
 				</button>
 				{#if canMine}
 					<button
-						class="primary"
+						class="btn-primary"
 						disabled={blocked || retryCount === 0}
 						onclick={() => retryBatch()}
 					>
@@ -326,16 +334,18 @@
 				{/if}
 				{#if canRetryMedia}
 					<button
-						class:primary={!canMine}
+						class={canMine ? 'btn-secondary' : 'btn-primary'}
 						disabled={blocked || mediaCount === 0}
 						onclick={() => retryBatch(true)}
 					>
 						Retry media
 					</button>
 				{/if}
-				<button class:primary={!canMine && !canRetryMedia} onclick={onclose}>Done</button>
+				<button class={canMine || canRetryMedia ? 'btn-secondary' : 'btn-primary'} onclick={onclose}
+					>Done</button
+				>
 			{/if}
-		</footer>
+		</div>
 	{/snippet}
 </Modal>
 
@@ -396,6 +406,10 @@
 		list-style: none;
 		font-size: 0.8rem;
 		color: var(--text-muted);
+	}
+	.legend li {
+		padding: 0;
+		border: none;
 	}
 	.legend strong {
 		color: var(--text);
@@ -493,16 +507,6 @@
 		flex-shrink: 0;
 		font-weight: 600;
 	}
-	.link {
-		padding: 0;
-		border: 0;
-		background: none;
-		color: var(--link);
-	}
-	.link:hover:not(:disabled) {
-		background: none;
-		text-decoration: underline;
-	}
 	.sentence {
 		flex: 1;
 		min-width: 0;
@@ -511,20 +515,6 @@
 		white-space: nowrap;
 		color: var(--text-muted);
 		font-size: 0.85rem;
-	}
-	.tag {
-		flex-shrink: 0;
-		padding: 0.05rem 0.5rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-pill);
-		background: none;
-		color: var(--text-muted);
-		font-size: 0.75rem;
-	}
-	.tag.expandable:hover:not(:disabled) {
-		border-color: var(--accent);
-		color: var(--text);
-		background: none;
 	}
 	.detail {
 		margin: 0.4rem 0 0.1rem;
@@ -553,35 +543,14 @@
 		font-size: 0.8rem;
 		font-weight: normal;
 	}
-	footer {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.75rem 1rem 0;
-		border-top: 1px solid var(--border);
-	}
-	.primary {
-		border-color: var(--accent);
-		background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
-	}
 	.undo {
 		margin-right: auto;
-		border-color: transparent;
-		background: none;
-		color: var(--danger);
-	}
-	.undo:hover:not(:disabled) {
-		border-color: var(--danger);
-		background: none;
 	}
 	.confirm {
 		flex: 1;
 		font-size: 0.85rem;
 	}
-	.danger-solid {
-		border-color: var(--danger);
-		background: color-mix(in srgb, var(--danger) 18%, var(--bg-raised));
+	.dialog-footer {
+		justify-content: flex-end;
 	}
 </style>

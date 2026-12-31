@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
+	import Icon from './Icon.svelte';
 	import Modal from './Modal.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
 	import SettingsSection from './SettingsSection.svelte';
@@ -88,7 +89,7 @@
 	<div class="body">
 		<SettingsSection title="Theme">
 			<div class="theme-row">
-				<button type="button" onclick={openThemes}>Themes…</button>
+				<button type="button" class="btn-secondary" onclick={openThemes}>Themes…</button>
 				<span class="hint">Pick, create and edit themes in their own window, beside the app.</span>
 			</div>
 		</SettingsSection>
@@ -98,10 +99,10 @@
 				<label for="ui-scale">UI scale</label>
 				<div class="scale-row">
 					<button
-						class="step"
+						class="btn-secondary btn-icon btn-sm"
 						aria-label="Decrease scale"
 						disabled={draft.pct <= MIN_PCT}
-						onclick={() => step(-STEP)}>−</button
+						onclick={() => step(-STEP)}><Icon name="minus" size={13} /></button
 					>
 					<input
 						id="ui-scale"
@@ -112,10 +113,10 @@
 						bind:value={draft.pct}
 					/>
 					<button
-						class="step"
+						class="btn-secondary btn-icon btn-sm"
 						aria-label="Increase scale"
 						disabled={draft.pct >= MAX_PCT}
-						onclick={() => step(STEP)}>+</button
+						onclick={() => step(STEP)}><Icon name="plus" size={13} /></button
 					>
 					<span class="value">{draft.pct}%</span>
 				</div>
@@ -126,10 +127,10 @@
 				<label for="definition-scale">Definition scale</label>
 				<div class="scale-row">
 					<button
-						class="step"
+						class="btn-secondary btn-icon btn-sm"
 						aria-label="Decrease definition scale"
 						disabled={draft.defPct <= DEF_MIN_PCT}
-						onclick={() => stepDef(-STEP)}>−</button
+						onclick={() => stepDef(-STEP)}><Icon name="minus" size={13} /></button
 					>
 					<input
 						id="definition-scale"
@@ -140,10 +141,10 @@
 						bind:value={draft.defPct}
 					/>
 					<button
-						class="step"
+						class="btn-secondary btn-icon btn-sm"
 						aria-label="Increase definition scale"
 						disabled={draft.defPct >= MAX_PCT}
-						onclick={() => stepDef(STEP)}>+</button
+						onclick={() => stepDef(STEP)}><Icon name="plus" size={13} /></button
 					>
 					<span class="value">{draft.defPct}%</span>
 				</div>
@@ -217,12 +218,6 @@
 	}
 	.scale-row input[type='range'] {
 		flex: 1;
-		accent-color: var(--accent);
-	}
-	.step {
-		padding: 0.1rem 0.5rem;
-		font-size: 0.95rem;
-		line-height: 1.2;
 	}
 	select {
 		min-width: 14rem;

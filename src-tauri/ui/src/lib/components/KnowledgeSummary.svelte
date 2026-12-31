@@ -2,6 +2,7 @@
 	import { comprehensionColor } from '$lib/comprehension';
 	import { knowledge } from '$lib/stores';
 	import type { BandStats } from '$lib/ipc';
+	import Icon from './Icon.svelte';
 
 	type Mode = 'coverage' | 'estimate';
 	let mode = $state<Mode>('coverage');
@@ -28,10 +29,10 @@
 		<div class="mode-header">
 			<button class="mode-title" title={`Switch to ${otherTitle}`} onclick={toggle}>{title}</button>
 			<button
-				class="swap"
+				class="btn-icon btn-sm"
 				title={`Switch to ${otherTitle}`}
 				aria-label={`Switch to ${otherTitle}`}
-				onclick={toggle}>⇄</button
+				onclick={toggle}><Icon name="swap" size={13} /></button
 			>
 		</div>
 
@@ -80,8 +81,8 @@
 		gap: 2px;
 		padding: 8px;
 		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: 4px;
+		border: 1px solid var(--hairline);
+		border-radius: var(--radius-soft);
 		align-self: stretch;
 	}
 	.mode-header {
@@ -97,17 +98,6 @@
 		font-size: 14px;
 		font-weight: 700;
 		color: var(--text);
-		cursor: pointer;
-	}
-	.swap {
-		padding: 0;
-		min-width: 24px;
-		min-height: 24px;
-		background: none;
-		border: none;
-		font-size: 13px;
-		line-height: 1;
-		color: var(--text-muted);
 		cursor: pointer;
 	}
 	.band-row {

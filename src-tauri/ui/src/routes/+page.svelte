@@ -72,6 +72,7 @@
 	import QueueStepper from '$lib/components/QueueStepper.svelte';
 	import RecentCard from '$lib/components/RecentCard.svelte';
 	import ContinueCard from '$lib/components/ContinueCard.svelte';
+	import Icon from '$lib/components/Icon.svelte';
 	import MediaMatchChip from '$lib/components/MediaMatchChip.svelte';
 	import { mediaTitle } from '$lib/media';
 	import { filename, inMode, modeLabel, recentKey } from '$lib/recents';
@@ -157,7 +158,7 @@
 							{/if}
 							{#if $fileResult.subtitle_tracks.length > 1}
 								<select
-									class="tab-chip track"
+									class="track"
 									title="Subtitles loaded from this video"
 									aria-label="Subtitle track"
 									value={$fileResult.subtitle_track}
@@ -175,20 +176,21 @@
 							{#if $miningMode === 'local'}
 								{#if $localVideo && $fileResult.subtitle_tracks.length === 0}
 									<button
-										class="tab-chip ok"
+										class="badge-soft ok"
 										title={`Audio and screenshots are cut from ${$localVideo}. Click to pair a different video.`}
-										onclick={() => pairVideo()}>● Video ⇄</button
+										onclick={() => pairVideo()}
+										><span class="status-dot"></span>Video<Icon name="swap" size={12} /></button
 									><button
-										class="tab-chip unpair"
+										class="btn-icon btn-sm unpair"
 										title="Unpair the video"
 										aria-label="Unpair the video"
-										onclick={() => pairVideo(true)}>×</button
+										onclick={() => pairVideo(true)}><Icon name="x" size={12} /></button
 									>
 								{:else if !$localVideo && timed}
 									<button
-										class="tab-chip warn"
+										class="badge-soft warn"
 										title="Pick the video these subtitles belong to, so mined cards get its audio and a screenshot"
-										onclick={() => pairVideo()}>● Pair video…</button
+										onclick={() => pairVideo()}><span class="status-dot"></span>Pair video…</button
 									>
 								{/if}
 								{#if timed}
@@ -198,34 +200,50 @@
 							{:else}
 								{#if followOn && $asbContext.has_active_tab && !$asbContext.active_has_subtitles}
 									<span
-										class="tab-chip warn"
+										class="badge-soft warn"
 										title="Follow can't switch until subtitles are loaded on the active video in asbplayer"
-										>● no subtitles on active video</span
+										><span class="status-dot"></span>No subtitles on active video</span
 									>
 								{/if}
 								{#if $asbContext.loaded_from_asbplayer && !$asbContext.loaded_has_subtitles}
 									<button
-										class="tab-chip warn"
+										class="badge-soft warn"
 										title="asbplayer has no subtitles loaded on this video — cards will mine without audio/screenshot. Click to open the picker."
-										onclick={openAsbplayerModal}>● no subtitles in asbplayer ⇄</button
+										onclick={openAsbplayerModal}
+										><span class="status-dot"></span>No subtitles in asbplayer<Icon
+											name="swap"
+											size={12}
+										/></button
 									>
 								{:else if $asbContext.loaded_from_asbplayer && $asbContext.loaded_is_active}
 									<button
-										class="tab-chip ok"
+										class="badge-soft ok"
 										title="Mining captures media from this video — it's asbplayer's active tab. Click to open the video picker."
-										onclick={openAsbplayerModal}>● active tab ⇄</button
+										onclick={openAsbplayerModal}
+										><span class="status-dot"></span>Active tab<Icon
+											name="swap"
+											size={12}
+										/></button
 									>
 								{:else if $asbContext.loaded_from_asbplayer}
 									<button
-										class="tab-chip danger"
+										class="badge-soft danger"
 										title="This video's tab isn't active, so mined cards get no audio or screenshot (asbplayer records the visible tab). Switch to its tab before mining. Click to open the video picker."
-										onclick={openAsbplayerModal}>⚠ background tab ⇄</button
+										onclick={openAsbplayerModal}
+										><span class="status-dot"></span>Background tab<Icon
+											name="swap"
+											size={12}
+										/></button
 									>
 								{:else if minesActiveTab}
 									<button
-										class="tab-chip warn"
+										class="badge-soft warn"
 										title="These subtitles aren't bound to a video — mining captures from whatever tab is active in asbplayer. Click to pick one."
-										onclick={openAsbplayerModal}>● mines active tab ⇄</button
+										onclick={openAsbplayerModal}
+										><span class="status-dot"></span>Mines active tab<Icon
+											name="swap"
+											size={12}
+										/></button
 									>
 								{/if}
 								{#if $asbContext.loaded_from_asbplayer || minesActiveTab}
@@ -278,7 +296,7 @@
 								Every term in this file is already in Anki or on your ignore list.
 							</p>
 							<div class="landing-actions">
-								<button class="landing-open" onclick={openAndProcessFile}>Open File…</button>
+								<button class="btn-primary" onclick={openAndProcessFile}>Open file…</button>
 							</div>
 						{:else}
 							<h1 class="landing-title">Your filters are hiding everything</h1>
@@ -287,14 +305,14 @@
 								{$fileResult.terms.length} terms in this file, none of them shown.
 							</p>
 							<div class="landing-actions">
-								<button class="landing-open" onclick={clearTableFilters}>Clear filters</button>
+								<button class="btn-primary" onclick={clearTableFilters}>Clear filters</button>
 								{#if posNarrowed}
-									<button class="landing-open" onclick={openPosModal}>
+									<button class="btn-secondary" onclick={openPosModal}>
 										Part of Speech Filters…
 									</button>
 								{/if}
 								{#if $autoSkippedCount > 0 && !$showAutoSkipped}
-									<button class="landing-open" onclick={() => setShowAutoSkipped(true)}>
+									<button class="btn-secondary" onclick={() => setShowAutoSkipped(true)}>
 										Show Auto Mode Skips
 									</button>
 								{/if}
@@ -309,14 +327,12 @@
 			<div class="landing">
 				<h1 class="landing-title">No File Loaded</h1>
 				<p class="landing-jp">ファイルがまだ読み込まれていません</p>
-				<p class="landing-hint">ℹ You can drag and drop a file at any time to load it.</p>
+				<p class="landing-hint">You can drag and drop a file at any time to load it.</p>
 				<div class="landing-actions">
-					<button class="landing-open" onclick={openAndProcessFile}>Open File…</button>
-					<button class="landing-open" onclick={openFolder}>Open Folder…</button>
+					<button class="btn-primary" onclick={openAndProcessFile}>Open file…</button>
+					<button class="btn-secondary" onclick={openFolder}>Open folder…</button>
 					{#if $miningMode === 'asbplayer' && $playerStatus.ws_clients > 0}
-						<button class="landing-open asb" onclick={openAsbplayerModal}
-							>▶ Load from asbplayer</button
-						>
+						<button class="btn-secondary" onclick={openAsbplayerModal}>Load from asbplayer</button>
 					{/if}
 					<AutoModeToggle />
 				</div>
@@ -328,7 +344,9 @@
 							<h2 class="recents-title">
 								Recent in {modeLabel($miningMode)}
 							</h2>
-							<button class="recents-all" onclick={openBrowseModal}>Browse all files ›</button>
+							<button class="btn-ghost btn-sm" onclick={openBrowseModal}
+								>Browse all files<Icon name="right" size={13} /></button
+							>
 						</div>
 						{#if modeRecents.length === 0}
 							<p class="recents-empty">Nothing opened in {modeLabel($miningMode)} yet.</p>
@@ -372,7 +390,9 @@
 			<strong>{$lastError.title}</strong>
 			<span>{$lastError.message}</span>
 			{#if $lastError.detail}<span class="detail">{$lastError.detail}</span>{/if}
-			<button onclick={() => lastError.set(null)} aria-label="Dismiss">✕</button>
+			<button class="btn-icon btn-sm" onclick={() => lastError.set(null)} aria-label="Dismiss"
+				><Icon name="x" /></button
+			>
 		</div>
 	{/if}
 
@@ -382,7 +402,7 @@
 
 	{#if $dragHovering}
 		<div class="drop-overlay">
-			<div class="drop-card">📥&nbsp; Drop to open</div>
+			<div class="drop-card">Drop to open</div>
 		</div>
 	{/if}
 
@@ -438,47 +458,25 @@
 		align-items: center;
 		gap: 0.5rem;
 	}
-	.tab-chip {
-		padding: 0.05rem 0.4rem;
-		font-size: 0.72rem;
-		font-family: inherit;
-		border-radius: var(--radius);
-		white-space: nowrap;
+	.ok {
+		--tone: var(--success);
+	}
+	.warn {
+		--tone: var(--warning);
+	}
+	.danger {
+		--tone: var(--danger);
+	}
+	span.badge-soft {
 		cursor: help;
 	}
-	button.tab-chip {
-		border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-		cursor: pointer;
-	}
-	button.tab-chip:hover {
-		background: color-mix(in srgb, currentColor 20%, transparent);
-		border-color: currentColor;
-	}
-	.tab-chip.ok {
-		color: var(--success);
-		background: color-mix(in srgb, var(--success) 10%, transparent);
-	}
-	.tab-chip.warn {
-		color: var(--warning);
-		background: color-mix(in srgb, var(--warning) 10%, transparent);
-	}
-	select.tab-chip.track {
+	select.track {
 		max-width: 16rem;
-		color: var(--text);
-		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		cursor: pointer;
+		padding: 0.05rem 0.4rem;
+		font-size: 0.75rem;
 	}
-	button.tab-chip.unpair {
-		margin-left: -0.3rem;
-		padding: 0.05rem 0.3rem;
-		color: var(--text-muted);
-		background: transparent;
-		border-color: transparent;
-	}
-	.tab-chip.danger {
-		color: var(--danger);
-		background: color-mix(in srgb, var(--danger) 10%, transparent);
+	.unpair {
+		margin-left: -0.4rem;
 	}
 	.comprehension {
 		margin: 0 0 0.15rem;
@@ -518,7 +516,7 @@
 		margin: 0;
 		font-size: 2rem;
 		font-weight: 700;
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.landing-jp {
 		margin: 0.25rem 0 0;
@@ -532,11 +530,10 @@
 	}
 	.landing-actions {
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
 		gap: 0.6rem;
 		margin-top: 1.25rem;
-	}
-	.landing-open.asb {
-		color: var(--success);
 	}
 	.recents {
 		margin-top: 2.5rem;
@@ -558,17 +555,7 @@
 		margin: 0;
 		font-size: 0.85rem;
 		font-weight: 600;
-		color: var(--accent);
-	}
-	.recents-all {
-		padding: 0;
-		background: none;
-		border: none;
-		font-size: 0.75rem;
-		color: var(--text-muted);
-	}
-	.recents-all:hover {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.recents-empty {
 		margin: 0;
@@ -630,9 +617,6 @@
 		color: var(--text-muted);
 		font-size: 0.85rem;
 	}
-	.error-banner button {
-		padding: 0.1rem 0.4rem;
-	}
 	.overlay {
 		position: fixed;
 		inset: 0;
@@ -673,7 +657,7 @@
 		padding: 2rem 3rem;
 		font-size: 1.5rem;
 		font-weight: 600;
-		color: var(--accent);
+		color: var(--accent-text);
 		background: var(--bg-raised);
 		border: 2px dashed var(--accent);
 		border-radius: var(--radius);

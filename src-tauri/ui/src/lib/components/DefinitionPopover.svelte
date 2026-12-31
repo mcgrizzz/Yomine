@@ -45,6 +45,8 @@
 
 <script lang="ts">
 	import { cachedEntries, fetchEntries } from '$lib/definitions';
+	import { onEscape } from '$lib/dismiss';
+	import { place } from '$lib/placement';
 	import { sanitize } from '$lib/sanitize';
 	import Glossary from './Glossary.svelte';
 	import { type CardFormat, type DefinitionEntry } from '$lib/ipc';
@@ -114,23 +116,11 @@
 		);
 	});
 
+	$effect(() => onEscape(onclose));
+
 	const pos = $derived.by(() => {
-		// The Appearance UI scale is a root CSS zoom (+layout.svelte): rect and
-		// window sizes are visual px, while our fixed top/left are zoomed px.
-		const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
-		const vw = window.innerWidth / zoom;
-		const vh = window.innerHeight / zoom;
-		const a = { left: anchor.left / zoom, top: anchor.top / zoom, bottom: anchor.bottom / zoom };
-		const width = Math.min(size?.w ?? 384, vw - 16);
-		const left = Math.min(Math.max(a.left, 8), vw - width - 8);
-		const spaceBelow = vh - a.bottom;
-		const above = spaceBelow < (size?.h ?? 348) + 12 && a.top > spaceBelow;
-		const space = (above ? a.top : spaceBelow) - 14;
-		const height = size ? Math.min(size.h, space) : null;
-		const anchored =
-			(above ? `bottom: ${vh - a.top + 6}px; ` : `top: ${a.bottom + 6}px; `) +
-			`max-height: ${space}px;`;
-		return { left, width, height, anchored };
+		const at = place(anchor, { width: size?.w ?? 384, height: size?.h ?? 340 });
+		return { ...at, height: size ? Math.min(size.h, at.maxHeight) : null };
 	});
 
 	// The browser writes resize-handle drags as inline width/height — anything
@@ -164,15 +154,19 @@
 <!-- svelte-ignore a11y_click_events_have_key_events --
      the click handler only fences the window's close-on-outside-click listener. -->
 <div
-	class="popover"
+	class="popover pop-surface"
 	class:sized={pos.height !== null}
 	role="dialog"
 	tabindex="-1"
 	aria-label={`Definition of ${label}`}
 	bind:this={root}
-	style={`left: ${pos.left}px; width: ${pos.width}px; --def-scale: ${scale}; ` +
-		(pos.height !== null ? `height: ${pos.height}px; ` : '') +
-		pos.anchored}
+	style:left="{pos.left}px"
+	style:top={pos.top === undefined ? undefined : `${pos.top}px`}
+	style:bottom={pos.bottom === undefined ? undefined : `${pos.bottom}px`}
+	style:width="{pos.width}px"
+	style:height={pos.height === null ? undefined : `${pos.height}px`}
+	style:max-height="{pos.maxHeight}px"
+	style:--def-scale={scale}
 	onclick={(e) => e.stopPropagation()}
 >
 	{#if canMine && multiFormat}
@@ -212,8 +206,7 @@
 							{@const current = entry.index === pickedIndex}
 							<span class="actions">
 								<button
-									class="mine-btn"
-									class:primary={!current}
+									class="btn-secondary btn-sm"
 									disabled={current}
 									title={current
 										? 'This entry is already selected for the queued term'
@@ -228,8 +221,7 @@
 							{@const dupe = isDuplicate?.(entry) ?? false}
 							<span class="actions">
 								<button
-									class="mine-btn"
-									class:primary={!dupe}
+									class={[dupe ? 'btn-ghost' : 'btn-secondary', 'btn-sm']}
 									title={(dupe
 										? 'Already in Anki — select to add another card'
 										: 'Select for mining using this definition') +
@@ -262,12 +254,7 @@
 	</div>
 </div>
 
-<svelte:window
-	onclick={onclose}
-	onscrollcapture={scrolled}
-	onkeydown={(e) => e.key === 'Escape' && onclose()}
-	onpointerup={saveResize}
-/>
+<svelte:window onclick={onclose} onscrollcapture={scrolled} onpointerup={saveResize} />
 
 <style>
 	.popover {
@@ -275,10 +262,7 @@
 		z-index: var(--z-popover);
 		display: flex;
 		flex-direction: column;
-		background: var(--bg-panel);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow-overlay);
+		padding: 0;
 		resize: both;
 		overflow: hidden;
 		min-width: 14rem;
@@ -379,14 +363,5 @@
 		justify-content: flex-end;
 		gap: 0.3rem;
 		margin-left: auto;
-	}
-	.mine-btn {
-		padding: 0.1rem 0.45rem;
-		font-size: 0.75rem;
-		white-space: nowrap;
-	}
-	.mine-btn:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 </style>

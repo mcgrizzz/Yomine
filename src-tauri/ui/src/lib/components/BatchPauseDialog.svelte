@@ -77,9 +77,11 @@
 	<div class="body">
 		<div class="card">
 			<strong class="word" lang="ja">{pause.item.lemma}</strong>
-			<span class="chip" class:ok={created}>{created ? 'Card created' : 'Card not created'}</span>
+			<span class="badge-soft" class:ok={created}
+				>{created ? 'Card created' : 'Card not created'}</span
+			>
 		</div>
-		<p class="sentence" lang="ja">{pause.item.sentence}</p>
+		<p class="sentence truncate" lang="ja">{pause.item.sentence}</p>
 
 		<h3>{headline}</h3>
 		{#if unrecorded}
@@ -90,7 +92,7 @@
 				without them.
 			</p>
 			<button
-				class="choice primary"
+				class="choice advised"
 				onclick={() => {
 					onchoose('stop');
 					openAnkiModalAt(unmapped);
@@ -112,7 +114,7 @@
 					{@const option = describe(choice)}
 					<button
 						class="choice"
-						class:primary={choice === 'retry'}
+						class:advised={choice === 'retry'}
 						onclick={() => onchoose(choice)}
 					>
 						<span class="label">{option.label}</span>
@@ -128,12 +130,12 @@
 		</details>
 	</div>
 	{#snippet footer()}
-		<footer>
-			<span class="muted">
+		<div class="dialog-footer">
+			<span class="muted note">
 				Cards already created are kept. Retry media can add missing recordings later.
 			</span>
-			<button onclick={() => onchoose('stop')}>Stop batch</button>
-		</footer>
+			<button class="btn-secondary push-right" onclick={() => onchoose('stop')}>Stop batch</button>
+		</div>
 	{/snippet}
 </Modal>
 
@@ -149,24 +151,13 @@
 	.word {
 		font-size: 1.2rem;
 	}
-	.chip {
-		padding: 0.1rem 0.55rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-pill);
-		color: var(--text-muted);
-		font-size: 0.75rem;
-	}
-	.chip.ok {
-		color: var(--success);
-		border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+	.ok {
+		--tone: var(--success);
 	}
 	.sentence {
 		margin: 0.25rem 0 0;
 		color: var(--text-muted);
 		font-size: 0.85rem;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	h3 {
 		margin: 1rem 0 0.4rem;
@@ -194,15 +185,18 @@
 		text-align: left;
 		white-space: normal;
 	}
-	.choice.primary {
-		border-color: var(--accent);
+	.choice.advised {
+		border-color: color-mix(in srgb, var(--accent) 50%, transparent);
 		background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised));
+	}
+	.choice.advised:hover {
+		background: color-mix(in srgb, var(--accent) 20%, var(--bg-raised));
 	}
 	.label {
 		font-weight: 600;
 	}
 	.detail {
-		color: var(--text-muted);
+		color: var(--quiet);
 		font-size: 0.8rem;
 		line-height: 1.4;
 	}
@@ -220,16 +214,11 @@
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-	footer {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-		padding: 0.75rem 1rem 0;
-		border-top: 1px solid var(--border);
-	}
 	.muted {
 		color: var(--text-muted);
 		font-size: 0.8rem;
+	}
+	.note {
+		flex: 1;
 	}
 </style>

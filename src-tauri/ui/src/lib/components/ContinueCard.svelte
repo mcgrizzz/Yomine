@@ -55,14 +55,14 @@
 			title={target.files?.[0].file_path ?? target.found?.path}
 			onclick={() => openEpisode(target)}
 		>
-			<span class="heading">▶ Continue where you left off</span>
+			<span class="heading">Continue where you left off</span>
 			<span class="title" lang="ja">{title} · {label(target.season, target.number)}</span>
 			{#if name}<span class="secondary">{name}</span>{/if}
 			<span class="meta">Next unmined · {last}</span>
 		</button>
 	{:else}
 		<div class="continue waiting">
-			<span class="heading">▶ Continue where you left off</span>
+			<span class="heading">Continue where you left off</span>
 			<span class="title" lang="ja">{title}</span>
 			<span class="meta">Checking folder… · {last}</span>
 		</div>
@@ -80,8 +80,7 @@
 		text-align: left;
 		background: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
 		border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-		border-left: 3px solid var(--accent);
-		border-radius: var(--radius);
+		border-radius: var(--radius-soft);
 	}
 	button.continue:hover,
 	button.continue:focus-visible {
@@ -94,7 +93,7 @@
 	.heading {
 		font-size: 0.7rem;
 		font-weight: 600;
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.title {
 		overflow: hidden;
@@ -109,6 +108,6 @@
 		white-space: nowrap;
 		text-overflow: ellipsis;
 		font-size: 0.7rem;
-		color: var(--text-muted);
+		color: var(--quiet);
 	}
 </style>

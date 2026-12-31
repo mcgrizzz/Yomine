@@ -317,9 +317,11 @@
 					<h3>Shows</h3>
 					<span class="hint">Videos at any depth below each folder.</span>
 					<span class="spacer"></span>
-					<button onclick={addFolder}>Add folder…</button>
-					<button disabled={!pool?.roots.length || $poolScanning} onclick={() => void scanPool()}
-						>{$poolScanning ? 'Scanning…' : 'Rescan'}</button
+					<button class="btn-secondary" onclick={addFolder}>Add folder…</button>
+					<button
+						class="btn-secondary"
+						disabled={!pool?.roots.length || $poolScanning}
+						onclick={() => void scanPool()}>{$poolScanning ? 'Scanning…' : 'Rescan'}</button
 					>
 				</div>
 				{#if shows.length === 0}
@@ -345,7 +347,7 @@
 								{/if}
 							</span>
 							<button
-								class="remove"
+								class="btn-icon btn-sm"
 								title="Remove {show.root}"
 								onclick={() => removeFolder(show.root)}>✕</button
 							>
@@ -391,8 +393,8 @@
 						{perVideo === null
 							? 'No card budget per video'
 							: `${perVideo} cards for each video read, shared across the pool`}, set in
-						<button class="link" onclick={() => autoModalOpen.set(true)}>Auto Mode</button>, and at
-						most
+						<button class="btn-link" onclick={() => autoModalOpen.set(true)}>Auto Mode</button>, and
+						at most
 						<input
 							type="number"
 							min="1"
@@ -562,10 +564,12 @@
 				{/if}
 				<span class="spacer"></span>
 				{#if $poolPicks}
-					<button onclick={() => ((rereadArmed = false), (view = 'picks'))}>Back to picks</button>
+					<button class="btn-ghost" onclick={() => ((rereadArmed = false), (view = 'picks'))}
+						>Back to picks</button
+					>
 				{/if}
 				<button
-					class="primary"
+					class="btn-primary"
 					disabled={readableCount === 0 || $poolScanning}
 					onclick={() => void read()}
 					>{rereadArmed ? 'Read again' : mineAfterReading ? 'Read and mine' : 'Read and pick'}
@@ -573,20 +577,22 @@
 				>
 			{:else if view === 'picks'}
 				{#if $poolReading}
-					<button disabled={$poolStopping} onclick={stopAndPick}
+					<button class="btn-secondary" disabled={$poolStopping} onclick={stopAndPick}
 						>{$poolStopping ? 'Stopping…' : `Stop and pick from the ${counts.done} read`}</button
 					>
 				{/if}
 				<span class="spacer"></span>
 				<button
-					class="primary"
+					class="btn-primary"
 					disabled={$poolReading || $poolChecking || chosen.length === 0}
 					onclick={() => void mine()}>Mine {chosen.length} cards</button
 				>
 			{:else}
-				<button disabled={$poolRunning} onclick={openBatchHistory}>Batch History…</button>
+				<button class="btn-ghost" disabled={$poolRunning} onclick={openBatchHistory}
+					>Batch History…</button
+				>
 				<span class="spacer"></span>
-				<button class="primary" disabled={$poolRunning} onclick={done}>Done</button>
+				<button class="btn-primary" disabled={$poolRunning} onclick={done}>Done</button>
 			{/if}
 		</footer>
 	{/snippet}
@@ -718,16 +724,6 @@
 	.check.flush {
 		margin-left: 0;
 	}
-	.remove {
-		padding: 0 0.4rem;
-	}
-	.link {
-		padding: 0;
-		border: none;
-		background: none;
-		color: var(--accent);
-		cursor: pointer;
-	}
 	input[type='number'] {
 		width: 4.25rem;
 		padding: 0.2rem 0.45rem;
@@ -755,7 +751,7 @@
 	}
 	.sentence mark {
 		background: none;
-		color: var(--accent);
+		color: var(--accent-text);
 		font-weight: 600;
 	}
 	.pick.out .lemma,
@@ -771,11 +767,5 @@
 	}
 	.spacer {
 		flex: 1;
-	}
-	footer .primary {
-		font-weight: 600;
-		color: var(--bg-deep);
-		background: var(--accent);
-		border-color: var(--accent);
 	}
 </style>

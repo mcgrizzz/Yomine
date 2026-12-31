@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
 	import { ignoreModalOpen, saveIgnore } from '$lib/stores';
 	import * as ipc from '$lib/ipc';
@@ -108,7 +109,7 @@
 					onkeydown={(e) => e.key === 'Enter' && addTerm()}
 					placeholder="term…"
 				/>
-				<button onclick={addTerm}>Add</button>
+				<button class="btn-secondary" onclick={addTerm}>Add</button>
 			</div>
 		</div>
 		<div class="field">
@@ -138,23 +139,26 @@
 							aria-label="Enable {fileName(file.path)}"
 							onchange={() => toggleFile(i)}
 						/>
-						<span class="file-name">📄 {fileName(file.path)}</span>
+						<Icon name="file" size={14} />
+						<span class="file-name">{fileName(file.path)}</span>
 						{#if !file.exists}<span class="missing-tag">(missing)</span>{/if}
 						<span class="file-count">{file.term_count}</span>
 						<button
-							class="icon"
+							class="btn-icon btn-sm"
 							aria-label="Refresh {fileName(file.path)}"
-							onclick={() => refreshFile(i)}>↻</button
+							onclick={() => refreshFile(i)}><Icon name="refresh" size={13} /></button
 						>
 						<button
-							class="icon remove"
+							class="btn-icon btn-sm"
 							aria-label="Remove {fileName(file.path)}"
-							onclick={() => removeFile(i)}>✕</button
+							onclick={() => removeFile(i)}><Icon name="x" size={13} /></button
 						>
 					</span>
 				{/each}
 				{#if search === ''}
-					<button class="import-pill" onclick={importFile}>+ Import File</button>
+					<button class="btn-secondary btn-sm" onclick={importFile}
+						><Icon name="plus" size={13} />Import file</button
+					>
 				{/if}
 			</div>
 
@@ -170,9 +174,9 @@
 						<span class="term-pill">
 							<span class="term" lang="ja">{term}</span>
 							<button
-								class="icon remove"
+								class="btn-icon btn-sm"
 								aria-label="Remove {term}"
-								onclick={() => removeTerm(term)}>✕</button
+								onclick={() => removeTerm(term)}><Icon name="x" size={13} /></button
 							>
 						</span>
 					{/each}
@@ -198,7 +202,7 @@
 				run: restoreDefault
 			}}
 		>
-			<button onclick={exportTerms}>Export…</button>
+			<button class="btn-secondary" onclick={exportTerms}>Export…</button>
 		</SettingsFooter>
 	{/snippet}
 </Modal>
@@ -225,13 +229,6 @@
 		display: flex;
 		gap: 0.4rem;
 	}
-	.field input {
-		padding: 0.3rem 0.5rem;
-		background: var(--bg-raised);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-	}
 	.field .row input {
 		flex: 1;
 	}
@@ -240,7 +237,7 @@
 		flex-direction: column;
 		margin: 0 1rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
+		border-radius: var(--radius-soft);
 	}
 	.list-head {
 		display: flex;
@@ -260,6 +257,7 @@
 	}
 	.pills {
 		display: flex;
+		align-items: center;
 		flex-wrap: wrap;
 		gap: 0.4rem;
 	}
@@ -272,11 +270,12 @@
 	.term-pill {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.3rem;
-		padding: 0.3rem 0.5rem;
+		gap: 0.4rem;
+		min-height: 2rem;
+		padding: 0 0.2rem 0 0.6rem;
 		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: 4px;
+		border: 1px solid transparent;
+		border-radius: var(--radius-soft);
 	}
 	.file-pill.enabled {
 		border-color: var(--accent);
@@ -298,26 +297,6 @@
 	.term {
 		font-size: 1.05rem;
 		color: var(--text);
-	}
-	.icon {
-		padding: 0 0.25rem;
-		min-width: 24px;
-		min-height: 24px;
-		background: none;
-		border: none;
-		color: var(--text);
-		cursor: pointer;
-	}
-	.icon.remove {
-		color: var(--danger);
-	}
-	.import-pill {
-		padding: 0.3rem 0.5rem;
-		background: var(--bg-raised);
-		border: 1px dashed var(--border);
-		border-radius: 4px;
-		color: var(--text);
-		cursor: pointer;
 	}
 	.empty {
 		margin: 0;

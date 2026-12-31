@@ -47,7 +47,7 @@
 			<path d="M12 16v.1" stroke-linecap="round" />
 		</svg>
 	</button>
-	<span id={tooltipId} role="tooltip" class="explanation" hidden={!open}>
+	<span id={tooltipId} role="tooltip" class="explanation pop-surface" hidden={!open}>
 		Possible Anki match: <strong lang="ja">{match}</strong>. This word is still available to mine
 		and is not counted as known.
 	</span>
@@ -75,7 +75,7 @@
 	}
 	.trigger:hover,
 	.trigger:focus-visible {
-		color: var(--accent);
+		color: var(--accent-text);
 		background: var(--bg-raised);
 	}
 	.trigger:focus-visible {
@@ -90,11 +90,6 @@
 		width: 15rem;
 		max-width: 65vw;
 		padding: 0.65rem 0.8rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--bg-raised);
-		color: var(--text);
-		box-shadow: 0 3px 12px #0004;
 		line-height: 1.5;
 		white-space: normal;
 		cursor: auto;

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
 	import {
 		asbplayerModalOpen,
 		loadFromAsbplayer,
@@ -62,8 +63,8 @@
 	onclose={close}
 >
 	{#snippet actions()}
-		<button class="refresh" disabled={loading || busyId !== null} onclick={refresh}>
-			{loading ? 'Refreshing…' : '⟳ Refresh'}
+		<button class="btn-secondary btn-sm" disabled={loading || busyId !== null} onclick={refresh}>
+			<Icon name="refresh" size={13} />{loading ? 'Refreshing…' : 'Refresh'}
 		</button>
 	{/snippet}
 
@@ -89,17 +90,19 @@
 						{#if m.favicon_url}
 							<img class="favicon" src={m.favicon_url} alt="" />
 						{:else}
-							<span class="favicon placeholder">🎬</span>
+							<span class="favicon"><Icon name="browser" size={16} /></span>
 						{/if}
 						<span class="title" title={m.title ?? undefined}
 							>{m.title?.trim() || 'Untitled video'}</span
 						>
-						<span class="badge">{m.media_type}</span>
-						<span class="badge" class:active={m.active}
+						<span class="badge-soft">{m.media_type}</span>
+						<span class="badge-soft" class:active={m.active}
 							>{m.active ? 'active tab' : 'background tab'}</span
 						>
-						<button class="load" disabled={!hasSubs || busyId !== null} onclick={() => load(m)}
-							>{busyId === m.id ? 'Loading…' : 'Load'}</button
+						<button
+							class="btn-secondary btn-sm"
+							disabled={!hasSubs || busyId !== null}
+							onclick={() => load(m)}>{busyId === m.id ? 'Loading…' : 'Load'}</button
 						>
 					</div>
 					{#if !hasSubs}
@@ -164,10 +167,6 @@
 </Modal>
 
 <style>
-	.refresh {
-		font-size: 0.8rem;
-		padding: 0.2rem 0.5rem;
-	}
 	.hint {
 		margin: 0;
 		padding: 0 1rem;
@@ -190,8 +189,8 @@
 	.media {
 		padding: 0.5rem 0.6rem;
 		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border: 1px solid var(--hairline);
+		border-radius: var(--radius-soft);
 	}
 	.media.disabled .title {
 		color: var(--text-muted);
@@ -201,18 +200,10 @@
 		align-items: flex-start;
 		gap: 0.5rem;
 	}
-	.media-head .badge,
-	.media-head .load {
-		flex-shrink: 0;
-	}
 	.favicon {
 		width: 16px;
 		height: 16px;
 		flex-shrink: 0;
-	}
-	.favicon.placeholder {
-		font-size: 0.85rem;
-		line-height: 1;
 	}
 	.title {
 		flex: 1;
@@ -225,20 +216,8 @@
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
-	.badge {
-		font-size: 0.7rem;
-		padding: 0.1rem 0.4rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-pill);
-		color: var(--text-muted);
-		white-space: nowrap;
-	}
-	.badge.active {
-		color: var(--success);
-		border-color: var(--success);
-	}
-	.load {
-		padding: 0.25rem 0.7rem;
+	.active {
+		--tone: var(--success);
 	}
 	.no-subs {
 		margin: 0.3rem 0 0;

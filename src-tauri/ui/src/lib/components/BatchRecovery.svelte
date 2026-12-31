@@ -58,14 +58,17 @@
 			{/each}
 		</div>
 		{#snippet footer()}
-			<footer>
+			<div class="dialog-footer">
 				{#if !choice.mediaRun}
-					<button onclick={() => selectBatchTarget({ target: null, record: false })}>
+					<button
+						class="btn-secondary"
+						onclick={() => selectBatchTarget({ target: null, record: false })}
+					>
 						Mine without recording
 					</button>
 				{/if}
-				<button class="end" onclick={() => selectBatchTarget(null)}>Cancel</button>
-			</footer>
+				<button class="btn-ghost push-right" onclick={() => selectBatchTarget(null)}>Cancel</button>
+			</div>
 		{/snippet}
 	</Modal>
 {:else if $batchReplace}
@@ -93,12 +96,14 @@
 			</p>
 		</div>
 		{#snippet footer()}
-			<footer>
-				<button onclick={() => confirmReplaceBatch(false)}>Review last batch</button>
-				<button class="primary end" onclick={() => confirmReplaceBatch(true)}>
+			<div class="dialog-footer">
+				<button class="btn-secondary" onclick={() => confirmReplaceBatch(false)}
+					>Review last batch</button
+				>
+				<button class="btn-primary push-right" onclick={() => confirmReplaceBatch(true)}>
 					Start new batch
 				</button>
-			</footer>
+			</div>
 		{/snippet}
 	</Modal>
 {:else if $batchPause}
@@ -133,20 +138,6 @@
 		color: var(--text-muted);
 		font-size: 0.85rem;
 	}
-	footer {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.75rem 1rem 0;
-		border-top: 1px solid var(--border);
-	}
-	.end {
-		margin-left: auto;
-	}
-	.primary {
-		border-color: var(--accent);
-	}
 	.muted {
 		color: var(--text-muted);
 		font-size: 0.85rem;
@@ -155,6 +146,7 @@
 		display: block;
 		width: 100%;
 		margin: 0.5rem 0;
+		padding: 0.5rem 0.75rem;
 		text-align: left;
 	}
 </style>

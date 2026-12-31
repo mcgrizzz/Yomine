@@ -1,10 +1,8 @@
-<script module lang="ts">
-	const stack: object[] = [];
-</script>
-
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { onEscape } from '$lib/dismiss';
 	import { setSettingsClose } from '$lib/stores/modals';
+	import Icon from './Icon.svelte';
 
 	interface Props {
 		title: string;
@@ -48,19 +46,11 @@
 		'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 	let dialog = $state<HTMLDivElement | null>(null);
-	const token = {};
 
 	$effect(() => {
 		if (!open || page || hidden) return;
-		stack.push(token);
-		return () => {
-			stack.splice(stack.indexOf(token), 1);
-		};
+		return onEscape(() => dismissible && onclose());
 	});
-
-	// Escape while an IME is composing cancels the composition, not the dialog.
-	const escapes = (e: KeyboardEvent) =>
-		e.key === 'Escape' && !e.isComposing && dismissible && stack.at(-1) === token;
 
 	$effect(() => {
 		if (page && open) return setSettingsClose(onclose);
@@ -89,11 +79,6 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
-			e.stopPropagation();
-			if (escapes(e)) onclose();
-			return;
-		}
 		if (e.key !== 'Tab' || !dialog) return;
 		const stops = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
 			(el) => el.offsetParent !== null
@@ -112,12 +97,10 @@
 	}
 </script>
 
-<svelte:window onkeydown={(e) => open && !page && !hidden && escapes(e) && onclose()} />
-
 {#snippet heading(closable: boolean)}
 	<header>
 		{#if onback}
-			<button class="back" onclick={onback}><span aria-hidden="true">←</span> Back</button>
+			<button class="btn-ghost btn-sm" onclick={onback}><Icon name="left" />Back</button>
 		{/if}
 		<h2 id={headingId} {title}>{title}</h2>
 		{#if actions}
@@ -125,12 +108,12 @@
 		{/if}
 		{#if closable}
 			<button
-				class="close"
+				class="btn-icon"
 				aria-label="Close"
 				onclick={(e) => {
 					e.stopPropagation();
 					onclose();
-				}}>✕</button
+				}}><Icon name="x" /></button
 			>
 		{/if}
 	</header>
@@ -201,8 +184,11 @@
 		padding-bottom: 0.75rem;
 		background: var(--bg-panel);
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: 12px;
 		box-shadow: var(--shadow-modal);
+	}
+	.dialog:focus-visible {
+		outline: none;
 	}
 	.page {
 		display: flex;
@@ -230,7 +216,8 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.6rem;
-		padding: 0.75rem 1rem;
+		min-height: 3.1rem;
+		padding: 0.4rem 0.6rem 0.4rem 1rem;
 		border-bottom: 1px solid var(--border);
 	}
 	header h2 {
@@ -240,7 +227,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: 1.05rem;
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.page header h2 {
 		font-size: 0.95rem;
@@ -251,12 +238,5 @@
 		align-items: center;
 		gap: 0.5rem;
 		margin-left: auto;
-	}
-	.close {
-		padding: 0.1rem 0.4rem;
-	}
-	.back {
-		flex-shrink: 0;
-		padding: 0.2rem 0.6rem;
 	}
 </style>

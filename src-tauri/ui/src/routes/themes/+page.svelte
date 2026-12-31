@@ -2,7 +2,15 @@
 	import { onMount } from 'svelte';
 	import * as ipc from '$lib/ipc';
 	import { settings, setPreferredTheme, userThemes } from '$lib/stores';
-	import { allThemes, resolveTheme, type Theme, type TokenName } from '$lib/themes';
+	import {
+		allThemes,
+		readable,
+		resolveTheme,
+		textOn,
+		type Theme,
+		type TokenName
+	} from '$lib/themes';
+	import Icon from '$lib/components/Icon.svelte';
 	import ThemeEditorModal from '$lib/components/ThemeEditorModal.svelte';
 
 	onMount(async () => {
@@ -65,12 +73,14 @@
 					<span
 						class="slot-badge"
 						title={theme.dark ? 'Your dark theme' : 'Your light theme'}
-						style="background: {theme.colors.accent}; color: {theme.colors.bg}"
+						style="background: {theme.colors.accent}; color: {textOn(theme.colors.accent)}"
 						>{theme.dark ? 'DARK' : 'LIGHT'}</span
 					>
 				{/if}
 				<span class="card-main">
-					<span class="card-name" style="color: {theme.colors.accent}">{theme.label}</span>
+					<span class="card-name" style="color: {readable(theme.colors.accent, theme.colors)}"
+						>{theme.label}</span
+					>
 					<span class="chips" lang="ja">
 						{#each SWATCHES as c, ci (c)}
 							<span class="chip" style="background: {theme.colors[c]}; color: {theme.colors.bg}"
@@ -83,16 +93,20 @@
 					<button
 						class="edit"
 						title="Edit theme"
+						aria-label={`Edit ${theme.label}`}
+						style="color: {theme.colors.text}"
 						onclick={(e) => {
 							e.stopPropagation();
 							openEditor(theme.label);
 						}}
-						onkeydown={(e) => e.stopPropagation()}>✎</button
+						onkeydown={(e) => e.stopPropagation()}><Icon name="edit" size={13} /></button
 					>
 				{/if}
 			</div>
 		{/each}
-		<button class="theme-card new" onclick={() => openEditor(null)}>＋ New theme</button>
+		<button class="theme-card new" onclick={() => openEditor(null)}
+			><Icon name="plus" />New theme</button
+		>
 	</div>
 </div>
 
@@ -177,13 +191,14 @@
 		position: absolute;
 		top: 0.25rem;
 		right: 0.25rem;
-		padding: 0 0.3rem;
-		min-width: 24px;
-		min-height: 24px;
-		font-size: 0.75rem;
+		display: grid;
+		place-items: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
 		background: none;
 		border: none;
-		opacity: 0.6;
+		opacity: 0.75;
 	}
 	.theme-card .edit:hover {
 		opacity: 1;

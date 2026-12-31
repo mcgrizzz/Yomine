@@ -51,6 +51,8 @@
 	import { listProfiles, switchProfile, type Profile } from '$lib/ipc';
 	import { filename, modeLabel, recentKey } from '$lib/recents';
 	import { mediaTitle } from '$lib/media';
+	import Icon from './Icon.svelte';
+	import Segmented from './Segmented.svelte';
 
 	type MenuName = 'file' | 'mining' | 'help' | 'profile' | 'asb' | 'mpv';
 	let openMenu = $state<MenuName | null>(null);
@@ -242,21 +244,25 @@
 {#snippet dropdown(name: MenuName, label: string, items: Snippet, marked = false)}
 	<div class="menu" class:open={openMenu === name}>
 		<button
-			class="menu-trigger"
+			class="btn-ghost btn-sm"
 			aria-expanded={openMenu === name}
 			onclick={(e) => toggleMenu(name, e)}
 			onkeydown={(e) => openWithArrow(name, e)}>{label}</button
 		>
 		{#if openMenu === name}
 			<!-- svelte-ignore a11y_no_static_element_interactions -- keys move between its items. -->
-			<div class="menu-panel" class:marked onkeydown={menuKeys}>{@render items()}</div>
+			<div class="menu-panel pop-surface" class:marked onkeydown={menuKeys}>{@render items()}</div>
 		{/if}
 	</div>
 {/snippet}
 
 {#snippet fileItems()}
-	<button onclick={() => run(openAndProcessFile)} disabled={toolsError}>Open File…</button>
-	<button onclick={() => run(openFolder)} disabled={toolsError}>Open Folder…</button>
+	<button class="pop-item" onclick={() => run(openAndProcessFile)} disabled={toolsError}
+		>Open File…</button
+	>
+	<button class="pop-item" onclick={() => run(openFolder)} disabled={toolsError}
+		>Open Folder…</button
+	>
 	<!-- svelte-ignore a11y_no_static_element_interactions -- hover-expand is a
 	     mouse affordance; the row button below also toggles on click. -->
 	<div
@@ -265,20 +271,20 @@
 		onmouseleave={() => (recentsOpen = false)}
 	>
 		<button
-			class="submenu-row"
+			class="pop-item"
 			disabled={$recentFiles.length === 0}
 			onclick={(e) => {
 				e.stopPropagation();
 				recentsOpen = !recentsOpen;
 			}}
 		>
-			Open Recent <span class="submenu-arrow">▸</span>
+			Open Recent <Icon name="right" size={12} />
 		</button>
 		{#if recentsOpen && $recentFiles.length > 0}
-			<div class="menu-panel submenu" onkeydown={menuKeys}>
+			<div class="menu-panel pop-surface submenu" onkeydown={menuKeys}>
 				{#each $recentFiles.slice(0, 10) as entry (recentKey(entry))}
 					<button
-						class="submenu-item"
+						class="pop-item submenu-item"
 						title={entry.file_path}
 						disabled={toolsError}
 						onclick={() => run(() => openRecentFile(entry))}
@@ -289,83 +295,68 @@
 							>{/if}</button
 					>
 				{/each}
-				<div class="menu-sep"></div>
-				<button onclick={() => run(openBrowseModal)}>Browse Files…</button>
+				<div class="pop-sep"></div>
+				<button class="pop-item" onclick={() => run(openBrowseModal)}>Browse Files…</button>
 			</div>
 		{/if}
 	</div>
 	<button
+		class="pop-item"
 		onclick={() => run(openAsbplayerModal)}
 		disabled={toolsError || $playerStatus.ws_clients === 0}
 		title={$playerStatus.ws_clients === 0 ? 'asbplayer is not connected' : undefined}
 		>Load from asbplayer…</button
 	>
-	<div class="menu-sep"></div>
-	<button onclick={() => run(openDataFolder)}>Open Data Folder</button>
+	<div class="pop-sep"></div>
+	<button class="pop-item" onclick={() => run(openDataFolder)}>Open Data Folder</button>
 {/snippet}
 
 {#snippet miningItems()}
-	<button onclick={() => run(openFrequencyModal)}>Frequency Dictionaries…</button>
-	<button onclick={() => run(openIgnoreModal)} disabled={!toolsReady}>Ignore List…</button>
-	<button onclick={() => run(openPosModal)}>Part of Speech Filters…</button>
-	<button onclick={() => run(openTextFiltersModal)}>Text Filters…</button>
-	<div class="menu-sep"></div>
-	<button onclick={() => run(openAutoModal)}
+	<button class="pop-item" onclick={() => run(openFrequencyModal)}>Frequency Dictionaries…</button>
+	<button class="pop-item" onclick={() => run(openIgnoreModal)} disabled={!toolsReady}
+		>Ignore List…</button
+	>
+	<button class="pop-item" onclick={() => run(openPosModal)}>Part of Speech Filters…</button>
+	<button class="pop-item" onclick={() => run(openTextFiltersModal)}>Text Filters…</button>
+	<div class="pop-sep"></div>
+	<button class="pop-item" onclick={() => run(openAutoModal)}
 		><span class="mark" aria-hidden="true">✦</span>Auto Mode…</button
 	>
-	<button onclick={() => run(openPoolModal)} disabled={!toolsReady}>Pool Mining…</button>
-	<button onclick={() => run(openBatchHistory)} disabled={!$lastBatch}>Batch History…</button>
-	<div class="menu-sep"></div>
-	<button onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}>Frequency Analyzer…</button>
+	<button class="pop-item" onclick={() => run(openPoolModal)} disabled={!toolsReady}
+		>Pool Mining…</button
+	>
+	<button class="pop-item" onclick={() => run(openBatchHistory)} disabled={!$lastBatch}
+		>Batch History…</button
+	>
+	<div class="pop-sep"></div>
+	<button class="pop-item" onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}
+		>Frequency Analyzer…</button
+	>
 {/snippet}
 
 {#snippet helpItems()}
-	<button onclick={() => run(openSetupModal)}>Setup Checklist…</button>
-	<button onclick={() => run(openAboutModal)}>About Yomine…</button>
+	<button class="pop-item" onclick={() => run(openSetupModal)}>Setup Checklist…</button>
+	<button class="pop-item" onclick={() => run(openAboutModal)}>About Yomine…</button>
 {/snippet}
 
 {#snippet dot(kind: StatusKind)}
-	<span class="dot" style:color={STATUS[kind].color} aria-hidden="true">{STATUS[kind].glyph}</span>
+	<span class="dot" style:--status={STATUS[kind].color} aria-hidden="true"
+		>{STATUS[kind].glyph}</span
+	>
 {/snippet}
 
 <header class="topbar">
 	<span class="brand">Yomine</span>
 
 	<button
-		class="icon-btn"
+		class="btn-icon btn-sm"
 		title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
 		onclick={toggleDarkMode}
 	>
-		{#if isDark}
-			<svg
-				class="mode-icon"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-			</svg>
-		{:else}
-			<svg
-				class="mode-icon"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-			>
-				<circle cx="12" cy="12" r="4" />
-				<path
-					d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
-				/>
-			</svg>
-		{/if}
+		<Icon name={isDark ? 'moon' : 'sun'} />
 	</button>
 	<button
-		class="icon-btn"
+		class="btn-icon btn-sm"
 		title={isSerif ? 'Switch to Sans' : 'Switch to Serif'}
 		onclick={toggleSerifFont}>字</button
 	>
@@ -376,16 +367,16 @@
 
 	{@render dropdown('mining', 'Mining', miningItems, true)}
 
-	<button class="menu-trigger" onclick={() => openSettings()}>Settings</button>
+	<button class="btn-ghost btn-sm" onclick={() => openSettings()}>Settings</button>
 
 	{@render dropdown('help', 'Help', helpItems)}
 
 	{#if $fileResult}
 		<button
-			class="icon-btn"
+			class="btn-icon btn-sm"
 			title="Reapply ignorelist and Anki filters (F5 / Ctrl+R)"
 			disabled={!toolsReady}
-			onclick={refreshTerms}>🔄</button
+			onclick={refreshTerms}><Icon name="refresh" /></button
 		>
 	{/if}
 
@@ -393,7 +384,7 @@
 
 	<div class="menu" class:open={openMenu === 'profile'}>
 		<button
-			class="status-trigger profile-trigger"
+			class="btn-ghost btn-sm profile-trigger"
 			title={`Profile: ${activeProfile}. Switch or manage profiles.`}
 			aria-expanded={openMenu === 'profile'}
 			onclick={(e) => toggleMenu('profile', e)}
@@ -401,20 +392,21 @@
 		>
 			<small>Profile</small>
 			<span class="profile-name">{activeProfile}</span>
-			<span class="caret" aria-hidden="true">▾</span>
+			<Icon name="down" size={12} />
 		</button>
 		{#if openMenu === 'profile'}
 			<!-- svelte-ignore a11y_no_static_element_interactions -- keys move between its items. -->
-			<div class="menu-panel marked right" onkeydown={menuKeys}>
+			<div class="menu-panel pop-surface marked right" onkeydown={menuKeys}>
 				{#each profiles as profile (profile.slug)}
 					<button
+						class="pop-item"
 						disabled={switching}
 						title={profile.active
 							? 'The active profile'
 							: 'Yomine restarts to switch profiles; the loaded file and any queued mining are lost.'}
 						onclick={(e) => pickProfile(e, profile)}
 					>
-						{#if profile.active}<span class="mark" aria-hidden="true">✓</span>{/if}
+						{#if profile.active}<span class="mark"><Icon name="check" size={13} /></span>{/if}
 						<span class="profile-label">{profile.display_name}</span>
 						{#if switchArmed === profile.slug}<span class="hint"
 								>{$queuedCount > 0
@@ -423,8 +415,8 @@
 							>{/if}
 					</button>
 				{/each}
-				<div class="menu-sep"></div>
-				<button onclick={() => run(openProfilesModal)}>Manage Profiles…</button>
+				<div class="pop-sep"></div>
+				<button class="pop-item" onclick={() => run(openProfilesModal)}>Manage Profiles…</button>
 			</div>
 		{/if}
 	</div>
@@ -432,35 +424,40 @@
 	{#if $updateInfo}
 		{@const u = $updateInfo}
 		<button
-			class="update-pill"
+			class="badge-soft update"
 			title={u.installable
 				? `Yomine ${u.latest} is available (you have v${u.current}) — click to install it from About`
 				: `Yomine ${u.latest} is available (you have v${u.current}) — open the release page`}
 			onclick={() => (u.installable ? openAboutModal() : openExternal(u.url))}
 		>
-			⬆ {u.latest} available
+			<Icon name="up" size={12} />{u.latest} available
 		</button>
 	{/if}
 
 	<div class="status">
-		<div class="mode" role="radiogroup" aria-label="Card media from" title={modeTip}>
-			{#each [['local', 'Local'], ['asbplayer', 'asbplayer']] as const as [mode, label]}
-				<button
-					role="radio"
-					aria-checked={$miningMode === mode}
-					class:on={$miningMode === mode}
-					disabled={$playerBusy || (mode === 'asbplayer' && $currentQueue !== null)}
-					title={mode === 'asbplayer' && $currentQueue
-						? 'A queue of local videos is open. Close it (click the n/N count) to use asbplayer.'
-						: undefined}
-					onclick={() => $miningMode !== mode && switchMode(mode)}>{label}</button
-				>
-			{/each}
-		</div>
+		<span title={modeTip}>
+			<Segmented
+				label="Card media from"
+				options={[
+					{ value: 'local', label: 'Local' },
+					{
+						value: 'asbplayer',
+						label: 'asbplayer',
+						disabled: $currentQueue !== null,
+						title: $currentQueue
+							? 'A queue of local videos is open. Close it (click the n/N count) to use asbplayer.'
+							: undefined
+					}
+				]}
+				value={$miningMode}
+				disabled={$playerBusy}
+				onchange={switchMode}
+			/>
+		</span>
 		{#if $miningMode === 'asbplayer'}
 			<div class="menu" class:open={openMenu === 'asb'}>
 				<button
-					class="indicator status-trigger"
+					class="btn-ghost btn-sm status-trigger"
 					class:active-mode={$playerStatus.mode === 'asbplayer' && $playerStatus.ws_clients > 0}
 					title={asbplayer.tip}
 					aria-expanded={openMenu === 'asb'}
@@ -472,7 +469,7 @@
 				</button>
 				{#if openMenu === 'asb'}
 					<div
-						class="menu-panel right"
+						class="menu-panel pop-surface right"
 						role="menu"
 						tabindex="-1"
 						onclick={(e) => e.stopPropagation()}
@@ -492,11 +489,12 @@
 							{/if}
 						{/if}
 						<button
+							class="pop-item"
 							onclick={() => run(openAsbplayerModal)}
 							disabled={toolsError || $playerStatus.ws_clients === 0}>Load from asbplayer…</button
 						>
 						<label
-							class="menu-check"
+							class="pop-item check"
 							title="Automatically load new videos asbplayer picks up (e.g. the next episode)."
 						>
 							<input
@@ -507,7 +505,7 @@
 							Follow new videos
 						</label>
 						<label
-							class="menu-check"
+							class="pop-item check"
 							title="Switch to the active tab's video (with subtitles) when it isn't the loaded one. Recommended: keeps mined screenshots correct — asbplayer captures the visible tab."
 						>
 							<input
@@ -523,7 +521,7 @@
 		{:else}
 			<div class="menu" class:open={openMenu === 'mpv'}>
 				<button
-					class="indicator status-trigger"
+					class="btn-ghost btn-sm status-trigger"
 					class:active-mode={$playerStatus.mpv_connected}
 					class:idle={!$playerStatus.mpv_connected && !$localVideo}
 					title={mpv.tip}
@@ -540,7 +538,7 @@
 				</button>
 				{#if openMenu === 'mpv' && $mpvLocatePrompt}
 					<div
-						class="menu-panel right"
+						class="menu-panel pop-surface right"
 						role="menu"
 						tabindex="-1"
 						onclick={(e) => e.stopPropagation()}
@@ -548,6 +546,7 @@
 					>
 						<span class="menu-note warn">mpv wasn't found (tried “{$settings?.mpv_path}”)</span>
 						<button
+							class="pop-item"
 							onclick={async () => {
 								if (await locateMpvAndRetry()) openMenu = null;
 							}}>Locate mpv…</button
@@ -590,22 +589,6 @@
 		font-size: 1.05rem;
 		margin-right: 0.4rem;
 	}
-	.icon-btn {
-		padding: 0.2rem 0.45rem;
-		background: transparent;
-		border: none;
-		font-size: 0.95rem;
-		line-height: 1;
-		border-radius: var(--radius);
-	}
-	.mode-icon {
-		display: block;
-		width: 15px;
-		height: 15px;
-	}
-	.icon-btn:hover {
-		background: var(--bg-raised);
-	}
 	.sep {
 		width: 1px;
 		align-self: stretch;
@@ -615,77 +598,30 @@
 	.menu {
 		position: relative;
 	}
-	.menu-trigger {
-		padding: 0.2rem 0.55rem;
-		background: transparent;
-		border: none;
-		border-radius: var(--radius-sm);
-	}
-	.menu-trigger:hover {
-		background: var(--bg-raised);
-	}
-	.menu.open .menu-trigger,
-	.menu.open .status-trigger {
-		background: var(--bg-hover);
-	}
 	.menu-panel {
 		position: absolute;
 		top: 100%;
 		left: 0;
 		z-index: var(--z-menu);
-		margin-top: 0.15rem;
+		margin-top: 0.3rem;
 		min-width: 10rem;
 		display: flex;
 		flex-direction: column;
-		padding: 0.25rem 0.2rem;
-		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		box-shadow: var(--shadow-overlay);
-	}
-	.menu-panel button {
-		display: flex;
-		align-items: center;
-		padding: 0.25rem 0.6rem;
-		text-align: left;
-		background: transparent;
-		border: none;
-		border-radius: 2px;
-		white-space: nowrap;
-	}
-	.menu-panel button:hover:not(:disabled) {
-		background: var(--bg-hover);
-	}
-	.menu-panel button:active:not(:disabled) {
-		background: color-mix(in srgb, var(--accent) 14%, var(--bg-hover));
-	}
-	.menu-panel button:focus-visible {
-		background: var(--bg-hover);
-		outline: 1px solid var(--accent);
-		outline-offset: -1px;
 	}
 	.menu-panel button:disabled {
 		color: var(--text-muted);
 		opacity: 1;
 		cursor: default;
 	}
-	.menu-sep {
-		flex: none;
-		height: 1px;
-		margin: 0.3rem 0.4rem;
-		background: color-mix(in srgb, var(--border) 75%, transparent);
-	}
 	.marked button {
 		position: relative;
-		padding-left: 1.5rem;
+		padding-left: 1.7rem;
 	}
 	.mark {
 		position: absolute;
-		left: 0.3rem;
-		width: 1.2rem;
-		text-align: center;
+		left: 0.5rem;
 		font-size: 0.8rem;
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.profile-label {
 		max-width: 18rem;
@@ -696,18 +632,16 @@
 		margin-left: auto;
 		padding-left: 1rem;
 		font-size: 0.75rem;
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.profile-trigger {
 		display: inline-flex;
-		align-items: baseline;
-		gap: 0.3rem;
 		max-width: 14rem;
 		margin-right: 0.4rem;
 	}
 	.profile-trigger small {
 		font-size: 0.7rem;
-		color: var(--text-muted);
+		color: var(--quiet);
 	}
 	.profile-name {
 		min-width: 0;
@@ -715,24 +649,10 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.caret {
-		font-size: 0.65rem;
-		color: var(--text-muted);
-	}
 	.submenu-wrap {
 		position: relative;
 		display: flex;
 		flex-direction: column;
-	}
-	.submenu-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.75rem;
-	}
-	.submenu-arrow {
-		font-size: 0.7rem;
-		color: var(--text-muted);
 	}
 	.menu-panel.submenu {
 		top: -0.3rem;
@@ -741,7 +661,7 @@
 		max-height: 60vh;
 		overflow-y: auto;
 	}
-	.menu-panel.submenu .submenu-item {
+	.submenu-item {
 		display: block;
 		max-width: 320px;
 		overflow: hidden;
@@ -755,65 +675,15 @@
 	.spacer {
 		flex: 1;
 	}
-	.update-pill {
-		margin-right: 0.4rem;
-		padding: 0.15rem 0.55rem;
-		font-size: 0.78rem;
-		color: var(--success);
-		background: transparent;
-		border: 1px solid var(--success);
-		border-radius: var(--radius-pill);
-		white-space: nowrap;
-	}
-	.update-pill:hover {
-		background: color-mix(in srgb, var(--success) 15%, transparent);
-	}
 	.status {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
 	}
-	.mode {
-		display: inline-flex;
-		padding: 2px;
-		border: 1px solid var(--border);
-		border-radius: 999px;
-	}
-	.mode button {
-		padding: 0.1rem 0.6rem;
-		font-size: 0.72rem;
-		color: var(--text-muted);
-		background: transparent;
-		border: none;
-		border-radius: 999px;
-		cursor: pointer;
-	}
-	.mode button.on {
-		color: var(--accent);
-		background: color-mix(in srgb, var(--accent) 15%, transparent);
-	}
-	.mode button:disabled {
-		cursor: default;
-	}
-	.mode button:not(.on):not(:disabled):hover {
-		color: var(--text);
-	}
 	.indicator {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.2rem;
-	}
-	.status-trigger {
-		padding: 0.15rem 0.35rem;
-		background: transparent;
-		border: none;
-		border-radius: var(--radius-sm);
-		color: inherit;
-		font: inherit;
-		cursor: pointer;
-	}
-	.status-trigger:hover {
-		background: var(--bg-raised);
 	}
 	.menu-note {
 		padding: 0.25rem 0.6rem;
@@ -829,7 +699,7 @@
 		background: color-mix(in srgb, var(--accent) 13%, transparent);
 	}
 	.status-trigger.active-mode small {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.status-trigger[aria-disabled='true'] {
 		cursor: default;
@@ -844,23 +714,12 @@
 		left: auto;
 		right: 0;
 	}
-	.menu-check {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		padding: 0.25rem 0.6rem;
-		white-space: nowrap;
-		cursor: pointer;
-		border-radius: 2px;
-	}
-	.menu-check:hover {
-		background: var(--bg-hover);
-	}
 	.indicator small {
 		font-size: 0.7rem;
 		color: var(--text-muted);
 	}
 	.dot {
+		color: color-mix(in srgb, var(--status) 65%, var(--text));
 		display: inline-block;
 		width: 1.1em;
 		text-align: center;
@@ -879,5 +738,15 @@
 		to {
 			transform: rotate(360deg);
 		}
+	}
+	.check {
+		cursor: pointer;
+	}
+	.update {
+		--tone: var(--success);
+		margin-right: 0.4rem;
+	}
+	.pop-item > :global(svg:last-child) {
+		margin-left: auto;
 	}
 </style>

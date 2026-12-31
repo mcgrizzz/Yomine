@@ -87,7 +87,7 @@
 <div class="row">
 	{#if $autoReview !== null && !$reviewDialogOpen}
 		<button
-			class="select-picks waiting-review"
+			class="btn-primary"
 			disabled={$checkingPicks}
 			title={$checkingPicks
 				? 'Checking the picks in Yomitan…'
@@ -101,7 +101,7 @@
 		</button>
 	{:else if $fileResult !== null}
 		<button
-			class="select-picks"
+			class="btn-secondary"
 			disabled={$playerBusy}
 			title="Select what auto mode would pick from this file. Mining stays manual."
 			onclick={() => void pickNow()}
@@ -174,10 +174,10 @@
 					<span class="count-text">
 						<strong>Already mined this video</strong>
 						<span class="actions">
-							<button class="link" disabled={$playerBusy} onclick={() => void processAnyway()}
+							<button class="btn-link" disabled={$playerBusy} onclick={() => void processAnyway()}
 								>{$autoMode === 'review' ? 'Review anyway' : 'Mine anyway'}</button
 							>
-							<button class="link" onclick={() => autoSkipped.set(null)}>Dismiss</button>
+							<button class="btn-link" onclick={() => autoSkipped.set(null)}>Dismiss</button>
 						</span>
 					</span>
 				</div>
@@ -193,53 +193,19 @@
 <style>
 	.row {
 		display: flex;
-		align-items: flex-end;
+		align-items: center;
 		justify-content: flex-end;
 		gap: 0.5rem;
-	}
-	.select-picks {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.45rem;
-		height: 2.4rem;
-		padding: 0 0.85rem;
-		font-size: 0.9rem;
-		color: var(--text);
-		background: transparent;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		cursor: pointer;
-		white-space: nowrap;
-	}
-	.select-picks:hover:not(:disabled) {
-		border-color: var(--accent);
-	}
-	.select-picks:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
-	.select-picks .sparkle {
-		color: var(--accent);
-	}
-	.select-picks.waiting-review {
-		color: var(--accent);
-		font-weight: 600;
-		background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised));
-		border-color: var(--accent);
 	}
 	.auto-toggle {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.55rem;
 		width: 15.5rem;
-		height: 2.4rem;
+		height: 2rem;
 		padding: 0 0.85rem;
-		font-size: 0.9rem;
-		color: var(--text);
-		background: transparent;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		cursor: pointer;
+		font-size: 0.875rem;
+		border-radius: var(--radius-soft);
 		transition:
 			background 0.2s,
 			border-color 0.2s;
@@ -252,19 +218,18 @@
 		border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 	}
 	.auto-toggle[data-mode='mine'] {
-		color: var(--accent);
+		color: var(--accent-text);
 		font-weight: 600;
 		background: color-mix(in srgb, var(--accent) 18%, var(--bg-raised));
 		border-color: var(--accent);
 	}
 	.sparkle {
 		display: inline-block;
-		color: var(--text-muted);
 		font-size: 1rem;
 	}
 	[data-mode='review'] .sparkle,
 	[data-mode='mine'] .sparkle {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.auto-toggle[data-mode='mine'] .sparkle {
 		animation: sparkle 0.6s ease-out;
@@ -307,12 +272,12 @@
 		background: var(--text);
 	}
 	[data-mode='mine'] .track {
-		background: var(--accent);
+		background: var(--accent-fill);
 		border-color: var(--accent);
 	}
 	[data-mode='mine'] .thumb {
 		left: calc(100% - 0.85rem);
-		background: var(--bg-panel);
+		background: var(--on-accent);
 	}
 	.wrap {
 		position: relative;
@@ -401,7 +366,7 @@
 	}
 	.option[aria-checked='true'] .option-name::after {
 		content: '  ✓';
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.option-desc {
 		font-size: 0.78rem;
@@ -419,7 +384,7 @@
 		font-size: 1.8rem;
 		font-weight: 700;
 		line-height: 1;
-		color: var(--accent);
+		color: var(--accent-text);
 		font-variant-numeric: tabular-nums;
 		animation: tick 0.35s ease-out;
 	}
@@ -433,20 +398,8 @@
 		gap: 0.8rem;
 		margin-top: 0.2rem;
 	}
-	.link {
-		padding: 0;
+	.actions .btn-link {
 		font-size: 0.8rem;
-		color: var(--accent);
-		background: none;
-		border: none;
-		cursor: pointer;
-	}
-	.link:hover:not(:disabled) {
-		text-decoration: underline;
-	}
-	.link:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 	.count-text strong {
 		color: var(--text);
@@ -467,18 +420,6 @@
 		}
 		100% {
 			transform: scale(1) rotate(0);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.auto-toggle,
-		.auto-toggle .sparkle,
-		.secs {
-			animation: none;
-			transition: none;
-		}
-		.track,
-		.thumb {
-			transition: none;
 		}
 	}
 </style>

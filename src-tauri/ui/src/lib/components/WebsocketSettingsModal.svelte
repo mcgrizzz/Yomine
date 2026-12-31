@@ -72,7 +72,7 @@
 	<div class="body">
 		<SettingsSection title="Server connection">
 			<p class="server" role="status">
-				<span class="dot" style:color={server.color} aria-hidden="true">●</span>
+				<span class="dot" style:--status={server.color} aria-hidden="true">●</span>
 				{server.label}{serverDetail}
 			</p>
 			<div class="fields">
@@ -163,6 +163,7 @@
 		overflow-wrap: anywhere;
 	}
 	.dot {
+		color: color-mix(in srgb, var(--status) 65%, var(--text));
 		font-size: 0.6rem;
 		margin-right: 0.3rem;
 	}

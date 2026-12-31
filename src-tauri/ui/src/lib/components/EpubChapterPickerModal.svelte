@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
 	import { epubChapterModalOpen, epubPicker, loadAndStore } from '$lib/stores';
 	import { filename } from '$lib/recents';
 	import type { EpubChapter } from '$lib/ipc';
@@ -133,9 +134,13 @@
 	onclose={close}
 >
 	<div class="controls">
-		<button class="mini" onclick={() => (selected = new Set(allPartIds))}>Select all</button>
-		<button class="mini" disabled={selected.size === 0} onclick={() => (selected = new Set())}
-			>Select none</button
+		<button class="btn-ghost btn-sm" onclick={() => (selected = new Set(allPartIds))}
+			>Select all</button
+		>
+		<button
+			class="btn-ghost btn-sm"
+			disabled={selected.size === 0}
+			onclick={() => (selected = new Set())}>Select none</button
 		>
 		<span class="summary">{selectedChars.toLocaleString()} chars selected</span>
 	</div>
@@ -158,12 +163,14 @@
 							{chapter.title}
 						</button>
 						<button
-							class="parts-hint"
-							class:open={expandedChapters.has(chapterIndex)}
+							class="parts-hint badge-soft"
+							aria-expanded={expandedChapters.has(chapterIndex)}
 							onclick={() => toggleExpanded(chapterIndex)}
 						>
 							{picked > 0 ? `${picked}/${chapter.parts.length}` : chapter.parts.length} parts
-							<span class="expand small" class:open={expandedChapters.has(chapterIndex)}>▶</span>
+							<span class="expand" class:open={expandedChapters.has(chapterIndex)}
+								><Icon name="right" size={11} /></span
+							>
 						</button>
 					{:else}
 						<button class="title" onclick={() => toggleChapter(chapter)}>{chapter.title}</button>
@@ -200,10 +207,11 @@
 	</ul>
 
 	{#snippet footer()}
-		<footer>
-			<button class="primary" disabled={selected.size === 0} onclick={openChapters}>Open</button>
-			<button onclick={close}>Cancel</button>
-		</footer>
+		<div class="dialog-footer">
+			<button class="btn-primary" disabled={selected.size === 0} onclick={openChapters}>Open</button
+			>
+			<button class="btn-ghost" onclick={close}>Cancel</button>
+		</div>
 	{/snippet}
 </Modal>
 
@@ -213,10 +221,6 @@
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0 1rem;
-	}
-	.mini {
-		padding: 0.15rem 0.5rem;
-		font-size: 0.75rem;
 	}
 	.summary {
 		margin-left: auto;
@@ -238,26 +242,21 @@
 		gap: 0.6rem;
 		padding: 0.4rem 0.7rem;
 		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border: 1px solid transparent;
+		border-radius: var(--radius-soft);
 	}
 	.row:hover {
-		background: var(--bg-hover);
+		background: var(--hover);
 	}
 	.row.selected {
-		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised));
+		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 	}
 	.expand {
-		display: inline-block;
-		color: var(--text-muted);
-		font-size: 0.75rem;
 		transition: transform 0.12s ease;
 	}
 	.expand.open {
 		transform: rotate(90deg);
-	}
-	.expand.small {
-		font-size: 0.6rem;
 	}
 	.title {
 		flex: 1;
@@ -282,24 +281,6 @@
 	.seen.partial {
 		opacity: 0.45;
 	}
-	.parts-hint {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		padding: 0.15rem 0.55rem;
-		font-size: 0.7rem;
-		color: var(--text-muted);
-		background: var(--bg-panel);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-pill);
-		white-space: nowrap;
-		cursor: pointer;
-	}
-	.parts-hint:hover,
-	.parts-hint.open {
-		border-color: var(--accent);
-		color: var(--text);
-	}
 	.chars {
 		font-size: 0.7rem;
 		color: var(--text-muted);
@@ -322,9 +303,10 @@
 		font-size: 0.8rem;
 		color: var(--text);
 	}
-	footer {
-		display: flex;
-		gap: 0.5rem;
-		padding: 0 1rem;
+	.parts-hint {
+		border: none;
+	}
+	.parts-hint:hover {
+		color: var(--text);
 	}
 </style>

@@ -71,6 +71,9 @@
 	import Furigana from './Furigana.svelte';
 	import Glossary from './Glossary.svelte';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
+	import Popover from './Popover.svelte';
+	import Segmented from './Segmented.svelte';
 	import { termCoversSegment, termHighlightText } from './SentenceView.svelte';
 
 	let { canMine, onmine, onclose }: { canMine: boolean; onmine: () => void; onclose: () => void } =
@@ -384,20 +387,9 @@
 				>{part.text}</mark
 			>{:else}{part.text}{/if}{/each}{/snippet}
 
-<svelte:window
-	onkeydown={(e) => {
-		trackShift(e);
-		if (e.key === 'Escape') scoreOpen = false;
-	}}
-	onclick={() => (scoreOpen = false)}
-/>
+<svelte:window onkeydown={trackShift} />
 
-<Modal
-	{title}
-	width="min(68rem, 96%)"
-	maxHeight="90%"
-	onclose={() => (picker ? (picker = null) : onclose())}
->
+<Modal {title} width="min(68rem, 96%)" maxHeight="90%" {onclose}>
 	<p class="lede">{rule} Shift+hover a word for its definitions; ↑ and ↓ move through the list.</p>
 	<div class="split">
 		<div class="list">
@@ -458,7 +450,7 @@
 								{#if row.score}<span class="points" title="Auto mode score">{total(row.score)}</span
 									>{/if}
 								{#if row.formatName && row.formatName !== formatNames[0]}
-									<span class="format-tag">{row.formatName}</span>
+									<span class="badge-soft format-tag">{row.formatName}</span>
 								{/if}
 							</span>
 						</button>
@@ -479,7 +471,7 @@
 								>
 								<span class="why">{MISSED[n.reason]}</span>
 								{#if score}<span class="points">{total(score)}</span>{/if}
-								<button class="add" onclick={() => addNext(n.term)}>Add</button>
+								<button class="btn-secondary btn-sm" onclick={() => addNext(n.term)}>Add</button>
 							</li>
 						{/each}
 					</ul>
@@ -536,7 +528,7 @@
 							{#if cue && (showFrames || $playerConnected)}
 								{@const isPlaying = playing === cueKey(cue)}
 								<button
-									class="play"
+									class="btn-secondary btn-sm"
 									title={isPlaying
 										? 'Stop the sentence audio'
 										: showFrames
@@ -544,7 +536,7 @@
 											: 'Play this line in the player'}
 									aria-pressed={isPlaying}
 									onclick={() => void play(row)}
-									><span class="play-icon" aria-hidden="true">{isPlaying ? '❚❚' : '▶'}</span>
+									><Icon name={isPlaying ? 'stop' : 'play'} size={12} />
 									{cue.start_label}</button
 								>
 							{:else if cue}
@@ -553,19 +545,21 @@
 							{#if row.occs.length > 1}
 								<span class="stepper">
 									<button
+										class="btn-icon btn-sm"
 										disabled={!row.ticked || row.occIdx === 0}
 										aria-label="Previous sentence"
 										onclick={() =>
 											pinOccurrence(row.key, { occIdx: row.occIdx - 1, userChosen: true })}
-										>‹</button
+										><Icon name="left" size={14} /></button
 									>
 									Sentence {row.occIdx + 1} of {row.occs.length}
 									<button
+										class="btn-icon btn-sm"
 										disabled={!row.ticked || row.occIdx === row.occs.length - 1}
 										aria-label="Next sentence"
 										onclick={() =>
 											pinOccurrence(row.key, { occIdx: row.occIdx + 1, userChosen: true })}
-										>›</button
+										><Icon name="right" size={14} /></button
 									>
 								</span>
 							{/if}
@@ -580,70 +574,55 @@
 
 				<div class="controls">
 					{#if formatNames.length > 1}
-						<div class="formats" role="radiogroup" aria-label="Card format">
-							{#each formatNames as name (name)}
-								<button
-									role="radio"
-									aria-checked={(row.formatName ?? formatNames[0]) === name}
-									disabled={!row.ticked}
-									onclick={() => setFormat(row, name)}>{name}</button
-								>
-							{/each}
-						</div>
+						<Segmented
+							label="Card format"
+							options={formatNames.map((name) => ({ value: name, label: name }))}
+							value={row.formatName ?? formatNames[0]}
+							disabled={!row.ticked}
+							onchange={(name) => setFormat(row, name)}
+						/>
 					{/if}
 					{#if row.score && row.term}
-						<div>
-							<button
-								class="score-btn"
-								aria-expanded={scoreOpen}
-								onclick={(e) => {
-									e.stopPropagation();
-									scoreOpen = !scoreOpen;
-								}}
-								>Why score {total(row.score)}<span class="caret" aria-hidden="true"
-									>{scoreOpen ? '▴' : '▾'}</span
-								></button
-							>
-							{#if scoreOpen}
-								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --
-								     the handler only fences the window's close-on-outside-click listener. -->
-								<div class="score-pop" onclick={(e) => e.stopPropagation()}>
-									<dl class="contributions">
-										<div>
-											<dt>{signed(row.score.frequency)}</dt>
-											<dd>
-												<strong>Frequency.</strong>
-												{frequencyNote(harmonic(row.term), row.score.frequency)}
-											</dd>
-										</div>
-										<div>
-											<dt>{signed(row.score.wordType)}</dt>
-											<dd>
-												<strong>Word type.</strong> It's a {posLabel(
-													row.term.part_of_speech
-												).toLowerCase()}, which your settings give {signed(row.score.wordType)}.
-											</dd>
-										</div>
-										<div>
-											<dt>{signed(row.score.jlpt)}</dt>
-											<dd>
-												<strong>JLPT.</strong>
-												{row.term.jlpt_level
-													? `It's on the ${row.term.jlpt_level} list, which your settings give ${signed(row.score.jlpt)}.`
-													: "It isn't on any JLPT list, so this adds nothing."}
-											</dd>
-										</div>
-										<div class="sum">
-											<dt>{total(row.score)}</dt>
-											<dd><strong>Score</strong></dd>
-										</div>
-									</dl>
-									<p class="quiet small">
-										Word type and JLPT points are set in Mining → Auto Mode.
-									</p>
+						<Popover
+							label={`Why score ${total(row.score)}`}
+							kind="btn-ghost btn-sm"
+							align="left"
+							bind:open={scoreOpen}
+						>
+							<dl class="contributions">
+								<div>
+									<dt>{signed(row.score.frequency)}</dt>
+									<dd>
+										<strong>Frequency.</strong>
+										{frequencyNote(harmonic(row.term), row.score.frequency)}
+									</dd>
 								</div>
-							{/if}
-						</div>
+								<div>
+									<dt>{signed(row.score.wordType)}</dt>
+									<dd>
+										<strong>Word type.</strong> It's a {posLabel(
+											row.term.part_of_speech
+										).toLowerCase()}, which your settings give {signed(row.score.wordType)}.
+									</dd>
+								</div>
+								<div>
+									<dt>{signed(row.score.jlpt)}</dt>
+									<dd>
+										<strong>JLPT.</strong>
+										{row.term.jlpt_level
+											? `It's on the ${row.term.jlpt_level} list, which your settings give ${signed(row.score.jlpt)}.`
+											: "It isn't on any JLPT list, so this adds nothing."}
+									</dd>
+								</div>
+								<div class="sum">
+									<dt>{total(row.score)}</dt>
+									<dd><strong>Score</strong></dd>
+								</div>
+							</dl>
+							<p class="quiet small score-note">
+								Word type and JLPT points are set in Mining → Auto Mode.
+							</p>
+						</Popover>
 					{/if}
 				</div>
 
@@ -655,7 +634,7 @@
 						{/if}
 						{#if list && list.length > 1}
 							<button
-								class="link"
+								class="btn-link"
 								disabled={!row.ticked}
 								onclick={(e) => {
 									e.stopPropagation();
@@ -668,7 +647,7 @@
 						<p class="quiet">
 							Yomitan didn't answer.
 							<button
-								class="link"
+								class="btn-link"
 								onclick={() => {
 									delete entries[scanOf(row)];
 									load(scanOf(row));
@@ -690,9 +669,9 @@
 	</div>
 
 	{#snippet footer()}
-		<footer>
+		<div class="dialog-footer">
 			<button
-				class="primary"
+				class="btn-primary"
 				disabled={$queuedCount === 0 || !canMine || $checkingPicks}
 				title={$checkingPicks ? 'Checking the picks in Yomitan…' : undefined}
 				onclick={() => {
@@ -704,20 +683,20 @@
 					? 'Nothing to mine'
 					: `Mine ${$queuedCount} card${$queuedCount === 1 ? '' : 's'}`}</button
 			>
-			<span class="count">{$queuedCount} of {rows.length} ticked</span>
-			<span class="spacer"></span>
+			<span class="count push">{$queuedCount} of {rows.length} ticked</span>
 			{#if review}
 				<button
+					class="btn-secondary"
 					title="Mine nothing from this video. It isn't marked as processed."
 					onclick={skipReview}>Skip video</button
 				>
-				<button class="quiet-btn" title="Close this; the picks stay selected" onclick={onclose}
+				<button class="btn-ghost" title="Close this; the picks stay selected" onclick={onclose}
 					>Later</button
 				>
 			{:else}
-				<button class="quiet-btn" onclick={onclose}>Close</button>
+				<button class="btn-ghost" onclick={onclose}>Close</button>
 			{/if}
-		</footer>
+		</div>
 	{/snippet}
 </Modal>
 
@@ -770,7 +749,7 @@
 		border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 	}
 	.row:hover {
-		background: var(--bg-hover);
+		background: var(--hover);
 	}
 	.row.focused {
 		background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -875,11 +854,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.format-tag {
-		padding: 0 0.35rem;
-		font-size: 0.7rem;
-		color: var(--accent);
-		border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-		border-radius: var(--radius-sm);
+		--tone: var(--accent-text);
 	}
 	.next {
 		padding: 1rem 0.9rem;
@@ -906,15 +881,6 @@
 	}
 	.why {
 		color: var(--text-muted);
-	}
-	.add {
-		padding: 0.1rem 0.65rem;
-		font-size: 0.8rem;
-		color: var(--accent);
-		background: none;
-		border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
-		border-radius: var(--radius);
-		cursor: pointer;
 	}
 	.detail {
 		display: flex;
@@ -999,109 +965,18 @@
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
 	}
-	.play-icon {
-		display: inline-block;
-		width: 1em;
-		font-size: 0.75em;
-		text-align: center;
-	}
-	.play {
-		padding: 0.1rem 0.5rem;
-		font-size: 0.8rem;
-		color: var(--accent);
-		background: none;
-		border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
-		border-radius: var(--radius);
-		cursor: pointer;
-		font-variant-numeric: tabular-nums;
-	}
 	.stepper {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
 	}
-	.stepper button {
-		padding: 0 0.35rem;
-		font-size: 0.85rem;
-		line-height: 1.4;
-		color: var(--text-muted);
-		background: none;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		cursor: pointer;
-	}
-	.stepper button:hover:not(:disabled) {
-		color: var(--text);
-		border-color: var(--accent);
-	}
-	.stepper button:disabled {
-		opacity: 0.35;
-		cursor: default;
-	}
 	.controls {
-		position: relative;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.6rem;
 	}
-	.formats {
-		display: inline-flex;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		overflow: hidden;
-	}
-	.formats button {
-		padding: 0.2rem 0.7rem;
-		font-size: 0.8rem;
-		color: var(--text-muted);
-		background: none;
-		border: none;
-		border-radius: 0;
-		cursor: pointer;
-	}
-	.formats button + button {
-		border-left: 1px solid var(--border);
-	}
-	.formats button[aria-checked='true'] {
-		font-weight: 600;
-		color: var(--bg-deep);
-		background: var(--accent);
-	}
 
-	.score-btn {
-		padding: 0.2rem 0.6rem;
-		font-size: 0.8rem;
-		color: var(--text-muted);
-		background: none;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		cursor: pointer;
-		font-variant-numeric: tabular-nums;
-	}
-	.score-btn:hover,
-	.score-btn[aria-expanded='true'] {
-		color: var(--text);
-		border-color: var(--accent);
-	}
-	.caret {
-		margin-left: 0.3rem;
-		font-size: 0.65rem;
-	}
-	.score-pop {
-		position: absolute;
-		top: calc(100% + 0.4rem);
-		left: 0;
-		right: 0;
-		z-index: 2;
-		display: grid;
-		gap: 0.5rem;
-		padding: 0.75rem 0.85rem;
-		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow-overlay);
-	}
 	.contributions {
 		display: grid;
 		gap: 0.45rem;
@@ -1133,7 +1008,7 @@
 		border-top: 1px solid var(--border);
 	}
 	.contributions .sum dt {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.definition {
 		display: grid;
@@ -1158,21 +1033,6 @@
 	.entry-state.changed {
 		color: var(--warning);
 	}
-	.link {
-		padding: 0;
-		font-size: 0.8rem;
-		color: var(--accent);
-		background: none;
-		border: none;
-		cursor: pointer;
-	}
-	.link:hover:not(:disabled) {
-		text-decoration: underline;
-	}
-	.link:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
 	.glossary {
 		font-size: 0.95rem;
 		line-height: 1.55;
@@ -1185,30 +1045,10 @@
 	.small {
 		font-size: 0.8rem;
 	}
-	footer {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.75rem;
-		padding: 0.75rem 1rem 0;
-		border-top: 1px solid var(--border);
-	}
 	.count {
 		font-size: 0.85rem;
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
-	}
-	.spacer {
-		flex: 1;
-	}
-	footer .primary {
-		font-weight: 600;
-		color: var(--bg-deep);
-		background: var(--accent);
-		border-color: var(--accent);
-	}
-	.quiet-btn {
-		background: none;
 	}
 	@media (max-width: 48rem) {
 		.split {
@@ -1219,5 +1059,14 @@
 			border-right: none;
 			border-bottom: 1px solid var(--border);
 		}
+	}
+	.push {
+		margin-right: auto;
+	}
+	.definition .btn-link {
+		font-size: 0.8rem;
+	}
+	.score-note {
+		margin-top: 0.6rem;
 	}
 </style>

@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { listen } from '@tauri-apps/api/event';
+	import { dismissTop } from '$lib/dismiss';
 	import * as ipc from '$lib/ipc';
 	import type { SettingsData, UserTheme } from '$lib/ipc';
 	import { settings, userThemes, zoomPreview } from '$lib/stores';
@@ -33,5 +34,7 @@
 		document.documentElement.style.setProperty('zoom', String(scale));
 	});
 </script>
+
+<svelte:window onkeydown={dismissTop} />
 
 {@render children()}

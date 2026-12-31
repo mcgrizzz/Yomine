@@ -36,17 +36,16 @@
 		</label>
 	</div>
 	{#snippet footer()}
-		<footer>
+		<div class="dialog-footer">
 			<button
-				class="primary"
+				class="btn-primary"
 				disabled={$playerBusy}
 				onclick={() => void answerMinedBefore(true, always)}>{verb} anyway</button
 			>
-			<span class="spacer"></span>
-			<button onclick={() => void answerMinedBefore(false, always)}
+			<button class="btn-ghost push-right" onclick={() => void answerMinedBefore(false, always)}
 				>{hasNext ? 'Skip to the next video' : 'Skip'}</button
 			>
-		</footer>
+		</div>
 	{/snippet}
 </Modal>
 
@@ -72,21 +71,5 @@
 		gap: 0.4rem;
 		margin-top: 0.3rem;
 		font-size: 0.85rem;
-	}
-	footer {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		padding: 0.75rem 1rem 0;
-		border-top: 1px solid var(--border);
-	}
-	.spacer {
-		flex: 1;
-	}
-	footer .primary {
-		font-weight: 600;
-		color: var(--bg-deep);
-		background: var(--accent);
-		border-color: var(--accent);
 	}
 </style>
