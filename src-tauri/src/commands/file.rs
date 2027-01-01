@@ -15,6 +15,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 use yomine::{
+    anki::AnkiState,
     catalog,
     core::{
         filename_parser::{
@@ -33,6 +34,7 @@ use yomine::{
         recent_files::RecentFileEntry,
         settings::MiningMode,
         text_filter,
+        LanguageTools,
     },
     media::{
         ffmpeg,
@@ -405,6 +407,32 @@ pub(crate) fn video_source_file(video: &str, chosen: &SubtitleChoice) -> SourceF
     source_file
 }
 
+struct Inputs {
+    tools: LanguageTools,
+    filters: Vec<text_filter::CompiledFilter>,
+    anki_state: Option<Arc<AnkiState>>,
+    revision: Arc<()>,
+}
+
+impl Inputs {
+    fn take(state: &mut AppState) -> Result<Self, String> {
+        let tools = state.language_tools.clone().ok_or("Language tools are still loading")?;
+        Ok(Self {
+            tools,
+            filters: text_filter::compile_filters(&state.settings),
+            anki_state: state.anki_state(),
+            revision: state.input_revision.clone(),
+        })
+    }
+
+    fn still_current(&self, state: &AppState) -> Result<(), String> {
+        if Arc::ptr_eq(&state.input_revision, &self.revision) {
+            return Ok(());
+        }
+        Err("Dictionary or settings changed while loading; open it again".to_string())
+    }
+}
+
 async fn load_file(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,
@@ -414,27 +442,18 @@ async fn load_file(
     mode: MiningMode,
     progress: Channel<LoadingMessage>,
 ) -> Result<FileLoadResult, String> {
-    let (tools, filters, anki_state, input_revision) = {
-        let mut guard = state.lock().unwrap();
-        let tools = guard
-            .language_tools
-            .clone()
-            .ok_or_else(|| "Language tools are still loading".to_string())?;
-        let anki_state = guard.anki_state();
-        (
-            tools,
-            text_filter::compile_filters(&guard.settings),
-            anki_state,
-            guard.input_revision.clone(),
-        )
-    };
+    let inputs = Inputs::take(&mut state.lock().unwrap())?;
 
     let _ = progress.send(LoadingMessage::new("Processing file..."));
 
-    let (base_terms, filter_result, sentences, file_comprehension) =
-        process_source_file(&source_file, &tools, &filters, anki_state)
-            .await
-            .map_err(|e| e.to_string())?;
+    let (base_terms, filter_result, sentences, comprehension) = process_source_file(
+        &source_file,
+        &inputs.tools,
+        &inputs.filters,
+        inputs.anki_state.clone(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     if !state.lock().unwrap().may_install(&loading) {
         return Err(SUPERSEDED.into());
     }
@@ -460,26 +479,13 @@ async fn load_file(
     let (subtitle_tracks, subtitle_track) =
         video.map_or((Vec::new(), None), |v| (v.tracks, Some(v.track)));
 
-    let anki_known_lemmas =
-        filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
-
     let mut guard = state.lock().unwrap();
-    if !Arc::ptr_eq(&guard.input_revision, &input_revision) {
-        return Err("Dictionary or settings changed while loading; reopen the file".to_string());
-    }
+    inputs.still_current(&guard)?;
     let file = FileData {
-        revision: Arc::new(()),
-        source_file: Some(source_file),
-        terms: filter_result.terms,
-        base_terms,
-        anki_known_lemmas,
-        ignored_count: filter_result.ignore_filtered.len(),
-        sentences,
-        file_comprehension,
-        browser: None,
         local_video,
         subtitle_tracks,
         subtitle_track,
+        ..FileData::read(source_file, base_terms, filter_result, sentences, comprehension)
     };
     make_way(&app, &mut guard, &loading, mode)?;
     let mut payload = install(&mut guard, file);
@@ -626,20 +632,7 @@ pub(crate) async fn load_asbplayer_into_state(
     progress: Option<&Channel<LoadingMessage>>,
 ) -> Result<(FileLoadResult, BrowserLoad), String> {
     let state = app.state::<Mutex<AppState>>();
-    let (tools, filters, anki_state, input_revision) = {
-        let mut guard = state.lock().unwrap();
-        let tools = guard
-            .language_tools
-            .clone()
-            .ok_or_else(|| "Language tools are still loading".to_string())?;
-        let anki_state = guard.anki_state();
-        (
-            tools,
-            text_filter::compile_filters(&guard.settings),
-            anki_state,
-            guard.input_revision.clone(),
-        )
-    };
+    let inputs = Inputs::take(&mut state.lock().unwrap())?;
 
     let file_name = subtitle_file_name.filter(|n| !n.trim().is_empty());
     let send = |msg: &str| {
@@ -700,20 +693,14 @@ pub(crate) async fn load_asbplayer_into_state(
     }
 
     send("Processing subtitles...");
-    let (base_terms, filter_result, sentences, file_comprehension) =
-        process_sentences(sentences, &tools, &filters, anki_state)
+    let (base_terms, filter_result, sentences, comprehension) =
+        process_sentences(sentences, &inputs.tools, &inputs.filters, inputs.anki_state.clone())
             .await
             .map_err(|e| e.to_string())?;
 
-    let anki_known_lemmas =
-        filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
     // Held until the file is installed: Close must not find its copy saved or its history written.
     let mut guard = state.lock().unwrap();
-    if !Arc::ptr_eq(&guard.input_revision, &input_revision) {
-        return Err(
-            "Dictionary or settings changed while loading; reopen the subtitles".to_string()
-        );
-    }
+    inputs.still_current(&guard)?;
     make_way(app, &mut guard, loading, MiningMode::Asbplayer)?;
     let copies = yomine::persistence::get_app_data_dir().join("asbplayer_subtitles");
     if let Some(saved) = save_subtitles_srt(&copies, &video.srt, &stem) {
@@ -729,18 +716,9 @@ pub(crate) async fn load_asbplayer_into_state(
         MiningMode::Asbplayer,
     );
     let file = FileData {
-        revision: Arc::new(()),
-        source_file: Some(source_file),
-        terms: filter_result.terms,
-        base_terms,
-        anki_known_lemmas,
-        ignored_count: filter_result.ignore_filtered.len(),
-        sentences,
-        file_comprehension,
         browser: Some(video),
         local_video,
-        subtitle_tracks: Vec::new(),
-        subtitle_track: None,
+        ..FileData::read(source_file, base_terms, filter_result, sentences, comprehension)
     };
     let payload = install(&mut guard, file);
     drop(guard);
@@ -775,23 +753,12 @@ pub async fn reload_current_file(
     state: State<'_, Mutex<AppState>>,
     progress: Channel<LoadingMessage>,
 ) -> Result<FileLoadResult, String> {
-    let (loading, tools, filters, source_file, anki_state, input_revision) = {
+    let (loading, source_file, inputs) = {
         let mut guard = state.lock().unwrap();
-        let tools = guard
-            .language_tools
-            .clone()
-            .ok_or_else(|| "Language tools are still loading".to_string())?;
+        let inputs = Inputs::take(&mut guard)?;
         let source_file =
             guard.file.source_file.clone().ok_or_else(|| "No file is loaded".to_string())?;
-        let anki_state = guard.anki_state();
-        (
-            guard.start_loading(LoadKind::Reload),
-            tools,
-            text_filter::compile_filters(&guard.settings),
-            source_file,
-            anki_state,
-            guard.input_revision.clone(),
-        )
+        (guard.start_loading(LoadKind::Reload), source_file, inputs)
     };
     if !std::path::Path::new(&source_file.original_file).exists() {
         return Err(
@@ -800,30 +767,23 @@ pub async fn reload_current_file(
     }
 
     let _ = progress.send(LoadingMessage::new("Reprocessing file..."));
-    let (base_terms, filter_result, sentences, file_comprehension) =
-        process_source_file(&source_file, &tools, &filters, anki_state)
-            .await
-            .map_err(|e| e.to_string())?;
+    let (base_terms, filter_result, sentences, comprehension) = process_source_file(
+        &source_file,
+        &inputs.tools,
+        &inputs.filters,
+        inputs.anki_state.clone(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let anki_known_lemmas =
-        filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
     let mut guard = state.lock().unwrap();
-    if !Arc::ptr_eq(&guard.input_revision, &input_revision) {
-        return Err("Dictionary or settings changed while loading; reload the file".to_string());
-    }
+    inputs.still_current(&guard)?;
     let file = FileData {
-        revision: Arc::new(()),
-        source_file: Some(source_file),
-        terms: filter_result.terms,
-        base_terms,
-        anki_known_lemmas,
-        ignored_count: filter_result.ignore_filtered.len(),
-        sentences,
-        file_comprehension,
         browser: guard.file.browser.clone(),
         local_video: guard.file.local_video.clone(),
         subtitle_tracks: guard.file.subtitle_tracks.clone(),
         subtitle_track: guard.file.subtitle_track.clone(),
+        ..FileData::read(source_file, base_terms, filter_result, sentences, comprehension)
     };
     let mode = guard.settings.mining_mode;
     make_way(&app, &mut guard, &loading, mode)?;
