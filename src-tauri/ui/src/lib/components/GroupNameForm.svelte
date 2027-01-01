@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onEscape } from '$lib/dismiss';
+
 	let {
 		value = '',
 		action,
@@ -17,6 +19,10 @@
 
 	// svelte-ignore state_referenced_locally -- the form edits its own copy.
 	let name = $state(value);
+
+	$effect(() => {
+		if (oncancel) return onEscape(oncancel);
+	});
 
 	function onsubmit(e: SubmitEvent) {
 		e.preventDefault();
@@ -39,7 +45,6 @@
 		aria-label="Group name"
 		maxlength="80"
 		bind:value={name}
-		onkeydown={(e) => e.key === 'Escape' && !e.isComposing && oncancel?.()}
 		use:focusAndSelect
 	/>
 	<button type="submit" class="btn-secondary btn-sm" disabled={!name.trim()}>{action}</button>
