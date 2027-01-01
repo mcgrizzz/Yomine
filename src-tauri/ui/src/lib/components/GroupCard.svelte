@@ -1,10 +1,14 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { ResolvedGroup } from '$lib/groups';
 	import { describeProgress } from '$lib/library';
 	import { plural } from '$lib/plural';
-	import { openedGroup, posterOf } from '$lib/stores';
+	import { deleteGroup, openedGroup, posterOf, renameGroup } from '$lib/stores';
+	import DeleteGroupButton from './DeleteGroupButton.svelte';
+	import GroupNameForm from './GroupNameForm.svelte';
 	import Icon from './Icon.svelte';
 	import PickCard from './PickCard.svelte';
+	import Popover from './Popover.svelte';
 
 	let { group, list }: { group: ResolvedGroup; list: boolean } = $props();
 
@@ -38,31 +42,103 @@
 		})();
 		return () => (current = false);
 	});
+
+	let root = $state<HTMLElement | null>(null);
+	let open = $state(false);
+	let renaming = $state(false);
+
+	async function saveAndRefocus(change: Promise<unknown>) {
+		const card = root;
+		const entry = card?.closest('li');
+		const neighbor = entry?.nextElementSibling ?? entry?.previousElementSibling;
+		await change;
+		await tick();
+		const shown = card?.isConnected ? card : neighbor;
+		shown?.scrollIntoView({ block: 'nearest' });
+		if (document.activeElement === document.body)
+			shown?.querySelector<HTMLElement>('.more button')?.focus();
+	}
 </script>
 
-<PickCard
-	{list}
-	title={group.name}
-	lang="ja"
-	videos={group.videos}
-	{progress}
-	short={group.mined > 0 ? `${group.mined}/${group.files} mined` : plural(members, 'item')}
-	mined={group.mined / group.files}
-	opens="Members"
-	onopen={() => openedGroup.set(group.id)}
->
-	{#snippet art()}
-		{#if posters.length > 0}
-			<span class="collage" class:three={posters.length === 3}>
-				{#each posters as poster, i (i)}<img src={poster} alt="" />{/each}
-			</span>
-		{:else}
-			<span class="none"><Icon name="groups" size={44} /></span>
-		{/if}
-	{/snippet}
-</PickCard>
+<div class="group" class:list bind:this={root}>
+	<PickCard
+		{list}
+		title={group.name}
+		lang="ja"
+		videos={group.videos}
+		{progress}
+		short={group.mined > 0 ? `${group.mined}/${group.files} mined` : plural(members, 'item')}
+		mined={group.mined / group.files}
+		opens="Members"
+		onopen={() => openedGroup.set(group.id)}
+	>
+		{#snippet art()}
+			{#if posters.length > 0}
+				<span class="collage" class:three={posters.length === 3}>
+					{#each posters as poster, i (i)}<img src={poster} alt="" />{/each}
+				</span>
+			{:else}
+				<span class="none"><Icon name="groups" size={44} /></span>
+			{/if}
+		{/snippet}
+	</PickCard>
+	<span class="more">
+		<Popover
+			label="More for {group.name}"
+			title="More for {group.name}"
+			kind="btn-icon btn-sm"
+			menu={!renaming}
+			bind:open={() => open, (now) => ((open = now), (renaming = false))}
+		>
+			{#snippet trigger()}<Icon name="more" size={16} />{/snippet}
+			{#snippet children(close)}
+				{#if renaming}
+					<div class="rename">
+						<GroupNameForm
+							value={group.name}
+							action="Save"
+							autofocus
+							onsave={(name) => (close(), void saveAndRefocus(renameGroup(group.id, name)))}
+							oncancel={close}
+						/>
+					</div>
+				{:else}
+					<button class="pop-item" onclick={() => (renaming = true)}>Rename</button>
+					<DeleteGroupButton
+						class="pop-item"
+						armedClass="pop-item btn-danger"
+						onconfirm={() => (close(), void saveAndRefocus(deleteGroup(group.id)))}
+					/>
+				{/if}
+			{/snippet}
+		</Popover>
+	</span>
+</div>
 
 <style>
+	.group {
+		--beside-title: 1.75rem;
+		position: relative;
+	}
+	.more {
+		position: absolute;
+		right: 0;
+		bottom: 1.4rem;
+		display: grid;
+	}
+	.list {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 0.25rem;
+	}
+	.list .more {
+		position: static;
+	}
+	.rename {
+		width: 20rem;
+		max-width: 100%;
+	}
 	.collage {
 		display: grid;
 		grid-auto-rows: minmax(0, 1fr);

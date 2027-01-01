@@ -27,7 +27,7 @@ export const setInGroup = (id: string, keys: string[], on: boolean): Promise<boo
 
 export async function deleteGroup(id: string): Promise<void> {
 	if (!(await setLibraryGroups((groups) => groups.filter((g) => g.id !== id)))) return;
-	openedGroup.set(null);
+	openedGroup.update((opened) => (opened === id ? null : opened));
 }
 
 export function followLibraryMatches(): void {

@@ -14,7 +14,7 @@
 		titleLanguage
 	} from '$lib/stores';
 	import BookList from './BookList.svelte';
-	import ConfirmButton from './ConfirmButton.svelte';
+	import DeleteGroupButton from './DeleteGroupButton.svelte';
 	import GroupNameForm from './GroupNameForm.svelte';
 	import Icon from './Icon.svelte';
 	import LibraryCard from './LibraryCard.svelte';
@@ -65,13 +65,11 @@
 			<button class="btn-ghost btn-sm" disabled={renaming} onclick={() => (renaming = true)}
 				>Rename</button
 			>
-			<ConfirmButton
+			<DeleteGroupButton
 				class="btn-ghost btn-sm"
 				armedClass="btn-secondary btn-danger btn-sm"
-				title="Deletes only the group. Everything in it stays in the Library."
-				confirm="Delete this group?"
-				onconfirm={() => void deleteGroup(group.id)}>Delete group</ConfirmButton
-			>
+				onconfirm={() => void deleteGroup(group.id)}
+			/>
 		</span>
 	</div>
 	<div class="detail-line">

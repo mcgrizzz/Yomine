@@ -22,6 +22,7 @@
 		left: '<path d="m15 18-6-6 6-6"/>',
 		list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
 		minus: '<path d="M5 12h14"/>',
+		more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
 		moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
 		options:
 			'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
