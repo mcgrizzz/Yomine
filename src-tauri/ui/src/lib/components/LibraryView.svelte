@@ -8,6 +8,9 @@
 		harvestable,
 		nextUnmined,
 		rowsOf,
+		sortBooks,
+		sortEntries,
+		sortItems,
 		titlesOf,
 		type LibraryItem,
 		type Suggestion
@@ -31,6 +34,7 @@
 		libraryListing,
 		libraryLoading,
 		librarySearch,
+		librarySort,
 		libraryTileSize,
 		loadAndStore,
 		matching,
@@ -50,6 +54,7 @@
 		settings,
 		temporaryRoots,
 		titleLanguage,
+		tray,
 		type LibraryFilter
 	} from '$lib/stores';
 	import { textMatches } from '$lib/table';
@@ -89,17 +94,33 @@
 		textMatches(item.secondary ?? '', search) ||
 		rowsOf(item).some((r) => r.video && textMatches(baseName(r.video.path), search));
 	const shown = $derived(
-		items.filter((i) => ($libraryFilter === 'all' || i.kind === $libraryFilter) && matches(i))
+		sortItems(
+			items.filter((i) => ($libraryFilter === 'all' || i.kind === $libraryFilter) && matches(i)),
+			$librarySort,
+			$titleLanguage
+		)
 	);
 	const isGroups = $derived($libraryFilter === 'group');
 	const shownGroups = $derived(
-		isGroups ? $groups.filter((g) => search === '' || textMatches(g.name, search)) : []
+		isGroups
+			? sortEntries(
+					$groups.filter((g) => search === '' || textMatches(g.name, search)),
+					$librarySort,
+					$titleLanguage,
+					(g) => g.name,
+					(g) => g.videos
+				)
+			: []
 	);
 	const named = (entries: RecentFileEntry[]) =>
 		withoutCopies(entries).filter(
 			(e) => search === '' || textMatches(e.title || e.file_path, search)
 		);
-	const books = $derived(['all', 'book'].includes($libraryFilter) ? named($library.books) : []);
+	const books = $derived(
+		['all', 'book'].includes($libraryFilter)
+			? sortBooks(named($library.books), $librarySort, $titleLanguage)
+			: []
+	);
 	const others = $derived($libraryFilter === 'all' ? named($library.others) : []);
 	/** Files in a folder above can be guessed too, but the rest of them are matched from there. */
 	const unmatched = $derived($libraryFilter === 'all' ? named($library.unmatched) : []);
@@ -154,9 +175,6 @@
 	);
 	const lookAgain = "Look for new files in your folders and beside the files you've opened (F5)";
 
-	const ROOM_FOR_COUNT = 1024;
-	let toolsWidth = $state(0);
-
 	let scroller = $state<HTMLElement | null>(null);
 	$effect(() => {
 		if (scroller) scroller.scrollTop = scrolled;
@@ -186,7 +204,7 @@
 {:else if group}
 	<GroupDetail {group} />
 {:else}
-	<div class="tools" bind:clientWidth={toolsWidth}>
+	<div class="tools">
 		<div class="filter-pills" role="group" aria-label="Show">
 			{#each FILTERS as [value, label] (value)}
 				<button aria-pressed={$libraryFilter === value} onclick={() => libraryFilter.set(value)}
@@ -212,12 +230,6 @@
 		</label>
 		<span class="actions">
 			{#if picked.length > 0}
-				<span
-					class={toolsWidth < ROOM_FOR_COUNT ? 'visually-hidden' : 'count'}
-					role="status"
-					title="{picked.length} of the {selectable.length} videos shown"
-					>{picked.length} selected</span
-				>
 				<button
 					class="btn-ghost"
 					title="Unselects what's shown here. Anything the filter or search hides stays selected."
@@ -268,6 +280,17 @@
 							onchange={(size) => libraryTileSize.set(size)}
 						/>
 					{/if}
+					<span class="pop-label">Sort by</span>
+					<Segmented
+						label="Sort by"
+						value={$librarySort}
+						options={[
+							{ value: 'opened', label: 'Last opened' },
+							{ value: 'title', label: 'Title' },
+							{ value: 'mined', label: 'Least mined' }
+						]}
+						onchange={(sort) => librarySort.set(sort)}
+					/>
 					<span class="pop-label">Titles</span>
 					<Segmented
 						label="Titles"
@@ -314,6 +337,7 @@
 				onclick={() => void rescanLibrary()}><Icon name="refresh" size={16} /></button
 			>
 			<span class="visually-hidden" role="status">{busy ?? ''}</span>
+			<span class="visually-hidden" role="status">{$tray.length} selected</span>
 		</span>
 	</div>
 	<BrowserStrip />
