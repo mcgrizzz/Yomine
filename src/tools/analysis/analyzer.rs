@@ -18,6 +18,7 @@ use std::{
     },
 };
 
+use rayon::prelude::*;
 use wana_kana::{
     ConvertJapanese,
     IsJapaneseStr,
@@ -36,14 +37,18 @@ use crate::{
         YomineError,
     },
     dictionary::{
+        frequency_manager::FrequencyManager,
         DictionaryIndex,
         JsonFrequency,
         JsonFrequencyData,
     },
     parser,
-    segmentation::tokenizer::{
-        batch_deinflect_terms,
-        extract_words_for_frequency,
+    segmentation::{
+        tokenizer::{
+            deinflect_surface,
+            extract_words_for_frequency,
+        },
+        word::POS,
     },
 };
 
@@ -77,6 +82,48 @@ fn should_exclude_token(lemma_form: &str) -> bool {
     EXCLUDED_TOKENS.contains(&lemma_form)
 }
 
+// Identical spellings and readings can have different lemmas in different contexts.
+type SurfaceCounts = HashMap<(String, String, POS), u32>;
+
+fn count_file(counts: &mut SurfaceCounts, file_terms: Vec<Term>) -> usize {
+    let mut total_terms = 0;
+    for term in file_terms {
+        if should_exclude_token(&term.surface_form) {
+            continue;
+        }
+
+        if matches!(term.part_of_speech, POS::Onomatopoeia | POS::Number) {
+            continue;
+        }
+
+        total_terms += 1;
+
+        let pos = term.part_of_speech;
+        if !term.full_segment.is_empty() && term.full_segment != term.surface_form {
+            *counts.entry((term.full_segment, term.full_segment_reading, pos)).or_default() += 1;
+        }
+        *counts.entry((term.surface_form, term.surface_reading, pos)).or_default() += 1;
+    }
+    total_terms
+}
+
+fn deinflect_counts(
+    counts: SurfaceCounts,
+    manager: &FrequencyManager,
+) -> Vec<((String, String), u32)> {
+    counts
+        .into_par_iter()
+        .map(|((form, reading, pos), count)| {
+            let lemma = if form.as_str().is_japanese() {
+                deinflect_surface(&form, &reading, pos, manager)
+            } else {
+                (form, reading)
+            };
+            (lemma, count)
+        })
+        .collect()
+}
+
 pub fn analyze_files(
     file_paths: Vec<PathBuf>,
     language_tools: &LanguageTools,
@@ -84,8 +131,7 @@ pub fn analyze_files(
     cancel_flag: Option<Arc<AtomicBool>>,
 ) -> Result<FrequencyAnalysisResult, YomineError> {
     let total_files = file_paths.len();
-    let mut global_surface_frequencies: HashMap<(String, String), u32> = HashMap::new();
-    let mut unique_terms: HashMap<(String, String), Term> = HashMap::new();
+    let mut counts = SurfaceCounts::new();
     let mut total_terms = 0;
     let mut skipped_files: Vec<(String, String)> = Vec::new();
 
@@ -139,41 +185,10 @@ pub fn analyze_files(
             None,
         );
 
-        let mut file_surface_frequencies: HashMap<(String, String), u32> = HashMap::new();
-
-        for term in file_terms {
-            if should_exclude_token(&term.surface_form) {
-                continue;
-            }
-
-            use crate::segmentation::word::POS;
-            if matches!(term.part_of_speech, POS::Onomatopoeia | POS::Number) {
-                continue;
-            }
-
-            total_terms += 1;
-
-            let main_key = (term.surface_form.clone(), term.surface_reading.clone());
-            *file_surface_frequencies.entry(main_key.clone()).or_insert(0) += 1;
-            unique_terms.entry(main_key).or_insert(term.clone());
-
-            if !term.full_segment.is_empty() && term.full_segment != term.surface_form {
-                let full_key = (term.full_segment.clone(), term.full_segment_reading.clone());
-                *file_surface_frequencies.entry(full_key.clone()).or_insert(0) += 1;
-
-                let mut full_term = term.clone();
-                full_term.surface_form = term.full_segment.clone();
-                full_term.surface_reading = term.full_segment_reading.clone();
-                unique_terms.entry(full_key).or_insert(full_term);
-            }
-        }
-
-        for (key, count) in file_surface_frequencies {
-            *global_surface_frequencies.entry(key).or_insert(0) += count;
-        }
+        total_terms += count_file(&mut counts, file_terms);
     }
 
-    if global_surface_frequencies.is_empty() {
+    if counts.is_empty() {
         return Err(YomineError::Custom("No terms found in any of the files".to_string()));
     }
 
@@ -184,15 +199,10 @@ pub fn analyze_files(
     }
 
     if let Some(ref callback) = progress_callback {
-        callback(
-            total_files,
-            format!("Deinflecting {} unique surface forms...", unique_terms.len()),
-            0,
-        );
+        callback(total_files, format!("Deinflecting {} unique surface forms...", counts.len()), 0);
     }
 
-    let terms_vec: Vec<Term> = unique_terms.into_values().collect();
-    let deinflection_map = batch_deinflect_terms(&terms_vec, &language_tools.frequency_manager);
+    let lemmas = deinflect_counts(counts, &language_tools.frequency_manager);
 
     if let Some(ref callback) = progress_callback {
         callback(total_files, "Merging counts by deinflected forms...".to_string(), 0);
@@ -200,12 +210,7 @@ pub fn analyze_files(
 
     let mut frequencies: HashMap<(String, Option<String>), u32> = HashMap::new();
 
-    for ((surface_form, surface_reading), count) in global_surface_frequencies {
-        let (lemma_form, lemma_reading) = deinflection_map
-            .get(&(surface_form.clone(), surface_reading.clone()))
-            .cloned()
-            .unwrap_or((surface_form, surface_reading));
-
+    for ((lemma_form, lemma_reading), count) in lemmas {
         let reading = if lemma_form.as_str().is_kana() { None } else { Some(lemma_reading) };
 
         let key = (lemma_form, reading);
@@ -381,4 +386,58 @@ pub fn export_csv(
     writer.flush().map_err(|e| YomineError::Custom(format!("Failed to flush CSV file: {}", e)))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dictionary::{
+        frequency_dict::FrequencyDictionary,
+        TermMetaBankV3,
+    };
+
+    #[test]
+    fn file_order_does_not_change_counts_by_part_of_speech() {
+        let phrase = |pos| {
+            let mut term = Term::from_slice(&[]);
+            term.surface_form = "星んだ".into();
+            term.surface_reading = "ほしんだ".into();
+            term.full_segment = "月星んだ".into();
+            term.full_segment_reading = "つきほしんだ".into();
+            term.part_of_speech = pos;
+            term
+        };
+        let manager = FrequencyManager::from_dictionaries(vec![FrequencyDictionary::new(
+            "test".into(),
+            "1".into(),
+            [("星む", "ほしむ"), ("月星む", "つきほしむ")]
+                .into_iter()
+                .map(|(term, reading)| TermMetaBankV3 {
+                    term: term.into(),
+                    data_type: "freq".into(),
+                    data: Some(JsonFrequencyData::Nested {
+                        reading: reading.into(),
+                        frequency: JsonFrequency::Number(1),
+                    }),
+                })
+                .collect(),
+        )]);
+        let verbs = vec![phrase(POS::Verb), phrase(POS::Verb)];
+        let name = vec![phrase(POS::ProperNoun)];
+        for files in [[verbs.clone(), name.clone()], [name, verbs]] {
+            let mut counts = SurfaceCounts::new();
+            let total: usize = files.into_iter().map(|file| count_file(&mut counts, file)).sum();
+            assert_eq!(total, 3);
+            let mut lemmas = deinflect_counts(counts, &manager);
+            lemmas.sort();
+            let mut expected = vec![
+                (("星む".into(), "ほしむ".into()), 2),
+                (("星んだ".into(), "ほしんだ".into()), 1),
+                (("月星む".into(), "つきほしむ".into()), 2),
+                (("月星んだ".into(), "つきほしんだ".into()), 1),
+            ];
+            expected.sort();
+            assert_eq!(lemmas, expected);
+        }
+    }
 }

@@ -1490,48 +1490,54 @@ pub fn batch_deinflect_terms(
     let deinflection_map: HashMap<(String, String), (String, String)> = unique_surfaces
         .par_iter()
         .map(|(surface_form, surface_reading, pos)| {
-            let (lemma_form, lemma_reading) = match pos {
-                POS::Verb
-                | POS::SuruVerb
-                | POS::AdjectivalNoun
-                | POS::Adjective
-                | POS::NounExpression
-                | POS::Expression
-                | POS::Noun => {
-                    let deinflections: Vec<(String, String)> =
-                        pairwise_deinflection(surface_form, surface_reading);
-
-                    let mut sorted_deinflections: Vec<(String, String)> = deinflections
-                        .into_iter()
-                        .filter(|(word, reading)| {
-                            frequency_manager
-                                .get_harmonic_frequency_for_pair(word, reading)
-                                .is_some()
-                        })
-                        .collect();
-
-                    sorted_deinflections.sort_by_key(|(word, reading)| {
-                        frequency_manager.get_harmonic_frequency_for_pair(word, reading)
-                    });
-
-                    if *pos == POS::Verb {
-                        retain_verb_final_candidates(&mut sorted_deinflections, surface_form);
-                    }
-
-                    if !sorted_deinflections.is_empty() {
-                        sorted_deinflections[0].clone()
-                    } else {
-                        (surface_form.clone(), surface_reading.clone())
-                    }
-                }
-                _ => (surface_form.clone(), surface_reading.clone()),
-            };
-
-            ((surface_form.clone(), surface_reading.clone()), (lemma_form, lemma_reading))
+            let lemma = deinflect_surface(surface_form, surface_reading, *pos, frequency_manager);
+            ((surface_form.clone(), surface_reading.clone()), lemma)
         })
         .collect();
 
     deinflection_map
+}
+
+pub(crate) fn deinflect_surface(
+    surface_form: &str,
+    surface_reading: &str,
+    pos: POS,
+    frequency_manager: &FrequencyManager,
+) -> (String, String) {
+    match pos {
+        POS::Verb
+        | POS::SuruVerb
+        | POS::AdjectivalNoun
+        | POS::Adjective
+        | POS::NounExpression
+        | POS::Expression
+        | POS::Noun => {
+            let deinflections: Vec<(String, String)> =
+                pairwise_deinflection(surface_form, surface_reading);
+
+            let mut sorted_deinflections: Vec<(String, String)> = deinflections
+                .into_iter()
+                .filter(|(word, reading)| {
+                    frequency_manager.get_harmonic_frequency_for_pair(word, reading).is_some()
+                })
+                .collect();
+
+            sorted_deinflections.sort_by_key(|(word, reading)| {
+                frequency_manager.get_harmonic_frequency_for_pair(word, reading)
+            });
+
+            if pos == POS::Verb {
+                retain_verb_final_candidates(&mut sorted_deinflections, surface_form);
+            }
+
+            if !sorted_deinflections.is_empty() {
+                sorted_deinflections[0].clone()
+            } else {
+                (surface_form.to_owned(), surface_reading.to_owned())
+            }
+        }
+        _ => (surface_form.to_owned(), surface_reading.to_owned()),
+    }
 }
 
 // Verb dictionary forms always end in u-row kana; the ない/surface arms keep lexicalized words (つまらない).
