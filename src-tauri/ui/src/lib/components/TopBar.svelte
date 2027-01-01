@@ -237,7 +237,9 @@
 			<button class="pop-item" onclick={() => run(openAndProcessFile)} disabled={toolsError}
 				>Open file…</button
 			>
-			<button class="pop-item" onclick={() => run(openFolder)}>Open folder…</button>
+			<button class="pop-item" onclick={() => run(openFolder)}
+				>Open a folder without saving it…</button
+			>
 			<button
 				class="pop-item"
 				onclick={() => run(openAsbplayerModal)}
