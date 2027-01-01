@@ -46,6 +46,11 @@
 		open = false;
 	}
 
+	function closeFromInside() {
+		if (panel?.contains(document.activeElement)) button?.focus();
+		close();
+	}
+
 	$effect(() => {
 		if (!open) return;
 		return onEscape(() => {
@@ -131,7 +136,7 @@
 			style:max-height={at && `${at.maxHeight}px`}
 			onkeydown={onpanelkeydown}
 		>
-			{@render children(close)}
+			{@render children(closeFromInside)}
 		</div>
 	{/if}
 </span>
