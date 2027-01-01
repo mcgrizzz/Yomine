@@ -38,20 +38,21 @@
 	const picked = $derived(videos.filter((v) => $pickedVideos.has(v.path)).length);
 	const action = $derived(clickAction(videos.length, picked, pending));
 
-	let before: HarvestVideo[] = [];
+	let card = $state<HTMLElement | null>(null);
+	let clickedHere = false;
+	let picksBeforeClick: HarvestVideo[] = [];
 	function onclick(e: MouseEvent) {
 		if ((e.target as HTMLElement).closest('button, input')) return;
 		if (e.detail > 1 || !action) return;
 		if (action === 'open') return onopen();
-		before = videos.filter((v) => $pickedVideos.has(v.path));
+		picksBeforeClick = videos.filter((v) => $pickedVideos.has(v.path));
 		pickVideos(videos, action === 'select');
 	}
-	/** The first click of the two changed the selection. */
 	function ondblclick(e: MouseEvent) {
-		if ((e.target as HTMLElement).closest('button, input')) return;
+		if (!clickedHere || (e.target as HTMLElement).closest('button, input')) return;
 		if (action && action !== 'open') {
 			pickVideos(videos, false);
-			pickVideos(before, true);
+			pickVideos(picksBeforeClick, true);
 		}
 		onopen();
 	}
@@ -90,6 +91,10 @@
 	>
 {/snippet}
 
+<svelte:window
+	onclickcapture={(e) => e.detail === 1 && (clickedHere = !!card?.contains(e.target as Node))}
+/>
+
 <!-- svelte-ignore a11y_click_events_have_key_events -- its checkbox and buttons do the same. -->
 {#if list}
 	<div
@@ -97,6 +102,7 @@
 		class:picked={picked > 0}
 		class:pending
 		role="presentation"
+		bind:this={card}
 		title={hint}
 		{onclick}
 		{ondblclick}
@@ -114,6 +120,7 @@
 		class:choosing={$tray.length > 0}
 		class:pending
 		role="presentation"
+		bind:this={card}
 		{onclick}
 		{ondblclick}
 	>
@@ -205,6 +212,9 @@
 		.tile .open {
 			padding-inline: 0.55rem 0.3rem;
 		}
+	}
+	.tile .title {
+		margin-right: var(--beside-title, 0);
 	}
 	.art {
 		position: relative;
