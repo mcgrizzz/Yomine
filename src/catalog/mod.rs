@@ -84,9 +84,13 @@ pub struct Query {
 impl Query {
     pub fn from_name(name: &str) -> Option<Self> {
         match parse_filename(name) {
-            MediaType::TvShow { title, year, season, episode: Some(episode), .. } => {
-                Some(Query { kind: Kind::Tv, title, year, season, episode: Some(episode) })
-            }
+            MediaType::TvShow { title, year, season, episode: Some(episode), .. } => Some(Query {
+                kind: Kind::Tv,
+                year: year.or_else(|| show_folder_year(name, &title)),
+                title,
+                season,
+                episode: Some(episode),
+            }),
             MediaType::Movie { title, year: Some(year), .. } => Some(Query {
                 kind: Kind::Movie,
                 title,
@@ -125,6 +129,22 @@ impl Query {
             self.year.map(|y| y.to_string()).unwrap_or_default()
         )
     }
+}
+
+/// A folder that also names a season is skipped: its year can be that season's.
+fn show_folder_year(path: &str, show: &str) -> Option<u32> {
+    let show = normalize_title(show);
+    path.rsplit(['/', '\\']).skip(1).find_map(|folder| {
+        match parse_filename(&format!("{folder}.srt")) {
+            MediaType::Movie { title, year, .. }
+            | MediaType::TvShow { title, year, season: None, .. }
+                if normalize_title(&title) == show =>
+            {
+                year
+            }
+            _ => None,
+        }
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -605,8 +625,16 @@ mod tests {
 
     #[test]
     fn shows_from_different_years_are_matched_separately() {
-        let key = |name| Query::from_name(name).unwrap().key();
+        let key = |name: &str| Query::from_name(name).unwrap().key();
         assert_ne!(key("Shaman King (2001) S01E01.srt"), key("Shaman King (2021) S01E01.srt"));
+        assert_eq!(
+            key(r"C:\tv\Shaman King (2001) {tvdb-78754}\Season 1\Shaman King S01E01.mkv"),
+            key("Shaman King (2001) S01E01.srt")
+        );
+        for folder in ["Spring (2021)", "Shaman King S02 (2002)"] {
+            let path = format!("/tv/{folder}/Shaman King S02E01.mkv");
+            assert_eq!(key(&path), key("Shaman King S02E01.mkv"));
+        }
     }
 
     #[test]

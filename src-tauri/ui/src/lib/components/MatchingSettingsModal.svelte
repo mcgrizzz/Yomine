@@ -54,10 +54,10 @@
 				and episode.
 			</p>
 			<p id="matching-sent" class="hint">
-				Only that title, and any year in the name, is sent to TMDB, not the whole file name or its
-				folder. This covers files you open, earlier files not matched yet when Yomine starts, and
-				other episodes found in the same folders. Searching for a match yourself sends what you
-				type, even with this off.
+				Only that title, and a year from the file's name or its show's folder, is sent to TMDB, not
+				the whole file name or folder. This covers files you open, earlier files not matched yet
+				when Yomine starts, and other episodes found in the same folders. Searching for a match
+				yourself sends what you type, even with this off.
 			</p>
 		</SettingsSection>
 
