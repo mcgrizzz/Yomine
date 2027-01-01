@@ -5,6 +5,7 @@
 		ankiStatus,
 		asbContext,
 		autoReview,
+		browserPanelAsked,
 		closeFile,
 		fileResult,
 		groups,
@@ -18,7 +19,7 @@
 		openAboutModal,
 		openAnalyzerModal,
 		openAndProcessFile,
-		openAsbplayerModal,
+		openBrowserPanel,
 		openDataFolder,
 		openedGroup,
 		openedItem,
@@ -114,6 +115,13 @@
 			case 'done':
 				return $poolUntouched.length > 0 ? `${$poolUntouched.length} not mined` : 'Done';
 		}
+	});
+
+	let browserMenu = $state<Popover | null>(null);
+	$effect(() => {
+		if (!$browserPanelAsked) return;
+		browserPanelAsked.set(false);
+		void browserMenu?.openFocused();
 	});
 
 	type StatusKind = 'ok' | 'warn' | 'error' | 'busy' | 'off';
@@ -242,10 +250,10 @@
 			>
 			<button
 				class="pop-item"
-				onclick={() => run(openAsbplayerModal)}
+				onclick={() => run(openBrowserPanel)}
 				disabled={toolsError || $playerStatus.ws_clients === 0}
 				title={$playerStatus.ws_clients === 0 ? 'asbplayer is not connected' : undefined}
-				>Load from asbplayer…</button
+				>Open from asbplayer…</button
 			>
 			<div class="pop-sep"></div>
 			<button class="pop-item" onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}
@@ -274,7 +282,12 @@
 			<span>Y<span class="wide">omitan</span></span>
 			{@render dot($yomitanReachable ? 'ok' : 'off')}
 		</span>
-		<Popover label="asbplayer" title={asbplayer.tip} kind="btn-ghost btn-sm">
+		<Popover
+			label="asbplayer"
+			title={asbplayer.tip}
+			kind="btn-ghost btn-sm"
+			bind:this={browserMenu}
+		>
 			{#snippet trigger()}
 				<span>asb<span class="wide">player</span></span>
 				{@render dot(asbplayer.kind)}

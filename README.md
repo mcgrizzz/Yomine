@@ -110,7 +110,7 @@ Change it under **Settings → Anki** if needed.
 Card audio and screenshots come from whatever you open: a local file uses its own video, and a browser video uses asbplayer.
 
 - **Local:** open a video, or add its folder to the Library. Locate or download ffmpeg under **Settings → Local media**, where you can also adjust media settings.
-- **asbplayer:** enable **MISC → WebSocket client** (default port `8766`), then use **File → Load from asbplayer…**, or click **asbplayer** in the top bar to open any browser video or follow the active tab. The Library shows what's playing.
+- **asbplayer:** enable **MISC → WebSocket client** (default port `8766`), then use **File → Open from asbplayer…**, or click **asbplayer** in the top bar, to open any browser video, pick one of its subtitle tracks or follow the active tab. The Library shows what's playing.
 - **MPV:** open a local video, then click **mpv** beside its title and locate the executable if prompted. MPV supports seeking only.
 
 </details>

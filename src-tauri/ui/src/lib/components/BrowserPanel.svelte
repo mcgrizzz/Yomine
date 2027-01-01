@@ -5,37 +5,53 @@
 		loadFromAsbplayer,
 		miningMode,
 		openActiveTab,
-		openAsbplayerModal,
 		openSettings,
 		playerStatus,
 		settings
 	} from '$lib/stores';
 	import FollowToggle from './FollowToggle.svelte';
+	import Icon from './Icon.svelte';
 
 	let { onclose }: { onclose: () => void } = $props();
 
 	let tabs = $state<BoundMedia[] | null>(null);
 	let problem = $state<string | null>(null);
 	const connected = $derived($playerStatus.ws_clients > 0);
-	const several = $derived(tabs?.some((t) => t.loaded_subtitles.length > 1) ?? false);
+	let looking = $state(false);
+	let refreshes = $state(0);
+	let opening = $state<string | null>(null);
 
 	const playing = $derived(JSON.stringify([connected, $asbContext]));
 	$effect(() => {
-		void playing;
+		void [playing, refreshes];
 		if (!connected) return void (tabs = null);
 		let current = true;
-		getAsbplayerMedia().then(
-			(found) => current && ((tabs = found), (problem = null)),
-			(err) => current && ((tabs = []), (problem = String(err)))
-		);
+		looking = true;
+		getAsbplayerMedia()
+			.then(
+				(found) => current && ((tabs = found), (problem = null)),
+				(err) => current && ((tabs = []), (problem = String(err)))
+			)
+			.finally(() => current && (looking = false));
 		return () => (current = false);
 	});
 
-	function open(tab: BoundMedia) {
-		onclose();
-		const onlyActive = tab.active && tabs?.filter((t) => t.active).length === 1;
-		void (onlyActive ? openActiveTab() : loadFromAsbplayer(tab, null));
+	const nameOf = (tab: BoundMedia) => tab.title?.trim() || 'Untitled video';
+
+	async function open(tab: BoundMedia, load: () => Promise<boolean>) {
+		if (opening) return;
+		opening = tab.id;
+		const opened = await load();
+		opening = null;
+		if (opened) onclose();
+		else refreshes++;
 	}
+	function openTab(tab: BoundMedia) {
+		const onlyActive = tab.active && tabs?.filter((t) => t.active).length === 1;
+		void open(tab, () => (onlyActive ? openActiveTab() : loadFromAsbplayer(tab, null)));
+	}
+	const openTracks = (tab: BoundMedia, tracks: number[] | null) =>
+		void open(tab, () => loadFromAsbplayer(tab, tracks));
 	function run(action: () => void) {
 		onclose();
 		action();
@@ -55,6 +71,15 @@
 	<p class="state">
 		<span class="status-dot" class:on={connected}></span>
 		{connected ? 'asbplayer is connected' : server}
+		{#if connected}
+			<button
+				class="btn-icon btn-sm refresh"
+				class:looking
+				title="Refresh the list"
+				aria-label="Refresh the list"
+				onclick={() => refreshes++}><Icon name="refresh" size={13} /></button
+			>
+		{/if}
 	</p>
 	{#if !connected}
 		<p class="note">
@@ -73,10 +98,16 @@
 	{:else}
 		<ul>
 			{#each tabs as tab (tab.id)}
-				{@const ready = tab.loaded_subtitles.length > 0}
+				{@const tracks = tab.loaded_subtitles}
+				{@const ready = tracks.length > 0}
 				<li>
+					{#if tab.favicon_url}
+						<img src={tab.favicon_url} alt="" />
+					{:else}
+						<Icon name="browser" size={16} />
+					{/if}
 					<span class="about">
-						<span class="truncate" title={tab.title}>{tab.title?.trim() || 'Untitled video'}</span>
+						<span class="name" title={tab.title}>{nameOf(tab)}</span>
 						<span class="note"
 							>{tab.active ? 'Active tab' : 'Background tab'}{ready
 								? ''
@@ -86,17 +117,24 @@
 					<button
 						class="btn-secondary btn-sm"
 						disabled={!ready}
-						aria-label="Open {tab.title?.trim() || 'Untitled video'}"
-						onclick={() => open(tab)}>Open</button
+						title={tracks.length > 1 ? 'Opens all its subtitle tracks' : tracks[0]?.file_name}
+						aria-label="Open {nameOf(tab)}"
+						onclick={() => openTab(tab)}>{opening === tab.id ? 'Opening…' : 'Open'}</button
 					>
+					{#if tracks.length > 1}
+						<details ontoggle={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}>
+							<summary class="note">{tracks.length} subtitle tracks</summary>
+							{#each tracks as track (track.track_number)}
+								<button class="pop-item" onclick={() => openTracks(tab, [track.track_number])}
+									>{track.file_name || `Track ${track.track_number}`}</button
+								>
+							{/each}
+							<button class="pop-item" onclick={() => openTracks(tab, null)}>All tracks</button>
+						</details>
+					{/if}
 				</li>
 			{/each}
 		</ul>
-		{#if several}
-			<button class="btn-ghost btn-sm" onclick={() => run(openAsbplayerModal)}
-				>Choose a subtitle track…</button
-			>
-		{/if}
 	{/if}
 	<div class="follow">
 		<FollowToggle />
@@ -125,7 +163,20 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
+		width: 100%;
+		min-height: 1.75rem;
 		font-weight: 600;
+	}
+	.refresh {
+		margin-left: auto;
+	}
+	.looking > :global(svg) {
+		animation: turn 1.6s linear infinite;
+	}
+	@keyframes turn {
+		to {
+			transform: rotate(360deg);
+		}
 	}
 	.status-dot {
 		background: var(--status-warn);
@@ -148,19 +199,43 @@
 		display: grid;
 		gap: 0.1rem;
 		width: 100%;
-		max-height: 16rem;
-		overflow-y: auto;
 	}
 	li {
-		display: flex;
+		display: grid;
+		grid-template-columns: 16px minmax(0, 1fr) auto;
 		align-items: center;
-		gap: 0.75rem;
+		column-gap: 0.6rem;
 		padding: 0.3rem 0;
+	}
+	img {
+		width: 16px;
+		height: 16px;
 	}
 	.about {
 		display: grid;
-		flex: 1;
-		min-width: 0;
+	}
+	.name {
+		display: -webkit-box;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
+	details {
+		grid-column: 2 / -1;
+	}
+	summary {
+		width: fit-content;
+		cursor: pointer;
+	}
+	summary:hover {
+		color: var(--text);
+	}
+	.pop-item {
+		font-size: 0.8rem;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	.follow {
 		display: grid;

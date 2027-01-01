@@ -42,14 +42,12 @@
 		matchUnmatched,
 		mediaSuggestions,
 		openAndProcessFile,
-		openAsbplayerModal,
 		openedGroup,
 		openedItem,
 		openFolder,
 		openRecentFile,
 		pickedVideos,
 		pickVideos,
-		playerStatus,
 		rescanLibrary,
 		saveFolder,
 		settings,
@@ -334,11 +332,6 @@
 					<button class="pop-item" onclick={() => run(nameGroup)}
 						><Icon name="groups" /> New group…</button
 					>
-					{#if $playerStatus.ws_clients > 0}
-						<button class="pop-item" onclick={() => run(openAsbplayerModal)}
-							><Icon name="browser" /> Load from browser (asbplayer)…</button
-						>
-					{/if}
 					<div class="pop-sep"></div>
 					<button class="pop-item" onclick={() => run(() => (managing = true))}
 						><Icon name="folder" /> Manage folders{roots.length > 0
