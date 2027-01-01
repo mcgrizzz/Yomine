@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { scoringLimit, singleCap, withSingleCap, type HarvestRules } from '$lib/harvest';
-	import { jlptEnabled, openAutoModal, settings } from '$lib/stores';
+	import { jlptEnabled, openSettings, settings } from '$lib/stores';
 	import CapInput from './CapInput.svelte';
 	import Segmented from './Segmented.svelte';
 
@@ -111,7 +111,9 @@
 				.join(', ')}.
 		</p>
 	{/if}
-	<button class="btn-link" onclick={openAutoModal}>Settings › Scoring & Skip…</button>
+	<button class="btn-link" onclick={() => openSettings('scoring')}
+		>Settings › Scoring & Skip…</button
+	>
 </div>
 
 <style>

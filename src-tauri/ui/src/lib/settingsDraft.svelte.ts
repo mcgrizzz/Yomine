@@ -1,6 +1,9 @@
 import { untrack } from 'svelte';
-import { fromStore, type Writable } from 'svelte/store';
+import { fromStore } from 'svelte/store';
 import { dirtyGuard } from './dirtyGuard.svelte';
+import { settingsPage, type SettingsPage } from './stores/modals';
+
+const shown = fromStore(settingsPage);
 
 function canonical(value: unknown): string {
 	return JSON.stringify(value, (_, v) =>
@@ -11,18 +14,19 @@ function canonical(value: unknown): string {
 }
 
 export function settingsDraft<T>(options: {
-	open: Writable<boolean>;
+	page: SettingsPage;
 	initial: T;
 	load?: () => T | undefined | Promise<T | undefined>;
-	close?: () => void;
 	compared?: (value: T) => unknown;
 }) {
-	const { open, load, compared = (v: T) => v } = options;
+	const { page, load, compared = (v: T) => v } = options;
 	let value = $state($state.snapshot(options.initial) as T);
 	let saved = $state($state.snapshot(options.initial) as T);
 	const savedKey = $derived(canonical(compared(saved)));
 	const dirty = $derived(canonical(compared(value)) !== savedKey);
-	const guard = dirtyGuard(() => dirty, options.close ?? (() => open.set(false)));
+	const open = $derived(shown.current === page);
+	const close = () => settingsPage.update((now) => (now === page ? null : now));
+	const guard = dirtyGuard(() => dirty, close);
 
 	function reset(next: T) {
 		value = $state.snapshot(next) as T;
@@ -36,13 +40,16 @@ export function settingsDraft<T>(options: {
 	}
 
 	if (load) {
-		const isOpen = fromStore(open);
 		$effect(() => {
-			if (isOpen.current) untrack(() => void reload());
+			if (open) untrack(() => void reload());
 		});
 	}
 
 	return {
+		get open() {
+			return open;
+		},
+		close,
 		get value() {
 			return value;
 		},
@@ -67,4 +74,7 @@ export function settingsDraft<T>(options: {
 	};
 }
 
-export type SettingsDraft<T> = ReturnType<typeof settingsDraft<T>>;
+export type SettingsForm = Pick<
+	ReturnType<typeof settingsDraft<unknown>>,
+	'open' | 'dirty' | 'armed' | 'disarm' | 'request' | 'revert'
+>;

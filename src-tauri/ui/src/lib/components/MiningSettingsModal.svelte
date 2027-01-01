@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import type { TermOptions } from '$lib/ipc';
-	import Modal from './Modal.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import SettingsSection from './SettingsSection.svelte';
-	import { defaultSettings, miningModalOpen, setTermOptions, settings } from '$lib/stores';
+	import { defaultSettings, setTermOptions, settings } from '$lib/stores';
 
 	const form = settingsDraft<TermOptions>({
-		open: miningModalOpen,
+		page: 'mining',
 		initial: {
 			suru_as_verb: false,
 			keep_affixed_nouns: false,
@@ -37,7 +36,7 @@
 	}
 
 	async function save() {
-		if (await setTermOptions(draft)) miningModalOpen.set(false);
+		if (await setTermOptions(draft)) form.close();
 	}
 
 	function restoreDefault() {
@@ -45,13 +44,15 @@
 	}
 </script>
 
-<Modal
-	open={$miningModalOpen}
+<SettingsPage
 	title="Terms"
-	width="min(520px, 92%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	onsave={save}
+	restore={{
+		label: 'Reset Term Settings',
+		title: "Go back to Yomine's own choice of terms.",
+		run: restoreDefault
+	}}
 >
 	<div class="body">
 		<p class="hint">
@@ -133,20 +134,7 @@
 			</p>
 		</SettingsSection>
 	</div>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset Term Settings',
-				title: "Go back to Yomine's own choice of terms.",
-				run: restoreDefault
-			}}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.body {

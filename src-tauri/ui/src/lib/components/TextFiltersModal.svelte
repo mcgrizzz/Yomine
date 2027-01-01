@@ -1,22 +1,14 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import Icon from './Icon.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
 	import {
 		getTextFilterPresets,
 		testTextFilters,
 		type FilterPreset,
 		type TextFilterSetting
 	} from '$lib/ipc';
-	import {
-		fileResult,
-		lastError,
-		reloadCurrentFile,
-		saveTextFilters,
-		settings,
-		textFiltersModalOpen
-	} from '$lib/stores';
+	import { fileResult, lastError, reloadCurrentFile, saveTextFilters, settings } from '$lib/stores';
 
 	let presets = $state<FilterPreset[]>([]);
 	let sample = $state('（田中）おはよう♪');
@@ -25,7 +17,7 @@
 	let saving = $state(false);
 
 	const form = settingsDraft({
-		open: textFiltersModalOpen,
+		page: 'text',
 		initial: { presets: {} as Record<string, boolean>, filters: [] as TextFilterSetting[] },
 		load: () => {
 			if (presets.length === 0) {
@@ -43,7 +35,7 @@
 	const draft = $derived(form.value);
 
 	$effect(() => {
-		if (!$textFiltersModalOpen) return;
+		if (!form.open) return;
 		const { presets: p, filters: f } = $state.snapshot(draft);
 		const text = sample;
 		const timer = setTimeout(() => {
@@ -73,7 +65,7 @@
 			draft.filters = filters;
 			form.commit();
 			if ($fileResult) await reloadCurrentFile();
-			textFiltersModalOpen.set(false);
+			form.close();
 		} catch (err) {
 			lastError.set({
 				title: 'Text Filters',
@@ -86,13 +78,14 @@
 	}
 </script>
 
-<Modal
-	open={$textFiltersModalOpen}
+<SettingsPage
 	title="Text Filters"
-	width="min(600px, 92%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	invalid={testError !== null}
+	problem={testError && 'Fix the invalid pattern to save'}
+	busy={saving}
+	saveLabel={saving ? 'Applying…' : $fileResult ? 'Save & Apply' : 'Save Settings'}
+	onsave={save}
 >
 	<p class="blurb">
 		Filters run on each line before terms and comprehension are computed. A line left empty is
@@ -147,19 +140,7 @@
 			</p>
 		{/if}
 	</section>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			invalid={testError !== null}
-			problem={testError && 'Fix the invalid pattern to save'}
-			busy={saving}
-			saveLabel={saving ? 'Applying…' : $fileResult ? 'Save & Apply' : 'Save Settings'}
-			onsave={save}
-			oncancel={form.revert}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.blurb {

@@ -1,14 +1,12 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Icon from './Icon.svelte';
-	import Modal from './Modal.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import type { SegmentKnowledge, SettingsData } from '$lib/ipc';
 	import {
 		defaultSettings,
 		settings,
-		appearanceModalOpen,
 		saveAppearance,
 		openThemes,
 		toggleSerifFont,
@@ -41,7 +39,7 @@
 		toggles: { ...s.sentence_underlines }
 	});
 	const form = settingsDraft<ReturnType<typeof fields>>({
-		open: appearanceModalOpen,
+		page: 'appearance',
 		initial: {
 			pct: 100,
 			defPct: 100,
@@ -56,7 +54,7 @@
 	const draft = $derived(form.value);
 
 	$effect(() => {
-		zoomPreview.set($appearanceModalOpen ? draft.pct / 100 : null);
+		zoomPreview.set(form.open ? draft.pct / 100 : null);
 	});
 
 	function step(delta: number) {
@@ -71,7 +69,7 @@
 		const { pct, defPct, coloring, toggles } = draft;
 		if (!(await saveAppearance(pct / 100, defPct / 100, coloring, toggles))) return;
 		form.commit();
-		appearanceModalOpen.set(false);
+		form.close();
 	}
 
 	function restoreDefault() {
@@ -79,13 +77,15 @@
 	}
 </script>
 
-<Modal
-	open={$appearanceModalOpen}
+<SettingsPage
 	title="Appearance"
-	width="min(600px, 94%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	onsave={save}
+	restore={{
+		label: 'Reset Appearance Settings',
+		title: 'Restore UI scale, definition scale and sentence marking to their defaults.',
+		run: restoreDefault
+	}}
 >
 	<div class="body">
 		<SettingsSection title="Theme">
@@ -185,20 +185,7 @@
 			</div>
 		</SettingsSection>
 	</div>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset Appearance Settings',
-				title: 'Restore UI scale, definition scale and sentence marking to their defaults.',
-				run: restoreDefault
-			}}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.body {

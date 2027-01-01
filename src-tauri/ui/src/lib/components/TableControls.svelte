@@ -11,7 +11,7 @@
 		jlptEnabled,
 		visibleTerms,
 		fileResult,
-		openPosModal,
+		openSettings,
 		saveJlptFilters,
 		saveFreqFilter
 	} from '$lib/stores';
@@ -104,7 +104,11 @@
 		/>
 	</label>
 
-	<button class="btn-secondary" onclick={openPosModal} title="Edit part-of-speech filters">
+	<button
+		class="btn-secondary"
+		onclick={() => openSettings('pos')}
+		title="Edit part-of-speech filters"
+	>
 		POS ({posOn}/{posTotal})
 	</button>
 

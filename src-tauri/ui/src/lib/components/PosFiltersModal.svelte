@@ -1,14 +1,7 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
-	import {
-		defaultSettings,
-		posCatalog,
-		posEnabled,
-		posModalOpen,
-		savePosFilters
-	} from '$lib/stores';
+	import SettingsPage from './SettingsPage.svelte';
+	import { defaultSettings, posCatalog, posEnabled, savePosFilters } from '$lib/stores';
 
 	const NOUN_CHILDREN = ['ProperNoun', 'CompoundNoun', 'AdjectivalNoun', 'SuruVerb'];
 	const OTHER_CHIPS = [
@@ -35,7 +28,7 @@
 	];
 
 	const form = settingsDraft({
-		open: posModalOpen,
+		page: 'pos',
 		initial: {} as Record<string, boolean>,
 		load: () => Object.fromEntries($posCatalog.map((p) => [p.key, $posEnabled[p.key] !== false]))
 	});
@@ -53,7 +46,7 @@
 	async function save() {
 		if (await savePosFilters({ ...staged })) {
 			form.commit();
-			posModalOpen.set(false);
+			form.close();
 		}
 	}
 
@@ -63,13 +56,15 @@
 	}
 </script>
 
-<Modal
-	open={$posModalOpen}
+<SettingsPage
 	title="Part of Speech Filters"
-	width="min(560px, 92%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	onsave={save}
+	restore={{
+		label: 'Reset Part of Speech Filters',
+		title: 'Restore which parts of speech are shown to the defaults.',
+		run: restoreDefault
+	}}
 >
 	<div class="chips">
 		<button
@@ -96,20 +91,7 @@
 			>
 		{/each}
 	</div>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset Part of Speech Filters',
-				title: 'Restore which parts of speech are shown to the defaults.',
-				run: restoreDefault
-			}}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.chips {

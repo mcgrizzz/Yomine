@@ -6,7 +6,7 @@
 		miningMode,
 		openActiveTab,
 		openAsbplayerModal,
-		openWebsocketModal,
+		openSettings,
 		playerStatus,
 		settings
 	} from '$lib/stores';
@@ -61,7 +61,7 @@
 			Set asbplayer's WebSocket server to
 			<code>ws://127.0.0.1:{$settings?.websocket_settings.port ?? ''}</code> to mine from browser videos.
 		</p>
-		<button class="btn-ghost btn-sm" onclick={() => run(openWebsocketModal)}
+		<button class="btn-ghost btn-sm" onclick={() => run(() => openSettings('websocket'))}
 			>WebSocket settings…</button
 		>
 	{:else if problem}

@@ -6,14 +6,9 @@
 		setupModalOpen,
 		setupStatus,
 		refreshSetupStatus,
-		openAnkiModal,
-		openWebsocketModal,
-		openLocalMediaModal,
+		openSettings,
 		miningMode,
-		openFrequencyModal,
-		ankiModalOpen,
-		websocketModalOpen,
-		frequencyModalOpen,
+		settingsPage,
 		languageToolsStatus,
 		settings
 	} from '$lib/stores';
@@ -30,10 +25,8 @@
 		actionText: string | null;
 	}
 
-	const actionModalOpen = $derived($ankiModalOpen || $websocketModalOpen || $frequencyModalOpen);
-
 	$effect(() => {
-		if ($setupModalOpen && !actionModalOpen) void untrack(() => refreshSetupStatus());
+		if ($setupModalOpen && !$settingsPage) void untrack(() => refreshSetupStatus());
 	});
 
 	const items = $derived.by<CheckItem[]>(() => {
@@ -62,7 +55,7 @@
 				status: fromTools((st?.has_frequency_dict ?? false) && count >= 1),
 				optional: false,
 				helpUrl: null,
-				action: openFrequencyModal,
+				action: () => openSettings('frequency'),
 				actionText: '+ Install Dictionary'
 			},
 			{
@@ -80,7 +73,7 @@
 				status: s(!mappingsEmpty),
 				optional: false,
 				helpUrl: null,
-				action: openAnkiModal,
+				action: () => openSettings('anki'),
 				actionText: 'Setup Anki'
 			},
 			$miningMode === 'local'
@@ -90,7 +83,7 @@
 						status: s(st?.media_ready ?? false),
 						optional: false,
 						helpUrl: null,
-						action: openLocalMediaModal,
+						action: () => openSettings('local-media'),
 						actionText: 'Local Media'
 					}
 				: {
@@ -99,7 +92,7 @@
 						status: s(st?.media_ready ?? false),
 						optional: false,
 						helpUrl: null,
-						action: openWebsocketModal,
+						action: () => openSettings('websocket'),
 						actionText: 'Configure WebSocket'
 					},
 			{
@@ -108,7 +101,7 @@
 				status: s(st?.yomitan_connected ?? false),
 				optional: true,
 				helpUrl: null,
-				action: openAnkiModal,
+				action: () => openSettings('anki'),
 				actionText: 'Configure URL'
 			},
 			{
@@ -117,7 +110,7 @@
 				status: s(count > 1),
 				optional: true,
 				helpUrl: null,
-				action: openFrequencyModal,
+				action: () => openSettings('frequency'),
 				actionText: '+ Install Dictionary'
 			}
 		];

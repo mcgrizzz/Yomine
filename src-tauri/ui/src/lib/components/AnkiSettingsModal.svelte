@@ -1,18 +1,11 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import Icon from './Icon.svelte';
 	import Popover from './Popover.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
 	import * as ipc from '$lib/ipc';
-	import {
-		ankiFocus,
-		ankiModalOpen,
-		defaultSettings,
-		settings,
-		saveAnkiSettings
-	} from '$lib/stores';
+	import { ankiFocus, defaultSettings, settings, saveAnkiSettings } from '$lib/stores';
 
 	type Draft = Pick<
 		ipc.SettingsData,
@@ -48,7 +41,7 @@
 		};
 	}
 	const form = settingsDraft<Draft>({
-		open: ankiModalOpen,
+		page: 'anki',
 		initial: {
 			anki_connection: { host: '', port: 0, api_key: '' },
 			anki_model_mappings: {},
@@ -124,7 +117,7 @@
 	);
 
 	$effect(() => {
-		if (!$ankiModalOpen) return;
+		if (!form.open) return;
 		untrack(hydrate);
 		return () => {
 			ankiGeneration++;
@@ -556,7 +549,7 @@
 				snapshot.yomitan_url.trim(),
 				snapshot.anki_connection
 			);
-			ankiModalOpen.set(false);
+			form.close();
 		} catch (error) {
 			saveError = `Could not save settings: ${String(error)}`;
 		} finally {
@@ -711,16 +704,26 @@
 	>
 {/snippet}
 
-<Modal
-	open={$ankiModalOpen}
+<SettingsPage
 	title={editingModel ? `${editingModel} - Note Type` : 'Anki'}
-	width="min(760px, 94%)"
-	page
+	{form}
 	onback={editingModel ? closeEditor : undefined}
-	onclose={() => {
-		if (!saving) form.request();
-	}}
-	oninteract={form.disarm}
+	invalid={!validPort}
+	busy={saving}
+	submits="anki-settings-form"
+	oncancel={revert}
+	restore={editingModel
+		? {
+				label: 'Reset Note Type',
+				title: `Set ${editingModel}'s fields to the ones Yomine detects. Other note types and settings are kept.`,
+				run: () => editingModel && resetMapping(editingModel)
+			}
+		: {
+				label: 'Reset Anki Settings',
+				title:
+					'Restore connection settings, the Yomitan URL, all note types, and the comprehension interval to defaults.',
+				run: restoreDefault
+			}}
 >
 	<form
 		id="anki-settings-form"
@@ -1030,29 +1033,10 @@
 			{/if}
 		</fieldset>
 	</form>
-	{#snippet footer()}
+	{#snippet note()}
 		{#if saveError}<p class="save-error error" role="alert">{saveError}</p>{/if}
-		<SettingsFooter
-			{form}
-			invalid={!validPort}
-			busy={saving}
-			submits="anki-settings-form"
-			oncancel={revert}
-			restore={editingModel
-				? {
-						label: 'Reset Note Type',
-						title: `Set ${editingModel}'s fields to the ones Yomine detects. Other note types and settings are kept.`,
-						run: () => editingModel && resetMapping(editingModel)
-					}
-				: {
-						label: 'Reset Anki Settings',
-						title:
-							'Restore connection settings, the Yomitan URL, all note types, and the comprehension interval to defaults.',
-						run: restoreDefault
-					}}
-		/>
 	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	form {
