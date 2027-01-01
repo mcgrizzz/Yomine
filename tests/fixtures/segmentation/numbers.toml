@@ -120,3 +120,12 @@ segments = [
 	{ surface = "１組", reading = "いちくみ" },
 	{ surface = "だ" },
 ]
+
+[[case]]
+name = "the counter of 5日間 is にちかん as a term"
+text = "5日間休む"
+segments = [
+	{ surface = "5日間", reading = "いつかかん" },
+	{ surface = "休む" },
+]
+terms = [{ surface = "日間", reading = "にちかん" }]

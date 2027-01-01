@@ -251,7 +251,11 @@ fn read_day(before: &str, last: &mut UnidicToken, plain: &str, counter: &mut Uni
     tag_counter(counter, native.is_none() || counter.surface == "日間");
     let number = native.or_else(|| with_ending(plain, &[("キュウ", "ク")]));
     set_reading(last, number.unwrap_or_else(|| plain.into()));
-    set_reading(counter, if counter.surface == "日間" { format!("{day}カン") } else { day.into() });
+    set_reading(counter, day.into());
+    if counter.surface == "日間" {
+        counter.surface_hatsuon.push_str("カン");
+        counter.lemma_hatsuon = "ニチカン".into();
+    }
 }
 
 fn clipped(number: &str, counter: &str, foreign: bool) -> Option<String> {
