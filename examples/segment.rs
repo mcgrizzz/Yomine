@@ -15,6 +15,7 @@ use yomine::{
         token_dictionary::DictType,
     },
     segmentation::{
+        numbers::full_width_digits,
         rule_matcher::parse_into_words,
         token_models::{
             RawToken,
@@ -38,7 +39,7 @@ fn main() {
     let tokenizer = init_vibrato(&DictType::Unidic, None).expect("UniDic tokenizer unavailable");
 
     let mut worker = tokenizer.new_worker();
-    worker.reset_sentence(&text);
+    worker.reset_sentence(full_width_digits(&text));
     worker.tokenize();
 
     println!("== raw vibrato features ==");

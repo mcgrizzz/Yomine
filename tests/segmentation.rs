@@ -410,3 +410,66 @@ fn segmentation_fixtures() {
     assert!(report.is_empty(), "segmentation regressions ({case_count} cases run):{report}");
     println!("segmentation fixtures: {case_count} cases passed");
 }
+
+#[test]
+fn numbers_in_digits_fit_their_counters() {
+    let tok = tokenizer().expect("number readings require UniDic");
+    let manager = build_manager(&[]);
+    for (number, rest, reading) in [
+        ("20分", "待った", "にじゅっぷん"),
+        ("15分", "待った", "じゅうごふん"),
+        ("5分", "待った", "ごふん"),
+        ("0時", "に寝る", "れいじ"),
+        ("7時", "に寝る", "しちじ"),
+        ("9時", "に寝る", "くじ"),
+        ("19時", "に寝る", "じゅうくじ"),
+        ("4月", "から行く", "しがつ"),
+        ("9月", "10日", "くがつ"),
+        ("10月", "に行く", "じゅうがつ"),
+        ("3日", "5時に行く", "みっか"),
+        ("20日", "に行く", "はつか"),
+        ("24日", "に行く", "にじゅうよっか"),
+        ("30日", "に行く", "さんじゅうにち"),
+        ("5日間", "休む", "いつかかん"),
+        ("4人", "で行く", "よにん"),
+        ("14人", "で行く", "じゅうよにん"),
+        ("4年生", "の妹", "よねんせい"),
+        ("7階", "に住む", "ななかい"),
+        ("10冊", "ある", "じゅっさつ"),
+        ("11本", "ある", "じゅういっぽん"),
+        ("100本", "ある", "ひゃっぽん"),
+        ("１位", "になった", "いちい"),
+        ("10分", "の１", "じゅうぶん"),
+        ("0", "から始める", "ぜろ"),
+    ] {
+        let text = format!("今度{number}{rest}");
+        let mut sentences = vec![Sentence {
+            id: 0,
+            source_id: 0,
+            text: text.clone(),
+            readings: Vec::new(),
+            text_with_readings: None,
+            segments: Vec::new(),
+            timestamp: None,
+            comprehension: 0.0,
+        }];
+        let terms = extract_words(tok.new_worker(), &mut sentences, &manager);
+        let read: Vec<(&str, &str)> = sentences[0]
+            .segments
+            .iter()
+            .map(|(reading, _, start, end)| (&text[*start..*end], reading.as_str()))
+            .collect();
+        assert!(read.contains(&(number, reading)), "{number} in {read:?}");
+        for term in &terms {
+            if term.lemma_form == "分" && reading != "じゅうぶん" {
+                assert_eq!(term.lemma_reading, "ふん", "{text}");
+            }
+            let start = term.sentence_references[0].1;
+            assert!(
+                text[start..].starts_with(&term.surface_form),
+                "{} in {text}",
+                term.surface_form
+            );
+        }
+    }
+}

@@ -18,6 +18,10 @@ use wana_kana::{
 use super::{
     names,
     nbest::rescue_words,
+    numbers::{
+        full_width_digits,
+        restore_digits,
+    },
     phrases::{
         self,
         Rejected,
@@ -276,7 +280,8 @@ fn analyze_text(
     manager: &FrequencyManager,
     options: &TermOptions,
 ) -> Vec<Word> {
-    worker.reset_sentence(text);
+    let read = full_width_digits(text);
+    worker.reset_sentence(&read);
     worker.tokenize();
     let mut tokens: Vec<UnidicToken> = worker
         .token_iter()
@@ -304,7 +309,8 @@ fn analyze_text(
     let mut words = parse_into_words(tokens).unwrap_or_default();
     unvoice_initial_sounds(&mut words);
     let words = reparse_katakana_speech(worker, words, manager);
-    let mut words = rescue_words(worker, text, words, manager);
+    let mut words = rescue_words(worker, &read, words, manager);
+    restore_digits(&mut words, text, &read);
     let given = read_as_given(worker, text, &mut words, given, manager);
     read_ties_as_commoner(worker, &mut words, &given, manager);
     let mut words =
@@ -449,13 +455,16 @@ fn read_contracted_prohibitive(words: &mut [Word]) {
     }
 }
 
-/// UniDic often reads 一日 as ついたち, the 1st, which it is only after a month (四月一日);
+/// UniDic often reads 一日 as ついたち, the 1st, which it is only after a month (四月一日, 毎月一日);
 /// elsewhere it is いちにち (今日一日).
 fn read_one_day(tokens: &mut [UnidicToken]) {
     for i in 0..tokens.len() {
-        let after_month = i > 0 && tokens[i - 1].surface == "月";
+        let after_month = i > 0 && tokens[i - 1].surface.ends_with('月');
         let token = &mut tokens[i];
-        if token.surface == "一日" && token.surface_hatsuon == "ツイタチ" && !after_month {
+        if matches!(token.surface.as_str(), "一日" | "１日")
+            && token.surface_hatsuon == "ツイタチ"
+            && !after_month
+        {
             token.surface_hatsuon = "イチニチ".into();
             token.lemma_hatsuon = "イチニチ".into();
         }
