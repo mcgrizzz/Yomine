@@ -502,6 +502,36 @@ button.badge-soft:hover:not(:disabled) {
 	white-space: nowrap;
 }
 
+.detail-top,
+.detail-line,
+.detail-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.detail-top {
+	align-items: flex-start;
+	gap: 1rem;
+}
+.detail-names {
+	flex: 1;
+	min-width: 0;
+}
+.detail-names h1 {
+	margin: 0;
+	font-size: 1.6rem;
+	line-height: 1.35;
+}
+.detail-actions {
+	flex-shrink: 0;
+	gap: 0;
+}
+.detail-facts {
+	margin: 0;
+	font-size: 0.875rem;
+	color: var(--quiet);
+	font-variant-numeric: tabular-nums;
+}
 .hint {
 	margin: 0;
 	font-size: 0.8rem;

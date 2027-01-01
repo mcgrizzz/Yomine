@@ -276,6 +276,15 @@ export interface PoolMine {
 
 export type PoolPickMode = 'pool' | 'per_video';
 
+export interface LibraryGroup {
+	id: string;
+	name: string;
+	/** Library item and book keys, including any that can't be found now. */
+	items: string[];
+	/** Keys taken out while a folder they came from stays in, which would add them back. */
+	excluded: string[];
+}
+
 export interface SettingsData {
 	anki_model_mappings: Record<string, FieldMapping>;
 	anki_connection: AnkiConnectionSettings;
@@ -301,6 +310,7 @@ export interface SettingsData {
 	asbplayer_poll_secs: number;
 	auto_mine: AutoMine;
 	pool: PoolMine;
+	library_groups: LibraryGroup[];
 	auto_review: boolean;
 	font_scale: number;
 	definition_scale: number;

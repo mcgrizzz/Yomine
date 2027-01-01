@@ -16,5 +16,6 @@ export * from './hydrate';
 export * from './batches';
 export * from './auto';
 export * from './library';
+export * from './groups';
 export * from './pool';
 export * from './view';

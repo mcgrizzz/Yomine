@@ -15,6 +15,7 @@ import { clearSelection, selectedTerms } from './selection';
 import { settingsHidden } from './modals';
 import { autoMode, onNewVideo } from './auto';
 import { loadLastBatch } from './batches';
+import { followLibraryMatches } from './groups';
 import { openLibrary, refreshLibrary } from './library';
 import { refreshSetupStatus } from './setup';
 
@@ -126,6 +127,7 @@ export async function hydrate(): Promise<void> {
 	settings.set(loadedSettings);
 	posEnabled.set({ ...loadedSettings.pos_filters });
 	jlptEnabled.set({ ...loadedSettings.jlpt_filters });
+	followLibraryMatches();
 	openLibrary();
 
 	const [catalog, currentFile, player, anki, summary] = await batch;

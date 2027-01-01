@@ -7,6 +7,7 @@
 		autoReview,
 		closeFile,
 		fileResult,
+		groups,
 		harvestStage,
 		harvestUnmined,
 		languageToolsStatus,
@@ -21,6 +22,7 @@
 		openAsbplayerModal,
 		openBatchHistory,
 		openDataFolder,
+		openedGroup,
 		openedItem,
 		openExternal,
 		openFolder,
@@ -89,10 +91,13 @@
 	});
 
 	const insideLibrary = $derived(
-		$shownView === 'library' && $library.items.some((i) => i.key === $openedItem)
+		$shownView === 'library' &&
+			($library.items.some((i) => i.key === $openedItem) ||
+				$groups.some((g) => g.id === $openedGroup))
 	);
 	function showLibrary() {
 		openedItem.set(null);
+		openedGroup.set(null);
 		activeView.set('library');
 	}
 

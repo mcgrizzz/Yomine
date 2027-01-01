@@ -21,6 +21,8 @@
 		closeTemporary,
 		confirming,
 		confirmSuggestions,
+		createGroup,
+		groups,
 		library,
 		libraryChecking,
 		libraryFilter,
@@ -36,6 +38,7 @@
 		mediaSuggestions,
 		openAndProcessFile,
 		openAsbplayerModal,
+		openedGroup,
 		openedItem,
 		openFolder,
 		openRecentFile,
@@ -50,7 +53,12 @@
 		type LibraryFilter
 	} from '$lib/stores';
 	import { textMatches } from '$lib/table';
+	import BookList from './BookList.svelte';
 	import BrowserStrip from './BrowserStrip.svelte';
+	import GroupCard from './GroupCard.svelte';
+	import GroupDetail from './GroupDetail.svelte';
+	import GroupMenu from './GroupMenu.svelte';
+	import GroupNameForm from './GroupNameForm.svelte';
 	import HarvestTray from './HarvestTray.svelte';
 	import Icon from './Icon.svelte';
 	import LibraryCard from './LibraryCard.svelte';
@@ -66,11 +74,13 @@
 		['all', 'All'],
 		['show', 'Shows'],
 		['film', 'Films'],
-		['book', 'Books']
+		['book', 'Books'],
+		['group', 'Groups']
 	];
 
 	const items = $derived($library.items);
 	const opened = $derived(items.find((i) => i.key === $openedItem) ?? null);
+	const group = $derived($groups.find((g) => g.id === $openedGroup) ?? null);
 	const search = $derived($librarySearch.trim());
 
 	const matches = (item: LibraryItem) =>
@@ -80,6 +90,10 @@
 		rowsOf(item).some((r) => r.video && textMatches(baseName(r.video.path), search));
 	const shown = $derived(
 		items.filter((i) => ($libraryFilter === 'all' || i.kind === $libraryFilter) && matches(i))
+	);
+	const isGroups = $derived($libraryFilter === 'group');
+	const shownGroups = $derived(
+		isGroups ? $groups.filter((g) => search === '' || textMatches(g.name, search)) : []
 	);
 	const named = (entries: RecentFileEntry[]) =>
 		withoutCopies(entries).filter(
@@ -104,8 +118,13 @@
 	const guesses = $derived(guessed.suggested.reduce((n, s) => n + s.files.length, 0));
 	const guessedTitle = ({ work }: Suggestion) => titlesOf(work, $titleLanguage).title;
 
-	const selectable = $derived(shown.flatMap((i) => harvestable(rowsOf(i))));
-	const selected = $derived(selectable.filter((v) => $pickedVideos.has(v.path)).length);
+	const selectable = $derived(
+		isGroups
+			? [...new Map(shownGroups.flatMap((g) => g.videos).map((v) => [v.path, v])).values()]
+			: shown.flatMap((i) => harvestable(rowsOf(i)))
+	);
+	const picked = $derived(selectable.filter((v) => $pickedVideos.has(v.path)));
+	const pickedKeys = $derived([...new Set(picked.map((v) => v.show))]);
 
 	const upNext = $derived.by(() => {
 		for (const item of items) {
@@ -118,6 +137,11 @@
 
 	const roots = $derived($settings?.pool.roots ?? []);
 	let managing = $state(false);
+	let naming = $state(false);
+	function nameGroup() {
+		libraryFilter.set('group');
+		naming = true;
+	}
 
 	const busy = $derived(
 		$libraryListing
@@ -159,6 +183,8 @@
 
 {#if opened}
 	<LibraryDetail item={opened} />
+{:else if group}
+	<GroupDetail {group} />
 {:else}
 	<div class="tools" bind:clientWidth={toolsWidth}>
 		<div class="filter-pills" role="group" aria-label="Show">
@@ -185,17 +211,27 @@
 			{/if}
 		</label>
 		<span class="actions">
-			{#if selected > 0}
+			{#if picked.length > 0}
 				<span
 					class={toolsWidth < ROOM_FOR_COUNT ? 'visually-hidden' : 'count'}
 					role="status"
-					title="{selected} of the {selectable.length} videos shown">{selected} selected</span
+					title="{picked.length} of the {selectable.length} videos shown"
+					>{picked.length} selected</span
 				>
 				<button
 					class="btn-ghost"
 					title="Unselects what's shown here. Anything the filter or search hides stays selected."
 					onclick={() => pickVideos(selectable, false)}>Select none</button
 				>
+				{#if !isGroups}
+					<GroupMenu
+						selection
+						keys={pickedKeys}
+						what={pickedKeys.length === 1
+							? 'the selected item'
+							: `the ${pickedKeys.length} selected items`}
+					/>
+				{/if}
 			{:else}
 				<button
 					class="btn-ghost"
@@ -203,6 +239,9 @@
 					title="Selects every video of what's shown here that can be harvested"
 					onclick={() => pickVideos(selectable, true)}>Select all</button
 				>
+			{/if}
+			{#if isGroups}
+				<button class="btn-ghost" onclick={nameGroup}><Icon name="plus" />New group</button>
 			{/if}
 			<Popover label="View" icon="view">
 				<div class="view">
@@ -249,6 +288,9 @@
 					>
 					<button class="pop-item" onclick={() => run(addFolder)}
 						><Icon name="folder-add" /> Add folder…</button
+					>
+					<button class="pop-item" onclick={() => run(nameGroup)}
+						><Icon name="groups" /> New group…</button
 					>
 					{#if $playerStatus.ws_clients > 0}
 						<button class="pop-item" onclick={() => run(openAsbplayerModal)}
@@ -308,7 +350,36 @@
 			</button>
 		{/if}
 
-		{#if shown.length > 0}
+		{#if isGroups}
+			{#if naming}
+				<div class="naming">
+					<GroupNameForm
+						action="Create"
+						autofocus
+						onsave={(name) => {
+							naming = false;
+							librarySearch.set('');
+							void createGroup(name);
+						}}
+						oncancel={() => (naming = false)}
+					/>
+				</div>
+			{/if}
+			{#if shownGroups.length > 0}
+				<Shelf>
+					{#each shownGroups as group (group.id)}
+						<li><GroupCard {group} list={$libraryLayout === 'list'} /></li>
+					{/each}
+				</Shelf>
+			{:else if $groups.length > 0}
+				<div class="empty"><p>Nothing here matches.</p></div>
+			{:else if !naming}
+				<div class="empty">
+					<p>Groups keep shows, films and books together, so you can harvest them in one click.</p>
+					<button class="btn-secondary" onclick={nameGroup}><Icon name="plus" />New group</button>
+				</div>
+			{/if}
+		{:else if shown.length > 0}
 			<Shelf>
 				{#each shown as item (item.key)}
 					<li><LibraryCard {item} list={$libraryLayout === 'list'} /></li>
@@ -344,11 +415,7 @@
 		{#if books.length > 0}
 			<section class="files">
 				{#if $libraryFilter === 'all'}<h2>Books</h2>{/if}
-				<ul>
-					{#each books as entry (recentKey(entry))}
-						<li><RecentCard {entry} showBadge onopen={() => void openRecentFile(entry)} /></li>
-					{/each}
-				</ul>
+				<BookList {books} />
 			</section>
 		{/if}
 
@@ -517,6 +584,10 @@
 	.continue:hover .resume,
 	.continue:focus-visible .resume {
 		color: var(--accent-text);
+	}
+	.naming {
+		max-width: 26rem;
+		margin-bottom: 1rem;
 	}
 	.empty {
 		display: grid;
