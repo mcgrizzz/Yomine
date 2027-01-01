@@ -1,114 +1,60 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { comprehensionColor } from '$lib/comprehension';
 	import {
-		hydrate,
-		openAndProcessFile,
-		openFolder,
-		openRecentFile,
-		openAsbplayerModal,
-		asbContext,
-		playerStatus,
-		languageToolsStatus,
-		overlay,
-		initProgress,
-		fileResult,
-		visibleTerms,
-		autoSkippedCount,
-		setShowAutoSkipped,
-		clearTableFilters,
-		posCatalog,
-		posEnabled,
-		openPosModal,
-		recentFiles,
 		dragHovering,
+		fileResult,
+		hydrate,
+		initProgress,
+		languageToolsStatus,
 		lastError,
 		notice,
-		ankiFilterActive,
-		refreshTerms,
+		overlay,
 		refreshMinedState,
-		queuedCount,
-		settings,
-		ankiStatus,
-		yomitanReachable,
-		backgroundTab,
-		miningMode,
-		localVideo,
-		pairVideo,
-		switchSubtitleTrack,
-		openBrowseModal,
-		mediaMatch
+		refreshTerms,
+		rescanLibrary,
+		shownView
 	} from '$lib/stores';
-	import { showAutoSkipped } from '$lib/stores/knowledgeView';
-	import BatchRecovery from '$lib/components/BatchRecovery.svelte';
-	import CloseGuard from '$lib/components/CloseGuard.svelte';
-	import TopBar from '$lib/components/TopBar.svelte';
-	import TermTable from '$lib/components/TermTable.svelte';
-	import TableControls from '$lib/components/TableControls.svelte';
-	import IgnoreListModal from '$lib/components/IgnoreListModal.svelte';
-	import WebsocketSettingsModal from '$lib/components/WebsocketSettingsModal.svelte';
-	import MatchingSettingsModal from '$lib/components/MatchingSettingsModal.svelte';
-	import MiningSettingsModal from '$lib/components/MiningSettingsModal.svelte';
-	import AppearanceModal from '$lib/components/AppearanceModal.svelte';
 	import AboutModal from '$lib/components/AboutModal.svelte';
 	import AnkiSettingsModal from '$lib/components/AnkiSettingsModal.svelte';
-	import SettingsWindow from '$lib/components/SettingsWindow.svelte';
-	import LocalMediaModal from '$lib/components/LocalMediaModal.svelte';
+	import AppearanceModal from '$lib/components/AppearanceModal.svelte';
+	import AsbplayerModal from '$lib/components/AsbplayerModal.svelte';
+	import AutoModeModal from '$lib/components/AutoModeModal.svelte';
+	import BatchRecovery from '$lib/components/BatchRecovery.svelte';
+	import CloseGuard from '$lib/components/CloseGuard.svelte';
+	import EpubChapterPickerModal from '$lib/components/EpubChapterPickerModal.svelte';
+	import FileView from '$lib/components/FileView.svelte';
+	import FrequencyAnalyzerModal from '$lib/components/FrequencyAnalyzerModal.svelte';
 	import FrequencyWeightsModal from '$lib/components/FrequencyWeightsModal.svelte';
+	import HarvestRunView from '$lib/components/HarvestRunView.svelte';
+	import Icon from '$lib/components/Icon.svelte';
+	import IgnoreListModal from '$lib/components/IgnoreListModal.svelte';
+	import LibraryView from '$lib/components/LibraryView.svelte';
+	import LocalMediaModal from '$lib/components/LocalMediaModal.svelte';
+	import MatchingSettingsModal from '$lib/components/MatchingSettingsModal.svelte';
+	import MiningSettingsModal from '$lib/components/MiningSettingsModal.svelte';
 	import PosFiltersModal from '$lib/components/PosFiltersModal.svelte';
+	import ProfilesModal from '$lib/components/ProfilesModal.svelte';
+	import SettingsWindow from '$lib/components/SettingsWindow.svelte';
 	import SetupBanner from '$lib/components/SetupBanner.svelte';
 	import SetupChecklistModal from '$lib/components/SetupChecklistModal.svelte';
-	import ProfilesModal from '$lib/components/ProfilesModal.svelte';
-	import FrequencyAnalyzerModal from '$lib/components/FrequencyAnalyzerModal.svelte';
-	import AsbplayerModal from '$lib/components/AsbplayerModal.svelte';
 	import TextFiltersModal from '$lib/components/TextFiltersModal.svelte';
-	import BrowseFilesModal from '$lib/components/BrowseFilesModal.svelte';
-	import EpubChapterPickerModal from '$lib/components/EpubChapterPickerModal.svelte';
-	import KnowledgeSummary from '$lib/components/KnowledgeSummary.svelte';
-	import AutoModeModal from '$lib/components/AutoModeModal.svelte';
-	import PoolModal from '$lib/components/PoolModal.svelte';
-	import AutoModeToggle from '$lib/components/AutoModeToggle.svelte';
-	import MineAbility from '$lib/components/MineAbility.svelte';
-	import QueueStepper from '$lib/components/QueueStepper.svelte';
-	import RecentCard from '$lib/components/RecentCard.svelte';
-	import ContinueCard from '$lib/components/ContinueCard.svelte';
-	import Icon from '$lib/components/Icon.svelte';
-	import MediaMatchChip from '$lib/components/MediaMatchChip.svelte';
-	import { mediaTitle } from '$lib/media';
-	import { filename, inMode, modeLabel, recentKey } from '$lib/recents';
+	import TopBar from '$lib/components/TopBar.svelte';
+	import WebsocketSettingsModal from '$lib/components/WebsocketSettingsModal.svelte';
 
 	onMount(hydrate);
 
-	const modeRecents = $derived(
-		$recentFiles.filter((entry) => inMode(entry, $miningMode)).slice(0, 8)
-	);
-
-	const followOn = $derived(
-		($settings?.asbplayer_follow_new_media ?? false) ||
-			($settings?.asbplayer_follow_active_tab ?? true)
-	);
-	const minesActiveTab = $derived(
-		$playerStatus.mode === 'asbplayer' &&
-			$playerStatus.ws_clients > 0 &&
-			($fileResult?.source_file.file_type === 'SRT' || $fileResult?.source_file.file_type === 'SSA')
-	);
-	const timed = $derived(
-		$fileResult?.source_file.file_type === 'SRT' || $fileResult?.source_file.file_type === 'SSA'
-	);
-	const matched = $derived($mediaMatch?.matched_by === 'suggested' ? null : $mediaMatch);
 	const toolsError = $derived(
 		typeof $languageToolsStatus === 'object' ? $languageToolsStatus.error : null
 	);
 
 	function onKeydown(e: KeyboardEvent) {
-		if (e.key === 'F5' || ((e.key === 'r' || e.key === 'R') && (e.ctrlKey || e.metaKey))) {
-			e.preventDefault();
-			void refreshTerms();
-		}
+		if (e.key !== 'F5' && !(e.key.toLowerCase() === 'r' && (e.ctrlKey || e.metaKey))) return;
+		e.preventDefault();
+		if ($shownView === 'file') void refreshTerms();
+		if ($shownView === 'library') void rescanLibrary();
 	}
 </script>
 
-<PoolModal />
 <BatchRecovery />
 <CloseGuard />
 
@@ -121,267 +67,32 @@
 	<main class="app-main">
 		{#if toolsError}
 			<p class="error">Failed to load language tools: {toolsError}</p>
-		{:else if $fileResult}
-			{@const pct = $fileResult.file_comprehension * 100}
-			{@const total = $fileResult.total_terms}
-			{@const known = total - $fileResult.terms.length}
-			<div class="header-row">
-				<div class="header-left">
-					<div class="title-row">
-						<QueueStepper />
-						<h2
-							class="title"
-							lang={matched ? 'ja' : undefined}
-							title={[
-								matched?.work.title,
-								matched?.episode_title,
-								$fileResult.source_file.title,
-								filename($fileResult.source_file.original_file)
-							]
-								.filter(Boolean)
-								.join('\n')}
-						>
-							{matched ? mediaTitle(matched) : $fileResult.source_file.title}
-						</h2>
-						{#if $fileResult.source_file.epub_label}
-							<span class="selection-label" title={$fileResult.source_file.epub_label}
-								>{$fileResult.source_file.epub_label}</span
-							>
-						{/if}
-						<span class="chips">
-							{#if timed || $mediaMatch}
-								<MediaMatchChip
-									fingerprint={$fileResult.batch_source.fingerprint}
-									match={$mediaMatch}
-									fileTitle={$fileResult.source_file.title}
-								/>
-							{/if}
-							{#if $fileResult.subtitle_tracks.length > 1}
-								<select
-									class="track"
-									title="Subtitles loaded from this video"
-									aria-label="Subtitle track"
-									value={$fileResult.subtitle_track}
-									onchange={(e) => switchSubtitleTrack(e.currentTarget.value)}
-								>
-									{#each $fileResult.subtitle_tracks as track (track.id)}
-										<option value={track.id} disabled={track.path === null}
-											>{track.label}{track.path === null
-												? ` (${track.unusable})`
-												: `, ${track.lines} lines`}</option
-										>
-									{/each}
-								</select>
-							{/if}
-							{#if $miningMode === 'local'}
-								{#if $localVideo && $fileResult.subtitle_tracks.length === 0}
-									<button
-										class="badge-soft ok"
-										title={`Audio and screenshots are cut from ${$localVideo}. Click to pair a different video.`}
-										onclick={() => pairVideo()}
-										><span class="status-dot"></span>Video<Icon name="swap" size={12} /></button
-									><button
-										class="btn-icon btn-sm unpair"
-										title="Unpair the video"
-										aria-label="Unpair the video"
-										onclick={() => pairVideo(true)}><Icon name="x" size={12} /></button
-									>
-								{:else if !$localVideo && timed}
-									<button
-										class="badge-soft warn"
-										title="Pick the video these subtitles belong to, so mined cards get its audio and a screenshot"
-										onclick={() => pairVideo()}><span class="status-dot"></span>Pair video…</button
-									>
-								{/if}
-								{#if timed}
-									{@const note = $ankiStatus.connected && $yomitanReachable}
-									<MineAbility {note} media={note && $localVideo !== null} />
-								{/if}
-							{:else}
-								{#if followOn && $asbContext.has_active_tab && !$asbContext.active_has_subtitles}
-									<span
-										class="badge-soft warn"
-										title="Follow can't switch until subtitles are loaded on the active video in asbplayer"
-										><span class="status-dot"></span>No subtitles on active video</span
-									>
-								{/if}
-								{#if $asbContext.loaded_from_asbplayer && !$asbContext.loaded_has_subtitles}
-									<button
-										class="badge-soft warn"
-										title="asbplayer has no subtitles loaded on this video — cards will mine without audio/screenshot. Click to open the picker."
-										onclick={openAsbplayerModal}
-										><span class="status-dot"></span>No subtitles in asbplayer<Icon
-											name="swap"
-											size={12}
-										/></button
-									>
-								{:else if $asbContext.loaded_from_asbplayer && $asbContext.loaded_is_active}
-									<button
-										class="badge-soft ok"
-										title="Mining captures media from this video — it's asbplayer's active tab. Click to open the video picker."
-										onclick={openAsbplayerModal}
-										><span class="status-dot"></span>Active tab<Icon
-											name="swap"
-											size={12}
-										/></button
-									>
-								{:else if $asbContext.loaded_from_asbplayer}
-									<button
-										class="badge-soft danger"
-										title="This video's tab isn't active, so mined cards get no audio or screenshot (asbplayer records the visible tab). Switch to its tab before mining. Click to open the video picker."
-										onclick={openAsbplayerModal}
-										><span class="status-dot"></span>Background tab<Icon
-											name="swap"
-											size={12}
-										/></button
-									>
-								{:else if minesActiveTab}
-									<button
-										class="badge-soft warn"
-										title="These subtitles aren't bound to a video — mining captures from whatever tab is active in asbplayer. Click to pick one."
-										onclick={openAsbplayerModal}
-										><span class="status-dot"></span>Mines active tab<Icon
-											name="swap"
-											size={12}
-										/></button
-									>
-								{/if}
-								{#if $asbContext.loaded_from_asbplayer || minesActiveTab}
-									{@const note = $ankiStatus.connected && $yomitanReachable}
-									<MineAbility
-										{note}
-										media={note &&
-											!$backgroundTab &&
-											!($asbContext.loaded_from_asbplayer && !$asbContext.loaded_has_subtitles)}
-									/>
-								{/if}
-							{/if}
-						</span>
-					</div>
-					{#if $ankiFilterActive && $fileResult.sentences.length > 0}
-						<p
-							class="comprehension"
-							style:color={comprehensionColor(pct)}
-							title="Overall estimated comprehension across all sentences"
-						>
-							Comprehension estimate: {pct.toFixed(1)}%
-						</p>
-					{/if}
-					<p class="counts">
-						{$visibleTerms.length} shown
-						{#if known > 0}
-							· <span
-								class="excluded"
-								title={`Ignore list: ${$fileResult.ignored_terms}\nAnki filtered: ${known - $fileResult.ignored_terms}`}
-								>{known} excluded</span
-							>
-						{/if}
-						· {total} total
-					</p>
-				</div>
-				<div class="header-right">
-					<AutoModeToggle />
-					<KnowledgeSummary />
-				</div>
-			</div>
-			<TableControls />
-			<div class="table-scroll" class:bulk-open={$queuedCount > 0}>
-				{#if $visibleTerms.length === 0}
-					{@const posNarrowed = $posCatalog.some((p) => $posEnabled[p.key] === false)}
-					<div class="landing empty">
-						{#if $fileResult.terms.length === 0}
-							<h1 class="landing-title">Nothing left to mine</h1>
-							<p class="landing-jp">もう掘るものがありません</p>
-							<p class="landing-hint">
-								Every term in this file is already in Anki or on your ignore list.
-							</p>
-							<div class="landing-actions">
-								<button class="btn-primary" onclick={openAndProcessFile}>Open file…</button>
-							</div>
-						{:else}
-							<h1 class="landing-title">Your filters are hiding everything</h1>
-							<p class="landing-jp">ちょっと絞り込みすぎたみたいです。</p>
-							<p class="landing-hint">
-								{$fileResult.terms.length} terms in this file, none of them shown.
-							</p>
-							<div class="landing-actions">
-								<button class="btn-primary" onclick={clearTableFilters}>Clear filters</button>
-								{#if posNarrowed}
-									<button class="btn-secondary" onclick={openPosModal}>
-										Part of Speech Filters…
-									</button>
-								{/if}
-								{#if $autoSkippedCount > 0 && !$showAutoSkipped}
-									<button class="btn-secondary" onclick={() => setShowAutoSkipped(true)}>
-										Show Auto Mode Skips
-									</button>
-								{/if}
-							</div>
-						{/if}
-					</div>
-				{:else}
-					<TermTable terms={$visibleTerms} sentences={$fileResult.sentences} />
-				{/if}
-			</div>
+		{:else if $shownView === 'file' && $fileResult}
+			<FileView file={$fileResult} />
+		{:else if $shownView === 'harvest'}
+			<HarvestRunView />
 		{:else}
-			<div class="landing">
-				<h1 class="landing-title">No File Loaded</h1>
-				<p class="landing-jp">ファイルがまだ読み込まれていません</p>
-				<p class="landing-hint">You can drag and drop a file at any time to load it.</p>
-				<div class="landing-actions">
-					<button class="btn-primary" onclick={openAndProcessFile}>Open file…</button>
-					<button class="btn-secondary" onclick={openFolder}>Open folder…</button>
-					{#if $miningMode === 'asbplayer' && $playerStatus.ws_clients > 0}
-						<button class="btn-secondary" onclick={openAsbplayerModal}>Load from asbplayer</button>
-					{/if}
-					<AutoModeToggle />
-				</div>
-
-				{#if $recentFiles.length > 0}
-					<section class="recents">
-						{#if $miningMode === 'local'}<ContinueCard />{/if}
-						<div class="recents-head">
-							<h2 class="recents-title">
-								Recent in {modeLabel($miningMode)}
-							</h2>
-							<button class="btn-ghost btn-sm" onclick={openBrowseModal}
-								>Browse all files<Icon name="right" size={13} /></button
-							>
-						</div>
-						{#if modeRecents.length === 0}
-							<p class="recents-empty">Nothing opened in {modeLabel($miningMode)} yet.</p>
-						{/if}
-						<ul class="recents-list">
-							{#each modeRecents as entry (recentKey(entry))}
-								<li>
-									<RecentCard {entry} showBadge={false} onopen={() => openRecentFile(entry)} />
-								</li>
-							{/each}
-						</ul>
-					</section>
-				{/if}
-			</div>
+			<LibraryView />
 		{/if}
 	</main>
 
 	<SetupChecklistModal />
 	<ProfilesModal />
-	<IgnoreListModal />
 	<AsbplayerModal />
-	<AutoModeModal />
 	<AboutModal />
 	<SettingsWindow>
 		<AppearanceModal />
 		<AnkiSettingsModal />
 		<LocalMediaModal />
 		<WebsocketSettingsModal />
+		<AutoModeModal />
+		<FrequencyWeightsModal />
 		<MiningSettingsModal />
+		<PosFiltersModal />
+		<TextFiltersModal />
+		<IgnoreListModal />
 		<MatchingSettingsModal />
 	</SettingsWindow>
-	<FrequencyWeightsModal />
-	<PosFiltersModal />
-	<TextFiltersModal />
-	<BrowseFilesModal />
 	<EpubChapterPickerModal />
 	<FrequencyAnalyzerModal />
 
@@ -416,163 +127,6 @@
 </div>
 
 <style>
-	.header-row {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 1rem;
-		margin-bottom: 0.75rem;
-	}
-	.header-left {
-		min-width: 0;
-	}
-	.title-row {
-		display: flex;
-		align-items: baseline;
-		gap: 0.5rem;
-	}
-	.title {
-		min-width: 0;
-		margin: 0 0 0.25rem;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.header-right {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-		gap: 0.6rem;
-		flex-shrink: 0;
-	}
-	.selection-label {
-		font-size: 0.78rem;
-		color: var(--text-muted);
-		max-width: 28rem;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.chips {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-	.ok {
-		--tone: var(--success);
-	}
-	.warn {
-		--tone: var(--warning);
-	}
-	.danger {
-		--tone: var(--danger);
-	}
-	span.badge-soft {
-		cursor: help;
-	}
-	select.track {
-		max-width: 16rem;
-		padding: 0.05rem 0.4rem;
-		font-size: 0.75rem;
-	}
-	.unpair {
-		margin-left: -0.4rem;
-	}
-	.comprehension {
-		margin: 0 0 0.15rem;
-		font-size: 13px;
-		font-weight: 600;
-	}
-	.counts {
-		margin: 0 0 1rem;
-		font-size: 12px;
-		color: var(--text-muted);
-	}
-	.excluded {
-		cursor: help;
-	}
-	.table-scroll {
-		flex: 1 1 auto;
-		min-height: 0;
-		overflow-y: auto;
-	}
-	.table-scroll.bulk-open {
-		padding-bottom: 3.5rem;
-	}
-	.landing {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		text-align: center;
-		padding-top: 5rem;
-		height: 100%;
-		min-height: 0;
-	}
-	.landing.empty {
-		padding-top: 3rem;
-		height: auto;
-	}
-	.landing-title {
-		margin: 0;
-		font-size: 2rem;
-		font-weight: 700;
-		color: var(--accent-text);
-	}
-	.landing-jp {
-		margin: 0.25rem 0 0;
-		font-size: 1.125rem;
-		color: var(--text-muted);
-	}
-	.landing-hint {
-		margin: 0.25rem 0 0;
-		font-size: 0.75rem;
-		color: var(--text-muted);
-	}
-	.landing-actions {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 0.6rem;
-		margin-top: 1.25rem;
-	}
-	.recents {
-		margin-top: 2.5rem;
-		width: min(640px, 90%);
-		text-align: left;
-		flex: 1 1 auto;
-		min-height: 0;
-		display: flex;
-		flex-direction: column;
-	}
-	.recents-head {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 1rem;
-		margin-bottom: 0.5rem;
-	}
-	.recents-title {
-		margin: 0;
-		font-size: 0.85rem;
-		font-weight: 600;
-		color: var(--accent-text);
-	}
-	.recents-empty {
-		margin: 0;
-		font-size: 0.8rem;
-		color: var(--text-muted);
-	}
-	.recents-list {
-		list-style: none;
-		margin: 0;
-		padding: 0 0.4rem 0.5rem 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-		flex: 1 1 auto;
-		min-height: 0;
-		overflow-y: auto;
-	}
 	.error {
 		color: var(--danger);
 		overflow-y: auto;

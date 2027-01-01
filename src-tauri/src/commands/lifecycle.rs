@@ -254,21 +254,33 @@ pub fn save_user_themes(app: AppHandle, themes: Vec<UserTheme>) -> Result<(), St
     Ok(())
 }
 
+/// `current` with the fields in `patch`. These two change only through commands of their own.
+fn patched(
+    current: &SettingsData,
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<SettingsData, String> {
+    let mut settings = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    for (field, value) in patch {
+        if !["frequency_weights", "mining_mode"].contains(&field.as_str()) {
+            settings[field] = value;
+        }
+    }
+    serde_json::from_value(settings).map_err(|e| e.to_string())
+}
+
+/// Takes only the fields that changed: each window has a copy of the settings, and the rest of it
+/// can be older than what another has saved.
 #[tauri::command]
 pub fn save_settings(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,
-    player: State<'_, crate::player_task::PlayerHandle>,
-    mut settings: SettingsData,
+    patch: serde_json::Map<String, serde_json::Value>,
 ) -> Result<(), String> {
     let mut guard = state.lock().unwrap();
-    settings.frequency_weights = guard.settings.frequency_weights.clone();
+    let settings = patched(&guard.settings, patch)?;
     let summary_changed = guard.settings.anki_interval != settings.anki_interval;
     let terms_changed = guard.settings.term_options != settings.term_options;
     let connection_changed = guard.settings.anki_connection != settings.anki_connection;
-    if guard.settings.mining_mode != settings.mining_mode {
-        player.set_mode(settings.mining_mode);
-    }
     let matching_changed = summary_changed
         || connection_changed
         || guard.settings.anki_model_mappings != settings.anki_model_mappings;
@@ -297,4 +309,24 @@ pub fn save_settings(
     }
     let _ = app.emit(names::SETTINGS_CHANGED, settings);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_save_changes_only_the_fields_it_names() {
+        let settings = SettingsData {
+            theme_light: "latte".into(),
+            frequency_weights: [("JPDB".to_string(), Default::default())].into(),
+            ..Default::default()
+        };
+        let patch = json!({ "theme_dark": "dracula", "frequency_weights": {} });
+        let saved = patched(&settings, patch.as_object().unwrap().clone()).unwrap();
+        assert_eq!((saved.theme_dark.as_str(), saved.theme_light.as_str()), ("dracula", "latte"));
+        assert!(saved.frequency_weights.contains_key("JPDB"));
+    }
 }

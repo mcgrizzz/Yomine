@@ -5,7 +5,6 @@
 		answerMinedBefore,
 		autoMinedBefore,
 		autoMode,
-		currentQueue,
 		fileResult,
 		minedBeforeSummary,
 		playerBusy
@@ -15,9 +14,6 @@
 
 	let always = $state(false);
 	const verb = $derived($autoMode === 'review' ? 'Review' : 'Mine');
-	const hasNext = $derived(
-		$currentQueue !== null && $currentQueue.index + 1 < $currentQueue.videos.length
-	);
 </script>
 
 <Modal
@@ -43,7 +39,7 @@
 				onclick={() => void answerMinedBefore(true, always)}>{verb} anyway</button
 			>
 			<button class="btn-ghost push-right" onclick={() => void answerMinedBefore(false, always)}
-				>{hasNext ? 'Skip to the next video' : 'Skip'}</button
+				>Skip</button
 			>
 		</div>
 	{/snippet}

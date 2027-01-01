@@ -16,7 +16,7 @@ pub async fn seek_timestamp(
     seconds: f32,
     label: String,
 ) -> Result<(), String> {
-    let media_id = { state.lock().unwrap().file.asbplayer_media_id.clone() };
+    let media_id = { state.lock().unwrap().file.media_id().map(String::from) };
     player.seek(seconds, label, media_id).await
 }
 

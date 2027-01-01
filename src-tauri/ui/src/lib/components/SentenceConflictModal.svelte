@@ -59,7 +59,7 @@
 		note: string;
 	}
 	const KEEP_ONE: RuleOption[] = [
-		{ value: 'score', glyph: '✦', label: 'Highest Auto Mode score', note: 'your points decide' },
+		{ value: 'score', glyph: '✦', label: 'Highest score', note: 'your points decide' },
 		{ value: 'common', glyph: '↑', label: 'More common', note: 'lowest frequency rank' },
 		{ value: 'rare', glyph: '↓', label: 'Less common', note: 'highest frequency rank' }
 	];
@@ -577,9 +577,6 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.hint {
-		margin: 0;
 		padding: 0 1rem;
-		font-size: 0.8rem;
-		color: var(--text-muted);
 	}
 </style>

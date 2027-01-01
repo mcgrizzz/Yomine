@@ -123,17 +123,16 @@
 
 <Modal
 	open={$autoModalOpen}
-	title="Auto Mode"
+	title="Scoring & Skip"
 	width="min(680px, 94%)"
-	maxHeight="94%"
+	page
 	onclose={form.request}
 	oninteract={form.disarm}
 >
 	<div class="body">
 		<p class="intro">
-			Mines each video you load with your table filters. Cards include audio, a screenshot and the <code
-				>yomine::auto</code
-			> tag.
+			How Yomine picks words: for a harvest, for Select picks, and when Auto mode mines a browser
+			video. Cards it mines unasked get the <code>yomine::auto</code> tag.
 		</p>
 
 		<section>
@@ -290,7 +289,7 @@
 			<div class="section-head">
 				<h3>Skip</h3>
 				<span class="hint"
-					>Auto mode never picks a checked kind, and the table hides them unless you show them.</span
+					>A checked kind is never picked, and the table hides it unless you show it.</span
 				>
 			</div>
 			<div class="skips">
@@ -365,7 +364,7 @@
 			onsave={save}
 			oncancel={form.revert}
 			restore={{
-				label: 'Reset Auto Mode Settings',
+				label: 'Reset Scoring & Skip',
 				title: 'Restore cards per video, scoring and skipping to their defaults.',
 				run: restoreDefault
 			}}
@@ -404,10 +403,6 @@
 		flex-wrap: wrap;
 		align-items: baseline;
 		column-gap: 0.75rem;
-	}
-	.hint {
-		font-size: 0.8rem;
-		color: var(--text-muted);
 	}
 	.choices {
 		display: grid;

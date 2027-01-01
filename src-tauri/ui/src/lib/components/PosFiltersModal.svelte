@@ -67,6 +67,7 @@
 	open={$posModalOpen}
 	title="Part of Speech Filters"
 	width="min(560px, 92%)"
+	page
 	onclose={form.request}
 	oninteract={form.disarm}
 >
@@ -114,7 +115,6 @@
 	.chips {
 		columns: 10rem;
 		column-gap: 0.5rem;
-		max-height: 520px;
 		overflow-y: auto;
 		padding: 0 1rem;
 	}

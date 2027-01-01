@@ -11,6 +11,7 @@
 		appearanceModalOpen,
 		saveAppearance,
 		openThemes,
+		toggleSerifFont,
 		zoomPreview
 	} from '$lib/stores';
 
@@ -95,6 +96,14 @@
 		</SettingsSection>
 
 		<SettingsSection title="Interface">
+			<label class="serif">
+				<input
+					type="checkbox"
+					checked={$settings?.use_serif_font ?? false}
+					onchange={toggleSerifFont}
+				/>
+				Serif font
+			</label>
 			<div class="group">
 				<label for="ui-scale">UI scale</label>
 				<div class="scale-row">
@@ -207,6 +216,12 @@
 		justify-items: start;
 		gap: 0.35rem;
 	}
+	.serif {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-size: 0.85rem;
+	}
 	.group > label {
 		font-size: 0.85rem;
 	}
@@ -251,10 +266,5 @@
 		min-width: 3.2rem;
 		text-align: right;
 		font-variant-numeric: tabular-nums;
-	}
-	.hint {
-		margin: 0;
-		font-size: 0.85rem;
-		color: var(--text-muted);
 	}
 </style>

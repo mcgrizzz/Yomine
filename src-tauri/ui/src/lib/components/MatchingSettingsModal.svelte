@@ -129,11 +129,6 @@
 	p {
 		margin: 0;
 	}
-	.hint {
-		font-size: 0.85rem;
-		line-height: 1.45;
-		color: var(--text-muted);
-	}
 	.check {
 		justify-self: start;
 		display: flex;

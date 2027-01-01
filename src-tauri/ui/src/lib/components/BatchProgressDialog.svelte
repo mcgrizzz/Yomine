@@ -9,7 +9,6 @@
 		type BatchPreview,
 		type BatchProgress
 	} from '$lib/stores/batches';
-	import { poolProgress, stopPool } from '$lib/stores/pool';
 	import { miningMode } from '$lib/stores/settings';
 
 	interface Props {
@@ -59,7 +58,6 @@
 
 	function stop() {
 		stopping = true;
-		stopPool();
 		cancelQueue();
 	}
 </script>
@@ -71,12 +69,6 @@
 	onclose={stop}
 >
 	<div class="body">
-		{#if $poolProgress}
-			<p class="muted">
-				Pool: card {$poolProgress.cardsBefore + (creating ? progress.position : progress.count)} of
-				{$poolProgress.cards} · video {$poolProgress.video} of {$poolProgress.videos}, {$poolProgress.title}
-			</p>
-		{/if}
 		<p class="step">
 			{creating ? 'Creating' : 'Recording'} card {progress.position} of {progress.count}
 		</p>

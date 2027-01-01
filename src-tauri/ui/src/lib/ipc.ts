@@ -98,6 +98,9 @@ export interface FileLoadResult {
 	subtitle_tracks: SubtitleChoice[];
 	subtitle_track: string | null;
 	mined_before: MinedBefore | null;
+	/** The browser video it was opened from; null for any other file, a saved copy included. */
+	asbplayer_media_id: string | null;
+	asbplayer_subtitle_file: string | null;
 }
 
 export interface MinedBefore {
@@ -121,13 +124,15 @@ export interface RecentFileEntry {
 	title: string;
 	subtitle: string | null;
 	creator: string | null;
-	/** RFC3339 timestamp. */
-	last_opened: string;
+	/** RFC3339 timestamp; `null` for an unmatched file only ever harvested. */
+	last_opened: string | null;
 	file_size: number | null;
 	term_count: number | null;
 	/** The mining mode it was loaded in; `null` for a book, which either mode lists. */
 	mode: MiningMode | null;
 	media: Media | null;
+	/** What `setMediaMatch` takes to match it. */
+	fingerprint: string | null;
 }
 
 export interface PosInfo {
@@ -260,12 +265,16 @@ export interface AutoMine {
 
 export interface PoolMine {
 	roots: string[];
+	/** Kept from older versions, which left these paths out of harvests. */
 	excluded: string[];
 	/** Leaves out a video with this many cards in Anki or more; null keeps every one. */
 	skip_mined_cards: number | null;
 	/** Most cards from one pool, however many videos; null has no cap. */
 	max_cards: number | null;
+	pick_mode: PoolPickMode;
 }
+
+export type PoolPickMode = 'pool' | 'per_video';
 
 export interface SettingsData {
 	anki_model_mappings: Record<string, FieldMapping>;
@@ -418,8 +427,9 @@ export function getDefaultSettings(): Promise<SettingsData> {
 	return invoke('get_default_settings');
 }
 
-export function saveSettings(settings: SettingsData): Promise<void> {
-	return invoke('save_settings', { settings });
+/** Saves only the fields in `patch`, over whatever any window saved last. */
+export function saveSettings(patch: Partial<SettingsData>): Promise<void> {
+	return invoke('save_settings', { patch });
 }
 
 export interface Profile {
@@ -472,17 +482,10 @@ export function openFolderDialog(): Promise<string | null> {
 	return invoke('open_folder_dialog');
 }
 
-export interface QueuedVideo {
+export interface PoolVideo {
 	path: string;
 	show: string | null;
 	episode: string | null;
-}
-
-export function listVideos(paths: string[]): Promise<QueuedVideo[]> {
-	return invoke('list_videos', { paths });
-}
-
-export interface PoolVideo extends QueuedVideo {
 	/** A Japanese or untagged subtitle file sits beside it. Without one, reading it looks for
 	 * an embedded track. */
 	subtitles_beside: boolean;
@@ -515,14 +518,14 @@ function streamed<T>(
 	});
 }
 
+/** `temporary` checks the videos under `roots` though they aren't saved in the settings. */
 export function scanPoolFolders(
 	roots: string[],
-	excluded: string[],
-	rescan: boolean,
+	{ rescan, temporary }: { rescan: boolean; temporary: boolean },
 	onEvent: (event: ScanEvent) => void
 ): Promise<void> {
 	return streamed(onEvent, (folders) =>
-		invoke('scan_pool_folders', { roots, excluded, rescan, folders })
+		invoke('scan_pool_folders', { roots, rescan, temporary, folders })
 	);
 }
 
@@ -602,13 +605,14 @@ export async function openVideo(
 
 export async function processFile(
 	path: string,
+	mode: MiningMode,
 	onProgress: (msg: LoadingMessage) => void,
 	epubChapters: number[] | null = null,
 	epubLabel: string | null = null
 ): Promise<FileLoadResult> {
 	const channel = new Channel<LoadingMessage>();
 	channel.onmessage = onProgress;
-	return invoke('process_file', { path, epubChapters, epubLabel, progress: channel });
+	return invoke('process_file', { path, epubChapters, epubLabel, mode, progress: channel });
 }
 
 export function getTerms(): Promise<FileLoadResult | null> {
@@ -639,15 +643,13 @@ export function testTextFilters(
 	return invoke('test_text_filters', { presets, filters, sample });
 }
 
+/** Every file opened that still exists, latest first, then the unmatched ones only harvested. */
 export function getRecentFiles(): Promise<RecentFileEntry[]> {
 	return invoke('get_recent_files');
 }
 
-export function switchMiningMode(
-	mode: MiningMode,
-	restore: boolean
-): Promise<FileLoadResult | null> {
-	return invoke('switch_mining_mode', { mode, restore });
+export function closeFile(): Promise<void> {
+	return invoke('close_file');
 }
 
 export function getIgnoreList(): Promise<string[]> {
@@ -754,6 +756,11 @@ export function getAsbplayerMedia(): Promise<BoundMedia[]> {
 	return invoke('get_asbplayer_media');
 }
 
+/** Whether the open file's browser video is in the active tab with the same subtitles still. */
+export async function isOpenVideoPlaying(): Promise<boolean> {
+	return invoke('is_open_video_playing');
+}
+
 export async function loadAsbplayerMedia(
 	mediaId: string,
 	trackNumbers: number[] | null,
@@ -775,6 +782,8 @@ export async function loadAsbplayerMedia(
 export interface MinedState {
 	mined_terms: string[];
 	mined_sentences: string[];
+	/** The Anki profile these are from; '' before the first sync. */
+	collection: string;
 }
 
 export interface YomitanStatus {
@@ -842,6 +851,10 @@ export interface BatchRecord {
 	source: BatchSource;
 	items: BatchItem[];
 	auto: boolean;
+	/** The Anki profile it was mined into; null for older batches. */
+	collection: string | null;
+	/** The video a harvest read these from, which every retry uses; null for an opened file. */
+	video: string | null;
 }
 
 export interface BatchStep {
@@ -882,8 +895,9 @@ export function getDefaultEntry(
 	return invoke('get_default_entry', { key, lemma, scanText, lexeme });
 }
 
-export function prepareMedia(cues: TimeStampDto[]): Promise<void> {
-	return invoke('prepare_media', { cues });
+/** `video` is one a harvest read; without one, it's the open file's. */
+export function prepareMedia(cues: TimeStampDto[], video: string | null = null): Promise<void> {
+	return invoke('prepare_media', { cues, video });
 }
 
 export function prefetchPoolMedia(videos: [string, TimeStampDto[]][]): Promise<void> {
@@ -894,9 +908,14 @@ export function stopPoolMedia(): Promise<void> {
 	return invoke('stop_pool_media');
 }
 
-/** A `data:` URI; null without a paired video or in asbplayer mode. */
-export function getLineMedia(cue: TimeStampDto, kind: 'frame' | 'audio'): Promise<string | null> {
-	return invoke('get_line_media', { cue, kind });
+/** A `data:` URI; null without a paired video or in asbplayer mode. `video` is as in
+ * `prepareMedia`. */
+export function getLineMedia(
+	cue: TimeStampDto,
+	kind: 'frame' | 'audio',
+	video: string | null = null
+): Promise<string | null> {
+	return invoke('get_line_media', { cue, kind, video });
 }
 
 export function setBatchRunning(running: boolean): Promise<void> {
@@ -911,24 +930,41 @@ export function isMediaProcessed(fingerprint: string): Promise<boolean> {
 	return invoke('is_media_processed', { fingerprint });
 }
 
-export function markMediaProcessed(fingerprint: string): Promise<void> {
-	return invoke('mark_media_processed', { fingerprint });
+/** `collection` is the Anki profile its batch was mined into; without one, it's the open one. */
+export function markMediaProcessed(fingerprint: string, collection: string | null): Promise<void> {
+	return invoke('mark_media_processed', { fingerprint, collection });
+}
+
+/** The profile Anki has open, or had when it was last reachable. */
+export function getAnkiProfile(): Promise<string | null> {
+	return invoke('get_anki_profile');
 }
 
 export function getLastBatch(): Promise<BatchRecord | null> {
 	return invoke('get_last_batch');
 }
 
+/** The batch as saved, in any Anki profile, after whatever is mining finishes. */
+export function getBatch(batchId: string): Promise<BatchRecord | null> {
+	return invoke('get_batch', { batchId });
+}
+
 export function listBatches(): Promise<BatchRecord[]> {
 	return invoke('list_batches');
 }
 
+/** `video` is what a harvest read; without one it mines the open file, which must still be the
+ * browser video `mediaId`, or no browser video when that's null. With `collection`, it fails unless
+ * Anki has that profile open. */
 export function createBatch(
 	source: BatchSource,
 	items: BatchItem[],
-	auto: boolean
+	auto: boolean,
+	video: string | null = null,
+	mediaId: string | null = null,
+	collection: string | null = null
 ): Promise<BatchRecord> {
-	return invoke('create_batch', { source, items, auto });
+	return invoke('create_batch', { source, items, auto, video, mediaId, collection });
 }
 
 export function finishBatch(batchId: string, runMs: number): Promise<BatchRecord> {
@@ -1009,14 +1045,61 @@ export function findEpisodes(
 	return invoke('find_episodes', { opened, rescan, found });
 }
 
-export interface MinedEpisode {
-	show: number;
-	season: number | null;
-	episode: number;
+type Work = Media['work'];
+
+export interface LibraryWork extends Work {
+	/** Live cards in the active Anki profile, from any of its files. */
+	notes: number;
+	episodes: WorkEpisode[];
 }
 
-export function getMinedEpisodes(): Promise<MinedEpisode[]> {
-	return invoke('get_mined_episodes');
+/** `episode` is null for a film, or a show's file with no episode number. */
+export interface WorkEpisode {
+	season: number | null;
+	episode: number | null;
+	title: string | null;
+	notes: number;
+	files: {
+		path: string;
+		video: string | null;
+		mode: MiningMode;
+		/** Epoch ms; null when it was only harvested. */
+		opened_at: number | null;
+	}[];
+}
+
+/** Lists files no longer on disk too unless `verifyFiles`, which can take seconds on a network
+ * share. */
+export function getLibraryWorks(verifyFiles = false): Promise<LibraryWork[]> {
+	return invoke('get_library_works', { verifyFiles });
+}
+
+/** A `data:` URI; null without a poster, or when TMDB can't be asked. */
+export function getWorkPoster(kind: Work['kind'], tmdbId: number): Promise<string | null> {
+	return invoke('get_work_poster', { kind, tmdbId });
+}
+
+export interface MatchProgress {
+	done: number;
+	total: number;
+	matched: number;
+	/** Guesses for the user to confirm, which `getMediaSuggestions` lists. */
+	unsure: number;
+	/** Why it stopped before the last file. */
+	problem: string | null;
+}
+
+export function matchUnmatchedSources(
+	onProgress: (progress: MatchProgress) => void
+): Promise<MatchProgress> {
+	const progress = new Channel<MatchProgress>();
+	progress.onmessage = onProgress;
+	return invoke('match_unmatched_sources', { progress });
+}
+
+/** Uncertain matches made since the app started, by fingerprint. */
+export function getMediaSuggestions(): Promise<Record<string, Media>> {
+	return invoke('get_media_suggestions');
 }
 
 export interface MediaSearch {
@@ -1315,9 +1398,12 @@ export const onMediaUnmatched = (cb: (u: { fingerprint: string; reason: string }
 export const onPastMediaMatched = (cb: () => void) => listenTo('past-media-matched', cb);
 
 export interface AsbplayerContext {
+	/** The video the other `active_` fields describe: the loaded one when several are active. */
+	active_media_id: string | null;
 	has_active_tab: boolean;
 	active_title: string | null;
 	active_has_subtitles: boolean;
+	active_subtitles: string[];
 	loaded_is_active: boolean;
 	loaded_from_asbplayer: boolean;
 	loaded_has_subtitles: boolean;

@@ -123,7 +123,7 @@
 		const label = selectionLabel();
 		selectedIn = null;
 		close();
-		void loadAndStore(picker.path, indices, label || null);
+		void loadAndStore(picker.path, 'local', indices, label || null);
 	}
 </script>
 

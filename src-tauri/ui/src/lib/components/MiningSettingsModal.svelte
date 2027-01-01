@@ -47,7 +47,7 @@
 
 <Modal
 	open={$miningModalOpen}
-	title="Mining"
+	title="Terms"
 	width="min(520px, 92%)"
 	page
 	onclose={form.request}
@@ -140,7 +140,7 @@
 			onsave={save}
 			oncancel={form.revert}
 			restore={{
-				label: 'Reset Mining Settings',
+				label: 'Reset Term Settings',
 				title: "Go back to Yomine's own choice of terms.",
 				run: restoreDefault
 			}}
@@ -156,11 +156,6 @@
 	}
 	p {
 		margin: 0;
-	}
-	.hint {
-		font-size: 0.85rem;
-		line-height: 1.45;
-		color: var(--text-muted);
 	}
 	.choices {
 		display: grid;

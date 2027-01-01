@@ -9,6 +9,8 @@ export function onEscape(close: () => void): () => void {
 	};
 }
 
+export const hasOpenLayer = (): boolean => layers.length > 0;
+
 export function dismissTop(
 	e: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode' | 'defaultPrevented'>
 ): void {

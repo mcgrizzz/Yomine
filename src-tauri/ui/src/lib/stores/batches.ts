@@ -13,6 +13,7 @@ import {
 	type BatchPlan
 } from '$lib/batch';
 import { fileResult, localVideo } from './file';
+import { changeReadCards, refreshLibrary } from './library';
 import { miningMode } from './settings';
 import { asbContext, backgroundTab, playerStatus } from './player';
 import { adhocQueue, dropAdhoc, queuedMineOptions, queueAdhoc, setSelected } from './selection';
@@ -175,11 +176,17 @@ async function chooseTarget(mediaRun: boolean): Promise<TargetAnswer> {
 	return targetPrompt.ask({ media, mediaRun });
 }
 
-async function showPreview(item: ipc.BatchItem, step: ipc.BatchStep): Promise<void> {
+async function showPreview(
+	item: ipc.BatchItem,
+	step: ipc.BatchStep,
+	pool: PoolBatch | null
+): Promise<void> {
 	const src =
 		step.preview_image ??
 		(step.preview_file && (await ipc.getMediaPreview(step.preview_file).catch(() => null)));
-	if (!src || !get(playerBusy)) return;
+	if (!src) return;
+	if (pool) return pool.onPreview(item, src);
+	if (!get(playerBusy)) return;
 	placePreview({ id: previewId++, lemma: item.lemma, sentence: item.sentence, src });
 }
 
@@ -223,6 +230,7 @@ function clearUnchangedSelection(item: ipc.BatchItem): void {
 
 function toBatchItems(items: QueueItem[], pooled: boolean): ipc.BatchItem[] {
 	const recording =
+		pooled ||
 		get(miningMode) === 'local' ||
 		((get(playerStatus).mode === 'asbplayer' || get(asbContext).loaded_from_asbplayer) &&
 			!get(backgroundTab));
@@ -249,16 +257,42 @@ export type OnStep = (phase: BatchPhase, item: ipc.BatchItem, ms: number, steps:
 
 export interface PoolBatch {
 	source: ipc.BatchSource;
+	video: string;
+	collection: string | null;
 	onStep: OnStep;
+	onPreview: (item: ipc.BatchItem, src: string) => void;
 }
 
+const createdIn = (batch: ipc.BatchRecord | null): number =>
+	batch?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
+
+/** The batch after the reply for its item at `index` was lost. Without the saved record, that card
+ * may be in Anki, whatever the batch last said of it. */
+async function recover(batch: ipc.BatchRecord, index: number | null): Promise<ipc.BatchRecord> {
+	try {
+		const saved = await ipc.getBatch(batch.id);
+		if (saved?.id === batch.id) return saved;
+		batchSaveError.set('The saved batch couldn’t be found');
+	} catch (error) {
+		batchSaveError.set(String(error));
+	}
+	const items = batch.items.map((item, i) =>
+		i === index && ['unattempted', 'failed'].includes(item.outcome.status)
+			? { ...item, outcome: { status: 'attempting' as const } }
+			: item
+	);
+	return { ...batch, items };
+}
+
+/** `ready` runs right before the batch is created, which it stops by returning false. */
 async function run(
 	items: QueueItem[] | null,
 	retry: { indices: number[]; media: boolean } | null = null,
 	auto = false,
-	pool: PoolBatch | null = null
+	pool: PoolBatch | null = null,
+	ready: (() => Promise<boolean>) | null = null
 ): Promise<ipc.BatchRecord | null> {
-	if (get(playerBusy) || get(miningTerm) !== null) return null;
+	if ((get(playerBusy) && !pool) || get(miningTerm) !== null) return null;
 	const file = get(fileResult);
 	const source = pool?.source ?? file?.batch_source;
 	if (!source) return null;
@@ -275,6 +309,8 @@ async function run(
 	batchSummaryOpen.set(false);
 	batchHistoryOpen.set(false);
 	let batch = items ? null : previous;
+	const createdBefore = createdIn(batch);
+	let sent: number | null = null;
 	let fatal = false;
 	let started = false;
 	let startedAt = 0;
@@ -282,7 +318,8 @@ async function run(
 	const options: ipc.MineOptions = { record: true, require_dictionary_media: true };
 	let target: string | null = null;
 	let finished: ipc.BatchRecord | null = null;
-	const local = get(miningMode) === 'local';
+	const video = pool?.video ?? batch?.video ?? null;
+	const local = video !== null || get(miningMode) === 'local';
 
 	const plan: BatchPlan = {
 		create: { indices: [], done: 0, samples: [] },
@@ -314,16 +351,18 @@ async function run(
 			for (;;) {
 				publish(phase, item);
 				const startedAt = performance.now();
+				sent = index;
 				const step = await ipc.mineBatchItem(batch.id, index, target, { ...options }, (m) => {
 					if (m.message) mineQueueState.update((s) => s && { ...s, message: m.message });
 				});
+				sent = null;
 				const secs = (performance.now() - startedAt) / 1000;
 				batch = step.batch;
 				lastBatch.set(batch);
 				const current = batch.items[index];
 				pool?.onStep(phase, current, secs * 1000, step.steps);
 				recordSuccess(current);
-				void showPreview(current, step);
+				void showPreview(current, step, pool);
 				if (step.failure?.scope === 'stop') {
 					fatal = true;
 					if (step.failure.stage === 'Saving batch') batchSaveError.set(step.failure.message);
@@ -375,7 +414,7 @@ async function run(
 			target = answer.target;
 			options.record = answer.record;
 		}
-		if (local && !pool && get(localVideo) === null && !mediaRun) {
+		if (local && video === null && get(localVideo) === null && !mediaRun) {
 			options.record = false;
 			if (items && records)
 				showNotice(
@@ -383,7 +422,15 @@ async function run(
 				);
 		}
 		if (items) {
-			batch = await ipc.createBatch(source, snapshot, auto);
+			if (ready && !(await ready())) return null;
+			batch = await ipc.createBatch(
+				source,
+				snapshot,
+				auto,
+				video,
+				pool ? null : file?.asbplayer_media_id,
+				pool?.collection
+			);
 			batchSaveError.set(null);
 		}
 		if (!batch) return null;
@@ -397,7 +444,7 @@ async function run(
 			if (options.record) plan.record.indices = selected.filter((i) => snapshot[i].mine_media);
 		}
 		const cues = plan.record.indices.flatMap((i) => batch!.items[i].timestamp ?? []);
-		if (local && !pool && cues.length > 0) void ipc.prepareMedia(cues).catch(() => {});
+		if (local && !pool && cues.length > 0) void ipc.prepareMedia(cues, video).catch(() => {});
 		if (!mediaRun) {
 			await runPhase('create');
 			const created = batch.items;
@@ -408,15 +455,9 @@ async function run(
 		fatal = true;
 		report(error);
 		if (batch && started) {
-			try {
-				const saved = await ipc.getLastBatch();
-				if (saved?.id === batch.id) {
-					batch = saved;
-					lastBatch.set(saved);
-				}
-			} catch (readError) {
-				batchSaveError.set(String(readError));
-			}
+			batch = await recover(batch, sent);
+			lastBatch.set(batch);
+			if (sent !== null) recordSuccess(batch.items[sent]);
 		}
 	} finally {
 		if (batch && started && !fatal) {
@@ -430,9 +471,11 @@ async function run(
 				report(error);
 			}
 		}
+		if (batch && started)
+			changeReadCards(source.fingerprint, createdIn(batch) - createdBefore, batch.collection);
 		void ipc.setBatchRunning(false);
 		miningTerm.set(null);
-		playerBusy.set(false);
+		if (!pool) playerBusy.set(false);
 		mineQueueState.set(null);
 		batchPreviews.set([]);
 		if (batch && !pool) {
@@ -446,8 +489,9 @@ async function run(
 export const mineQueue = (
 	items: QueueItem[],
 	auto = false,
-	pool: PoolBatch | null = null
-): Promise<ipc.BatchRecord | null> => run(items, null, auto, pool);
+	pool: PoolBatch | null = null,
+	ready: (() => Promise<boolean>) | null = null
+): Promise<ipc.BatchRecord | null> => run(items, null, auto, pool, ready);
 
 export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
 	const batch = get(lastBatch);
@@ -523,6 +567,12 @@ export async function undoLastBatch(): Promise<void> {
 		const deleted = new Set(
 			result.batch.items.flatMap((i) => (i.outcome.status === 'deleted' ? [i.outcome.note_id] : []))
 		);
+		const had = batch.items.flatMap((i) =>
+			i.outcome.status === 'created' ? [i.outcome.note_id] : []
+		);
+		const gone = had.filter((id) => deleted.has(id)).length;
+		changeReadCards(batch.source.fingerprint, -gone, batch.collection);
+		void refreshLibrary();
 		const ids = get(minedNoteIds);
 		minedNoteIds.set(Object.fromEntries(Object.entries(ids).filter(([, id]) => !deleted.has(id))));
 		await refreshMinedState(true);

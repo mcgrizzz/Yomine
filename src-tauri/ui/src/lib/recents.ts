@@ -3,10 +3,18 @@ import type { MiningMode, RecentFileEntry } from './ipc';
 export const recentKey = (entry: RecentFileEntry): string =>
 	`${entry.mode ?? 'book'}:${entry.file_path}`;
 
-export const modeLabel = (mode: MiningMode): string => (mode === 'local' ? 'Local' : 'asbplayer');
+/** Leaves out copies of a file at other paths, given entries with the one opened last first. */
+export function withoutCopies(entries: RecentFileEntry[]): RecentFileEntry[] {
+	const seen = new Set<string>();
+	return entries.filter(({ fingerprint, mode }) => {
+		const key = `${mode}:${fingerprint}`;
+		if (fingerprint && seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}
 
-export const inMode = (entry: RecentFileEntry, mode: MiningMode): boolean =>
-	entry.mode === null || entry.mode === mode;
+export const modeLabel = (mode: MiningMode): string => (mode === 'local' ? 'Local' : 'asbplayer');
 
 export const filename = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
@@ -42,7 +50,8 @@ export function formatFileSize(bytes: number | null): string {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function formatOpened(iso: string): string {
+export function formatOpened(iso: string | null): string {
+	if (iso === null) return 'Harvested, not opened';
 	const d = new Date(iso);
 	const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
 	const days = Math.round((day(new Date()).getTime() - day(d).getTime()) / 86_400_000);
@@ -55,11 +64,4 @@ export function formatOpened(iso: string): string {
 		day: 'numeric',
 		year: sameYear ? undefined : 'numeric'
 	});
-}
-
-export function openHint(entry: RecentFileEntry, current: MiningMode): string | null {
-	if (!entry.mode || entry.mode === current) return null;
-	return entry.mode === 'asbplayer'
-		? 'Switches to asbplayer and opens these subtitles.'
-		: 'Switches to Local and opens this file.';
 }

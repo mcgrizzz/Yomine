@@ -2,6 +2,10 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { writable } from 'svelte/store';
 import type * as ipc from '$lib/ipc';
 
+export type View = 'library' | 'file' | 'harvest';
+/** The view asked for; `shownView` falls back to the Library when it has nothing to show. */
+export const activeView = writable<View>('library');
+
 export const overlay = writable<string | null>(null);
 
 export const initProgress = writable<string | null>(null);

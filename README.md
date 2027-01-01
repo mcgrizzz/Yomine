@@ -57,14 +57,14 @@ Supports `.srt`, `.ass`, `.ssa`, `.txt`, and `.epub` files, and videos (`.mkv`, 
 
 1. **[Download Yomine](https://github.com/mcgrizzz/Yomine/releases/latest)** for your platform.
 2. Launch it. Language tools and the default frequency dictionary install automatically.
-3. Follow **Help → Setup Checklist** to finish setup.
-4. Drop in a subtitle file or video, or load one from asbplayer.
+3. Follow **? (Help) → Setup Checklist** to finish setup.
+4. Drop in a subtitle file, a video or a folder, or load a video from asbplayer.
 
 <details>
 <summary><strong>Platform installation notes</strong></summary>
 
 - **Windows:** use the `-setup.exe` installer or `.msi`.
-- **macOS:** use the universal `.dmg`. If macOS blocks the unnotarized app, run `xattr -cr /Applications/Yomine.app`.
+- **macOS 13.1 or newer:** use the universal `.dmg`. If macOS blocks the unnotarized app, run `xattr -cr /Applications/Yomine.app`.
 - **Linux:** use the `.AppImage`, `.deb`, or `.rpm`.
 
 </details>
@@ -107,21 +107,23 @@ Change it under **Settings → Anki** if needed.
 <details>
 <summary><strong>Local videos, asbplayer & MPV</strong></summary>
 
-Choose **Local** or **asbplayer** in the top bar for card audio and screenshots.
+Card audio and screenshots come from whatever you open: a local file uses its own video, and a browser video uses asbplayer.
 
-- **Local:** open videos or a folder. Locate or download ffmpeg under **Settings → Local media**, where you can also adjust media settings.
-- **asbplayer:** enable **MISC → WebSocket client** (default port `8766`), then load or follow videos from Yomine's asbplayer menu.
-- **MPV:** choose a video from Yomine's MPV menu and locate the executable if prompted. MPV supports seeking only.
+- **Local:** open a video, or add its folder to the Library. Locate or download ffmpeg under **Settings → Local media**, where you can also adjust media settings.
+- **asbplayer:** enable **MISC → WebSocket client** (default port `8766`), then use **File → Load from asbplayer…**, or click **asbplayer** in the top bar to open any browser video or follow the active tab. The Library shows what's playing.
+- **MPV:** open a local video, then click **mpv** beside its title and locate the executable if prompted. MPV supports seeking only.
 
 </details>
 
 <details>
-<summary><strong>Auto mode, dictionaries & ignore lists</strong></summary>
+<summary><strong>Harvesting, auto mode, dictionaries & ignore lists</strong></summary>
 
-- **Mining → Auto Mode:** configure picks, then choose Review or Mine beside the file title.
-- **Mining → Frequency Dictionaries:** manage dictionaries and weights. You can also import the [AniList Top 500 dictionary](https://github.com/user-attachments/files/31227863/Anilist.Top.500.zip).
-- **Mining → Ignore List:** manage ignored terms.
-- **Mining → Frequency Analyzer:** generate a dictionary from your files.
+- **Library:** tick shows, films or episodes, then choose **Review picks** or **Mine without review** to harvest the best words from all of them.
+- **Auto mode:** for asbplayer videos, choose Review or Mine beside the file title, or in the Library while one is playing.
+- **Settings → Scoring & Skip:** configure which words both of them pick.
+- **Settings → Frequency dictionaries:** manage dictionaries and weights. You can also import the [AniList Top 500 dictionary](https://github.com/user-attachments/files/31227863/Anilist.Top.500.zip).
+- **Settings → Ignore list:** manage ignored terms.
+- **File → Frequency Analyzer:** generate a dictionary from your files.
 
 </details>
 

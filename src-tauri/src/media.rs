@@ -56,6 +56,7 @@ use yomine::{
 
 use crate::{
     batches::{
+        check_profile,
         Failure,
         FailureKind,
         FailureScope,
@@ -100,7 +101,7 @@ impl MediaSource {
     pub fn for_file(state: &AppState, asbplayer_target: Option<String>) -> Result<Self, String> {
         match state.settings.mining_mode {
             MiningMode::Asbplayer => Ok(Self::Asbplayer {
-                media_id: state.file.asbplayer_media_id.clone().or(asbplayer_target),
+                media_id: state.file.media_id().map(String::from).or(asbplayer_target),
             }),
             MiningMode::Local => Ok(Self::local(
                 state,
@@ -248,6 +249,7 @@ impl MediaSource {
         note_id: u64,
         timestamp: Option<&TimeStampDto>,
         media: Media,
+        collection: Option<&str>,
         progress: &Channel<LoadingMessage>,
     ) -> Attached {
         match self {
@@ -268,12 +270,18 @@ impl MediaSource {
                     return Attached::failed(media, "This line has no timestamp to cut media from");
                 };
                 let _ = progress.send(LoadingMessage::new("Cutting audio & screenshot…"));
-                self.attach_cut(note_id, timestamp, media).await
+                self.attach_cut(note_id, timestamp, media, collection).await
             }
         }
     }
 
-    async fn attach_cut(&self, note_id: u64, timestamp: &TimeStampDto, media: Media) -> Attached {
+    async fn attach_cut(
+        &self,
+        note_id: u64,
+        timestamp: &TimeStampDto,
+        media: Media,
+        collection: Option<&str>,
+    ) -> Attached {
         let anki = anki::current();
         let note = match anki.notes(&[note_id]).await.map(|notes| notes.into_iter().next()) {
             Ok(Some(note)) => note,
@@ -285,6 +293,9 @@ impl MediaSource {
             Err(error) => return Attached::failed(media, error),
         };
         if !cut.attachments.is_empty() {
+            if let Err(e) = check_profile(&anki, collection, "continue it").await {
+                return Attached::failed(media, e);
+            }
             if let Err(e) = anki.attach(note_id, &cut.attachments).await {
                 return Attached::failed(media, e.to_string());
             }

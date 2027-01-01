@@ -36,6 +36,7 @@
 		openInAnki,
 		pinOccurrence,
 		playerBusy,
+		poolRunning,
 		playerStatus,
 		posCatalog,
 		queuedCount,
@@ -59,17 +60,13 @@
 	import { untrack } from 'svelte';
 	import { Menu } from '@tauri-apps/api/menu';
 	import { furiganaText } from '$lib/furigana';
+	import { termCoversSegment, termHighlightText, type Occurrence } from '$lib/highlight';
 	import { onEscape } from '$lib/dismiss';
 	import DefinitionPopover from './DefinitionPopover.svelte';
 	import Furigana from './Furigana.svelte';
 	import ReviewDialog from './ReviewDialog.svelte';
 	import SentenceConflictModal, { type BatchEntry } from './SentenceConflictModal.svelte';
-	import SentenceView, {
-		termCoversSegment,
-		termHighlightText,
-		type Occurrence,
-		type SegmentLookup
-	} from './SentenceView.svelte';
+	import SentenceView, { type SegmentLookup } from './SentenceView.svelte';
 
 	let { terms, sentences }: { terms: Term[]; sentences: SentenceDto[] } = $props();
 
@@ -343,13 +340,15 @@
 
 	const canMine = $derived($yomitanReachable && $ankiStatus.connected);
 	const busyReason = $derived(
-		$miningTerm !== null
-			? 'Mining in progress — wait for the current card to finish'
-			: $playerBusy
-				? $miningMode === 'local'
-					? 'Adding audio and a screenshot to the mined card…'
-					: 'Waiting for asbplayer to finish recording the mined line…'
-				: null
+		$poolRunning
+			? 'Harvest is mining — wait for it to finish, or stop it there'
+			: $miningTerm !== null
+				? 'Mining in progress — wait for the current card to finish'
+				: $playerBusy
+					? $miningMode === 'local'
+						? 'Adding audio and a screenshot to the mined card…'
+						: 'Waiting for asbplayer to finish recording the mined line…'
+					: null
 	);
 	const mediaNote = $derived.by(() => {
 		if ($miningMode === 'local')
@@ -596,7 +595,7 @@
 						{#if jlptActive}
 							<span class="arrow active">{dirArrow($tableSort.dir)}</span>
 						{:else}
-							<span class="arrow hint">⇅</span>
+							<span class="arrow idle">⇅</span>
 							<span class="arrow preview">{dirArrow(defaultDir('jlpt'))}</span>
 						{/if}
 					</button>
@@ -613,7 +612,7 @@
 						{#if sentenceActive}
 							<span class="arrow active">{dirArrow($tableSort.dir)}</span>
 						{:else}
-							<span class="arrow hint">⇅</span>
+							<span class="arrow idle">⇅</span>
 							<span class="arrow preview">{dirArrow(defaultDir('chronological'))}</span>
 						{/if}
 					</button>
@@ -637,7 +636,7 @@
 						{#if freqActive}
 							<span class="arrow active">{dirArrow($tableSort.dir)}</span>
 						{:else}
-							<span class="arrow hint">⇅</span>
+							<span class="arrow idle">⇅</span>
 							<span class="arrow preview">{dirArrow(defaultDir('frequency'))}</span>
 						{/if}
 					</button>
@@ -883,13 +882,13 @@
 	.arrow.active {
 		color: var(--accent-text);
 	}
-	.arrow.hint {
+	.arrow.idle {
 		opacity: 0.55;
 	}
 	.arrow.preview {
 		display: none;
 	}
-	.head-btn:hover .arrow.hint {
+	.head-btn:hover .arrow.idle {
 		display: none;
 	}
 	.head-btn:hover .arrow.preview {

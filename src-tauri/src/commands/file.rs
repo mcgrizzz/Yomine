@@ -42,6 +42,7 @@ use yomine::{
         },
     },
     persistence::db,
+    websocket::BoundMedia,
 };
 
 use crate::{
@@ -60,10 +61,15 @@ use crate::{
         ErrorPayload,
         LoadingMessage,
     },
+    media_match::missing_paths,
     player_task::PlayerHandle,
     state::{
         AppState,
+        BrowserVideo,
         FileData,
+        LoadKind,
+        Loading,
+        SUPERSEDED,
     },
 };
 
@@ -89,6 +95,8 @@ pub(crate) fn load_result(file: &FileData) -> Option<FileLoadResult> {
         subtitle_tracks: file.subtitle_tracks.clone(),
         subtitle_track: file.subtitle_track.clone(),
         mined_before: None,
+        asbplayer_media_id: file.media_id().map(String::from),
+        asbplayer_subtitle_file: file.browser.as_ref().and_then(|b| b.subtitle_file.clone()),
     })
 }
 
@@ -168,11 +176,6 @@ pub async fn open_folder_dialog(app: AppHandle) -> Result<Option<String>, String
     Ok(chosen.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
-#[tauri::command]
-pub async fn list_videos(paths: Vec<PathBuf>) -> Vec<QueuedVideoDto> {
-    subtitles::videos_in(&paths).iter().map(|path| queued_video(path)).collect()
-}
-
 pub(crate) fn queued_video(path: &std::path::Path) -> QueuedVideoDto {
     let path = path.display().to_string();
     let media = filename_parser::parse_filename(&path);
@@ -242,10 +245,12 @@ pub async fn process_file(
     path: String,
     epub_chapters: Option<Vec<usize>>,
     epub_label: Option<String>,
+    mode: MiningMode,
     progress: Channel<LoadingMessage>,
 ) -> Result<FileLoadResult, String> {
+    let loading = state.lock().unwrap().start_loading(LoadKind::Open);
     let source_file = source_file_from_path(&path, epub_chapters, epub_label);
-    load_file(app, state, source_file, None, progress).await
+    load_file(app, state, loading, source_file, None, mode, progress).await
 }
 
 struct OpenedVideo {
@@ -263,7 +268,10 @@ pub async fn open_video(
     progress: Channel<LoadingMessage>,
 ) -> Result<FileLoadResult, String> {
     let _ = progress.send(LoadingMessage::new("Reading the video's subtitles..."));
-    let ffmpeg_path = { state.lock().unwrap().settings.ffmpeg_path.clone() };
+    let (loading, ffmpeg_path) = {
+        let mut guard = state.lock().unwrap();
+        (guard.start_loading(LoadKind::Open), guard.settings.ffmpeg_path.clone())
+    };
     let video = PathBuf::from(&path);
     let found = video.clone();
     let VideoSubtitles { all, tracks, chosen } = tauri::async_runtime::spawn_blocking(move || {
@@ -276,8 +284,57 @@ pub async fn open_video(
     };
     let source_file = video_source_file(&path, chosen);
     let track = chosen.id.clone();
-    load_file(app, state, source_file, Some(OpenedVideo { path: video, tracks, track }), progress)
-        .await
+    let video = OpenedVideo { path: video, tracks, track };
+    load_file(app, state, loading, source_file, Some(video), MiningMode::Local, progress).await
+}
+
+/// Switches to `mode` for a file about to be installed. Nothing changes when it can't be: another
+/// file was opened or closed since, or a batch still mines in the other mode.
+fn make_way(
+    app: &AppHandle,
+    state: &mut AppState,
+    loading: &Loading,
+    mode: MiningMode,
+) -> Result<(), String> {
+    if !state.may_install(loading) {
+        return Err(SUPERSEDED.into());
+    }
+    if state.settings.mining_mode != mode {
+        if crate::batches::RUNNING.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("Finish or stop the batch before switching modes".into());
+        }
+        let mut settings = state.settings.clone();
+        settings.mining_mode = mode;
+        yomine::persistence::save_json(&settings, "settings.json").map_err(|e| e.to_string())?;
+        app.state::<PlayerHandle>().set_mode(mode);
+        state.settings = settings.clone();
+        crate::background::FOLLOW_WAKE.notify_one();
+        let _ = app.emit(names::SETTINGS_CHANGED, settings);
+    }
+    Ok(())
+}
+
+fn install(state: &mut AppState, file: FileData) -> FileLoadResult {
+    state.install(file);
+    load_result(&state.file).expect("file just stored has a source_file")
+}
+
+fn sync_after_loading(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if yomine::anki::reachable().await {
+            if let Err(e) = anki_sync::sync(&app, true).await {
+                let _ = app.emit(
+                    names::ERROR,
+                    ErrorPayload {
+                        title: "Refresh Error".into(),
+                        message: "Unable to refresh terms".into(),
+                        detail: Some(e),
+                    },
+                );
+            }
+        }
+    });
 }
 
 pub(crate) struct VideoSubtitles {
@@ -351,11 +408,13 @@ pub(crate) fn video_source_file(video: &str, chosen: &SubtitleChoice) -> SourceF
 async fn load_file(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,
+    loading: Loading,
     source_file: SourceFile,
     video: Option<OpenedVideo>,
+    mode: MiningMode,
     progress: Channel<LoadingMessage>,
 ) -> Result<FileLoadResult, String> {
-    let (tools, filters, anki_state, input_revision, mode) = {
+    let (tools, filters, anki_state, input_revision) = {
         let mut guard = state.lock().unwrap();
         let tools = guard
             .language_tools
@@ -367,7 +426,6 @@ async fn load_file(
             text_filter::compile_filters(&guard.settings),
             anki_state,
             guard.input_revision.clone(),
-            guard.settings.mining_mode,
         )
     };
 
@@ -377,6 +435,9 @@ async fn load_file(
         process_source_file(&source_file, &tools, &filters, anki_state)
             .await
             .map_err(|e| e.to_string())?;
+    if !state.lock().unwrap().may_install(&loading) {
+        return Err(SUPERSEDED.into());
+    }
 
     let opened =
         video.as_ref().map_or(source_file.original_file.clone(), |v| v.path.display().to_string());
@@ -406,7 +467,7 @@ async fn load_file(
     if !Arc::ptr_eq(&guard.input_revision, &input_revision) {
         return Err("Dictionary or settings changed while loading; reopen the file".to_string());
     }
-    guard.file = FileData {
+    let file = FileData {
         revision: Arc::new(()),
         source_file: Some(source_file),
         terms: filter_result.terms,
@@ -415,31 +476,17 @@ async fn load_file(
         ignored_count: filter_result.ignore_filtered.len(),
         sentences,
         file_comprehension,
-        asbplayer_media_id: None,
-        asbplayer_subtitle_file: None,
+        browser: None,
         local_video,
         subtitle_tracks,
         subtitle_track,
     };
-    let mut payload = load_result(&guard.file).expect("file just stored has a source_file");
+    make_way(&app, &mut guard, &loading, mode)?;
+    let mut payload = install(&mut guard, file);
     payload.mined_before = mined_before;
     drop(guard);
 
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if yomine::anki::reachable().await {
-            if let Err(e) = anki_sync::sync(&app_handle, true).await {
-                let _ = app_handle.emit(
-                    names::ERROR,
-                    ErrorPayload {
-                        title: "Refresh Error".into(),
-                        message: "Unable to refresh terms".into(),
-                        detail: Some(e),
-                    },
-                );
-            }
-        }
-    });
+    sync_after_loading(&app);
 
     let _ = progress.send(LoadingMessage::clear());
     Ok(payload)
@@ -448,6 +495,7 @@ async fn load_file(
 #[tauri::command]
 pub async fn load_asbplayer_media(
     app: AppHandle,
+    state: State<'_, Mutex<AppState>>,
     player: State<'_, PlayerHandle>,
     media_id: String,
     track_numbers: Option<Vec<u32>>,
@@ -455,10 +503,12 @@ pub async fn load_asbplayer_media(
     subtitle_file_name: Option<String>,
     progress: Channel<LoadingMessage>,
 ) -> Result<FileLoadResult, String> {
+    let loading = state.lock().unwrap().start_loading(LoadKind::Open);
     crate::background::MANUAL_PICK.store(true, std::sync::atomic::Ordering::Relaxed);
     load_asbplayer_into_state(
         &app,
         &player,
+        &loading,
         media_id,
         track_numbers,
         title,
@@ -466,6 +516,7 @@ pub async fn load_asbplayer_media(
         Some(&progress),
     )
     .await
+    .map(|(payload, _)| payload)
 }
 
 /// The current subtitle file's name, without extensions. asbplayer can name a file after the
@@ -515,15 +566,65 @@ fn without_page_title<'a>(stem: &'a str, page_title: &str) -> &'a str {
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum BrowserLoad {
+    New,
+    /// The open file already has these subtitles, and follows them to this video.
+    StillOpen,
+}
+
+pub(crate) async fn fetch_video(
+    player: &PlayerHandle,
+    media_id: String,
+    tracks: Option<Vec<u32>>,
+    subtitle_file: Option<String>,
+) -> Result<(BrowserVideo, Vec<yomine::websocket::RemoteSubtitle>), String> {
+    let subtitles = player.get_subtitles(Some(media_id.clone()), tracks.clone()).await?;
+    let srt = yomine::websocket::subtitles_to_srt(&subtitles);
+    Ok((BrowserVideo { media_id, subtitle_file, tracks, srt }, subtitles))
+}
+
+/// Whether `open` is in the active tab with the subtitles it was opened with. Tracks can be named
+/// alike, so their lines are read again.
+pub(crate) async fn still_plays(
+    player: &PlayerHandle,
+    open: &BrowserVideo,
+) -> Result<bool, String> {
+    let has_name = |m: &BoundMedia| match &open.subtitle_file {
+        Some(name) => m.loaded_subtitles.iter().any(|t| t.file_name == *name),
+        None => !m.loaded_subtitles.is_empty(),
+    };
+    let media = player.get_bound_media().await?;
+    if !media.iter().any(|m| m.id == open.media_id && m.active && has_name(m)) {
+        return Ok(false);
+    }
+    let (now, _) = fetch_video(player, open.media_id.clone(), open.tracks.clone(), None).await?;
+    Ok(now.srt == open.srt)
+}
+
+#[tauri::command]
+pub async fn is_open_video_playing(
+    state: State<'_, Mutex<AppState>>,
+    player: State<'_, PlayerHandle>,
+) -> Result<bool, String> {
+    let open = state.lock().unwrap().file.browser.clone();
+    match open {
+        Some(open) => still_plays(&player, &open).await,
+        None => Ok(false),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn load_asbplayer_into_state(
     app: &AppHandle,
     player: &PlayerHandle,
+    loading: &Loading,
     media_id: String,
     track_numbers: Option<Vec<u32>>,
     title: String,
     subtitle_file_name: Option<String>,
     progress: Option<&Channel<LoadingMessage>>,
-) -> Result<FileLoadResult, String> {
+) -> Result<(FileLoadResult, BrowserLoad), String> {
     let state = app.state::<Mutex<AppState>>();
     let (tools, filters, anki_state, input_revision) = {
         let mut guard = state.lock().unwrap();
@@ -541,33 +642,28 @@ pub(crate) async fn load_asbplayer_into_state(
     };
 
     let file_name = subtitle_file_name.filter(|n| !n.trim().is_empty());
-    {
-        let guard = state.lock().unwrap();
-        if guard.file.asbplayer_media_id.as_deref() == Some(media_id.as_str())
-            && file_name.is_some()
-            && guard.file.asbplayer_subtitle_file == file_name
-        {
-            if let Some(payload) = load_result(&guard.file) {
-                return Ok(payload);
-            }
-        }
-    }
-
     let send = |msg: &str| {
         if let Some(p) = progress {
             let _ = p.send(LoadingMessage::new(msg));
         }
     };
     send("Fetching subtitles from asbplayer...");
-    let subtitles = player.get_subtitles(Some(media_id.clone()), track_numbers).await?;
+    let (video, subtitles) = fetch_video(player, media_id, track_numbers, file_name).await?;
     if subtitles.is_empty() {
         return Err("asbplayer returned no subtitles for this media — load a subtitle file in \
                     asbplayer first"
             .to_string());
     }
+    {
+        let mut guard = state.lock().unwrap();
+        if guard.rebind(loading, &video) {
+            let payload = load_result(&guard.file).expect("a bound file has a source_file");
+            return Ok((payload, BrowserLoad::StillOpen));
+        }
+    }
 
     let title = if title.trim().is_empty() { "asbplayer video".to_string() } else { title };
-    let (stem, display_title, creator) = match &file_name {
+    let (stem, display_title, creator) = match &video.subtitle_file {
         Some(name) => {
             let full = subtitle_stem(name);
             let stem = without_page_title(full, &title).to_string();
@@ -583,18 +679,13 @@ pub(crate) async fn load_asbplayer_into_state(
         }
         None => (title.clone(), title, None),
     };
-    let saved_path = save_subtitles_srt(&subtitles, &stem);
-    let source_file = SourceFile {
+    let mut source_file = SourceFile {
         id: DEFAULT_SOURCE_FILE_ID,
         source: Some("asbplayer".to_string()),
-        file_type: if saved_path.is_some() {
-            SourceFileType::SRT
-        } else {
-            SourceFileType::Other("asbplayer".to_string())
-        },
+        file_type: SourceFileType::Other("asbplayer".to_string()),
         title: display_title,
         creator,
-        original_file: saved_path.unwrap_or_else(|| format!("asbplayer://{media_id}")),
+        original_file: format!("asbplayer://{}", video.media_id),
         epub_chapters: None,
         epub_label: None,
     };
@@ -614,6 +705,21 @@ pub(crate) async fn load_asbplayer_into_state(
             .await
             .map_err(|e| e.to_string())?;
 
+    let anki_known_lemmas =
+        filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
+    // Held until the file is installed: Close must not find its copy saved or its history written.
+    let mut guard = state.lock().unwrap();
+    if !Arc::ptr_eq(&guard.input_revision, &input_revision) {
+        return Err(
+            "Dictionary or settings changed while loading; reopen the subtitles".to_string()
+        );
+    }
+    make_way(app, &mut guard, loading, MiningMode::Asbplayer)?;
+    let copies = yomine::persistence::get_app_data_dir().join("asbplayer_subtitles");
+    if let Some(saved) = save_subtitles_srt(&copies, &video.srt, &stem) {
+        source_file.file_type = SourceFileType::SRT;
+        source_file.original_file = saved;
+    }
     let local_video = record_open(
         app,
         &source_file,
@@ -622,16 +728,7 @@ pub(crate) async fn load_asbplayer_into_state(
         &source_file.original_file,
         MiningMode::Asbplayer,
     );
-
-    let anki_known_lemmas =
-        filter_result.anki_filtered.iter().map(|t| t.lemma_form.clone()).collect();
-    let mut guard = state.lock().unwrap();
-    if !Arc::ptr_eq(&guard.input_revision, &input_revision) {
-        return Err(
-            "Dictionary or settings changed while loading; reopen the subtitles".to_string()
-        );
-    }
-    guard.file = FileData {
+    let file = FileData {
         revision: Arc::new(()),
         source_file: Some(source_file),
         terms: filter_result.terms,
@@ -640,35 +737,20 @@ pub(crate) async fn load_asbplayer_into_state(
         ignored_count: filter_result.ignore_filtered.len(),
         sentences,
         file_comprehension,
-        asbplayer_media_id: Some(media_id),
-        asbplayer_subtitle_file: file_name,
+        browser: Some(video),
         local_video,
         subtitle_tracks: Vec::new(),
         subtitle_track: None,
     };
-    let payload = load_result(&guard.file).expect("file just stored has a source_file");
+    let payload = install(&mut guard, file);
     drop(guard);
 
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if yomine::anki::reachable().await {
-            if let Err(e) = anki_sync::sync(&app_handle, true).await {
-                let _ = app_handle.emit(
-                    names::ERROR,
-                    ErrorPayload {
-                        title: "Refresh Error".into(),
-                        message: "Unable to refresh terms".into(),
-                        detail: Some(e),
-                    },
-                );
-            }
-        }
-    });
+    sync_after_loading(app);
 
     if let Some(p) = progress {
         let _ = p.send(LoadingMessage::clear());
     }
-    Ok(payload)
+    Ok((payload, BrowserLoad::New))
 }
 
 #[tauri::command]
@@ -693,7 +775,7 @@ pub async fn reload_current_file(
     state: State<'_, Mutex<AppState>>,
     progress: Channel<LoadingMessage>,
 ) -> Result<FileLoadResult, String> {
-    let (tools, filters, source_file, media_id, subtitle_file, anki_state, input_revision) = {
+    let (loading, tools, filters, source_file, anki_state, input_revision) = {
         let mut guard = state.lock().unwrap();
         let tools = guard
             .language_tools
@@ -703,11 +785,10 @@ pub async fn reload_current_file(
             guard.file.source_file.clone().ok_or_else(|| "No file is loaded".to_string())?;
         let anki_state = guard.anki_state();
         (
+            guard.start_loading(LoadKind::Reload),
             tools,
             text_filter::compile_filters(&guard.settings),
             source_file,
-            guard.file.asbplayer_media_id.clone(),
-            guard.file.asbplayer_subtitle_file.clone(),
             anki_state,
             guard.input_revision.clone(),
         )
@@ -730,7 +811,7 @@ pub async fn reload_current_file(
     if !Arc::ptr_eq(&guard.input_revision, &input_revision) {
         return Err("Dictionary or settings changed while loading; reload the file".to_string());
     }
-    guard.file = FileData {
+    let file = FileData {
         revision: Arc::new(()),
         source_file: Some(source_file),
         terms: filter_result.terms,
@@ -739,30 +820,17 @@ pub async fn reload_current_file(
         ignored_count: filter_result.ignore_filtered.len(),
         sentences,
         file_comprehension,
-        asbplayer_media_id: media_id,
-        asbplayer_subtitle_file: subtitle_file,
+        browser: guard.file.browser.clone(),
         local_video: guard.file.local_video.clone(),
         subtitle_tracks: guard.file.subtitle_tracks.clone(),
         subtitle_track: guard.file.subtitle_track.clone(),
     };
-    let payload = load_result(&guard.file).expect("file just stored has a source_file");
+    let mode = guard.settings.mining_mode;
+    make_way(&app, &mut guard, &loading, mode)?;
+    let payload = install(&mut guard, file);
     drop(guard);
 
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if yomine::anki::reachable().await {
-            if let Err(e) = anki_sync::sync(&app_handle, true).await {
-                let _ = app_handle.emit(
-                    names::ERROR,
-                    ErrorPayload {
-                        title: "Refresh Error".into(),
-                        message: "Unable to refresh terms".into(),
-                        detail: Some(e),
-                    },
-                );
-            }
-        }
-    });
+    sync_after_loading(&app);
 
     let _ = progress.send(LoadingMessage::clear());
     Ok(payload)
@@ -776,6 +844,8 @@ pub(crate) struct SourceRecord {
     char_count: usize,
     runtime_ms: Option<i64>,
     lines: Vec<String>,
+    /// `lines`, and each as it was with its bracketed readings.
+    texts: Vec<String>,
 }
 
 impl SourceRecord {
@@ -797,6 +867,7 @@ impl SourceRecord {
                 .map(|t| (t.to_secs().1 * 1000.0).round() as i64)
                 .max(),
             lines: sentences.iter().map(|s| s.text.clone()).collect(),
+            texts: sentences.iter().flat_map(Sentence::texts).map(String::from).collect(),
         }
     }
 
@@ -841,7 +912,7 @@ fn record_open(
     };
     let parts = source_file.epub_chapters.as_deref().unwrap_or_default();
     let recorded = db::with(|conn| {
-        db::sources::record_open(conn, &record.info(), &open, parts)?;
+        db::sources::record_open(conn, &record.info(), &open, &record.texts, parts)?;
         db::sources::video(conn, &record.fingerprint)
     });
     record.spawn_match(app, opened);
@@ -853,10 +924,24 @@ fn record_open(
         .map(PathBuf::from)
 }
 
-pub(crate) fn record_unopened(app: &AppHandle, record: &SourceRecord, video: &str) {
+pub(crate) fn record_unopened(
+    app: &AppHandle,
+    record: &SourceRecord,
+    video: &str,
+    batch_started_at: i64,
+) {
+    let harvest = db::sources::Open {
+        path: video,
+        title: &record.title,
+        label: None,
+        creator: record.creator.as_deref(),
+        term_count: None,
+        file_size: std::fs::metadata(video).map(|m| m.len() as i64).ok(),
+        opened_at: batch_started_at,
+        mode: Some(MiningMode::Local),
+    };
     let recorded = db::with(|conn| {
-        db::sources::upsert(conn, &record.info())?;
-        db::sources::set_video(conn, &record.fingerprint, Some(video))
+        db::sources::record_harvested(conn, &record.info(), &harvest, &record.texts)
     });
     if let Err(e) = recorded {
         eprintln!("Failed to record the source in history: {e}");
@@ -877,47 +962,12 @@ fn remember_video(
 }
 
 #[tauri::command]
-pub fn switch_mining_mode(
-    app: AppHandle,
-    state: State<'_, Mutex<AppState>>,
-    player: State<'_, PlayerHandle>,
-    mode: MiningMode,
-    restore: bool,
-) -> Result<Option<FileLoadResult>, String> {
+pub fn close_file(state: State<'_, Mutex<AppState>>) -> Result<(), String> {
     if crate::batches::RUNNING.load(std::sync::atomic::Ordering::Relaxed) {
-        return Err("Finish or stop the batch before switching modes".into());
+        return Err("Finish or stop the batch before closing its file".into());
     }
-    let mut guard = state.lock().unwrap();
-    if guard.settings.mining_mode == mode {
-        return Ok(load_result(&guard.file));
-    }
-    let mut settings = guard.settings.clone();
-    settings.mining_mode = mode;
-    yomine::persistence::save_json(&settings, "settings.json").map_err(|e| e.to_string())?;
-    player.set_mode(mode);
-    guard.settings = settings.clone();
-    let left = std::mem::take(&mut guard.file);
-    let kept =
-        std::mem::replace(&mut guard.parked_file, Some(left).filter(|f| f.source_file.is_some()));
-    if let Some(file) = kept.filter(|_| restore) {
-        guard.file = file;
-    }
-    if mode == MiningMode::Asbplayer
-        && guard.file.source_file.is_none()
-        && settings.asbplayer_follow_active_tab
-    {
-        crate::background::LOAD_ACTIVE_TAB.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-    let result = load_result(&guard.file);
-    drop(guard);
-    crate::background::FOLLOW_WAKE.notify_one();
-    let _ = app.emit(names::SETTINGS_CHANGED, settings);
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = anki_sync::refresh(&app, anki_sync::Refresh::Live).await {
-            eprintln!("Anki refresh: {e}");
-        }
-    });
-    Ok(result)
+    state.lock().unwrap().close_file();
+    Ok(())
 }
 
 #[tauri::command]
@@ -936,28 +986,22 @@ pub fn pair_video(
 }
 
 #[tauri::command]
-pub async fn get_recent_files() -> Vec<RecentFileEntry> {
-    // Checking a path on a network share can take a while, and would hold up the window.
-    let recent = tauri::async_runtime::spawn_blocking(|| {
-        db::with(|conn| db::sources::recent(conn, 500))
-            .unwrap_or_else(|e| {
-                eprintln!("{e}");
-                Vec::new()
-            })
-            .into_iter()
-            .filter(RecentFileEntry::file_exists)
-            .map(|entry| RecentFileEntry { media: entry.media.map(catalog::displayed), ..entry })
-            .collect()
-    });
-    recent.await.unwrap_or_default()
+pub async fn get_recent_files() -> Result<Vec<RecentFileEntry>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut recent = db::with(|conn| db::sources::recent(conn))?;
+        let missing = missing_paths(recent.iter().map(|e| e.file_path.clone()).collect());
+        recent.retain(|e| !missing.contains(&e.file_path));
+        for entry in &mut recent {
+            entry.media = entry.media.take().map(catalog::displayed);
+        }
+        Ok(recent)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn save_subtitles_srt(
-    subtitles: &[yomine::websocket::RemoteSubtitle],
-    title: &str,
-) -> Option<String> {
-    let dir = yomine::persistence::get_app_data_dir().join("asbplayer_subtitles");
-    if let Err(e) = std::fs::create_dir_all(&dir) {
+fn save_subtitles_srt(dir: &std::path::Path, srt: &str, title: &str) -> Option<String> {
+    if let Err(e) = std::fs::create_dir_all(dir) {
         eprintln!("[asbplayer] Failed to create subtitle dir: {e}");
         return None;
     }
@@ -975,7 +1019,7 @@ fn save_subtitles_srt(
         .collect();
     let stem = stem.trim();
     let path = dir.join(format!("{}.srt", if stem.is_empty() { "asbplayer video" } else { stem }));
-    match std::fs::write(&path, yomine::websocket::subtitles_to_srt(subtitles)) {
+    match std::fs::write(&path, srt) {
         Ok(()) => Some(path.display().to_string()),
         Err(e) => {
             eprintln!("[asbplayer] Failed to save subtitles to {}: {e}", path.display());

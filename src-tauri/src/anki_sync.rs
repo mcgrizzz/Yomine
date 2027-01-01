@@ -268,7 +268,11 @@ pub(crate) fn mined_state(state: &AppState) -> MinedStateDto {
     let terms = BatchSource::from_file(&state.file)
         .map(|source| mined_lemmas(&source.fingerprint))
         .unwrap_or_default();
-    MinedStateDto { mined_terms: terms, mined_sentences: mined::mined_sentences() }
+    let collection = db::with(|conn| db::anki::active_collection(conn)).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        String::new()
+    });
+    MinedStateDto { mined_terms: terms, mined_sentences: mined::mined_sentences(), collection }
 }
 
 fn push_mined_state(app: &AppHandle) {

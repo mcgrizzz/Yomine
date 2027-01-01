@@ -131,6 +131,31 @@ button:disabled {
 	padding: 0.3rem 0.5rem;
 }
 
+:where(select) {
+	padding-right: 1.8rem;
+	appearance: none;
+	-webkit-appearance: none;
+	background-color: var(--bg-deep);
+	background-image:
+		linear-gradient(45deg, transparent 42%, var(--quiet) 42% 58%, transparent 58%),
+		linear-gradient(-45deg, transparent 42%, var(--quiet) 42% 58%, transparent 58%);
+	background-position:
+		right calc(0.7rem + 4px) center,
+		right 0.7rem center;
+	background-repeat: no-repeat;
+	background-size: 5px 5px;
+	border-color: var(--hairline);
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+:where(select:hover:not(:disabled)) {
+	border-color: var(--border-control);
+}
+:where(select:disabled) {
+	opacity: 0.55;
+	cursor: default;
+}
+
 :focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 1px;
@@ -475,6 +500,13 @@ button.badge-soft:hover:not(:disabled) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.hint {
+	margin: 0;
+	font-size: 0.8rem;
+	line-height: 1.45;
+	color: var(--quiet);
 }
 
 .dialog-footer {

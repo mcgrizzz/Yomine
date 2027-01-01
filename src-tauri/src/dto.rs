@@ -24,6 +24,7 @@ use yomine::{
 pub struct MinedStateDto {
     pub mined_terms: Vec<String>,
     pub mined_sentences: Vec<String>,
+    pub collection: String,
 }
 
 #[derive(Serialize)]
@@ -195,6 +196,9 @@ pub struct FileLoadResult {
     pub subtitle_track: Option<String>,
     #[serde(default)]
     pub mined_before: Option<yomine::anki::mined::MinedBefore>,
+    /// The browser video this file was opened from, while it's open as that.
+    pub asbplayer_media_id: Option<String>,
+    pub asbplayer_subtitle_file: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

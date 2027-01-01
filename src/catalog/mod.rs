@@ -1,3 +1,4 @@
+pub mod posters;
 pub mod signature;
 pub mod store;
 pub mod tmdb;
@@ -97,6 +98,25 @@ impl Query {
         }
     }
 
+    /// The show a season is released under its own name of: `Demon Slayer: Swordsmith Village
+    /// Arc` S4 is of Demon Slayer, and `Mob Psycho 100 II` S2 of Mob Psycho 100.
+    fn series(&self) -> Option<Self> {
+        static ARC: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?i)^(.+?)(?:\s*[:：]|\s+[-–])\s+.*\barc$").unwrap());
+        const NUMERALS: [&str; 7] = ["II", "III", "IV", "V", "VI", "VII", "VIII"];
+        let season = self.season.filter(|_| self.kind == Kind::Tv)?;
+        let title = self.title.trim();
+        let series = match ARC.captures(title) {
+            Some(arc) => arc.get(1)?.as_str(),
+            None => {
+                let (series, numeral) = title.rsplit_once(' ')?;
+                let at = NUMERALS.iter().position(|n| *n == numeral)?;
+                (at + 2 == season as usize).then_some(series)?
+            }
+        };
+        Some(Query { title: series.trim().to_string(), ..self.clone() })
+    }
+
     pub fn key(&self) -> String {
         format!(
             "{}:{}:{}",
@@ -192,25 +212,16 @@ static RESOLVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn resolve(tmdb: &Tmdb, query: &Query) -> Result<Option<Resolved>, YomineError> {
     let _one_at_a_time = RESOLVING.lock().await;
-    let key = query.key();
-    let (work, exact) = match store::correction(&key)? {
-        Some(None) => return Ok(None),
-        Some(Some(work)) => (work, true),
-        None => match store::title(&key)? {
-            Some(store::CachedTitle { work: None, .. }) => return Ok(None),
-            Some(store::CachedTitle { work: Some(work), exact }) => (work, exact),
-            None => {
-                let found = search(tmdb, query).await?;
-                store::set_title(&key, query.kind, found.as_ref().map(|(w, _)| w), {
-                    found.as_ref().is_some_and(|(_, exact)| *exact)
-                })?;
-                match found {
-                    Some(found) => found,
-                    None => return Ok(None),
-                }
+    let mut key = query.key();
+    let mut named = work_named(tmdb, query).await?;
+    if matches!(named, Named::Unknown | Named::Work(_, false)) {
+        if let Some(series) = query.series() {
+            if let Named::Work(work, true) = work_named(tmdb, &series).await? {
+                (key, named) = (series.key(), Named::Work(work, true));
             }
-        },
-    };
+        }
+    }
+    let Named::Work(work, exact) = named else { return Ok(None) };
     let episode = match (query.kind, query.episode) {
         (Kind::Tv, Some(number)) => {
             match store::season_correction(&key, query.season.unwrap_or(0))? {
@@ -236,6 +247,32 @@ pub async fn resolve(tmdb: &Tmdb, query: &Query) -> Result<Option<Resolved>, Yom
         None => Match { work, season: query.season, episode: query.episode, episode_title: None },
     };
     Ok(Some(Resolved { found, confident }))
+}
+
+enum Named {
+    Work(Work, bool),
+    Unknown,
+    /// The user said it isn't a show or film.
+    Nothing,
+}
+
+async fn work_named(tmdb: &Tmdb, query: &Query) -> Result<Named, YomineError> {
+    let key = query.key();
+    match store::correction(&key)? {
+        Some(None) => return Ok(Named::Nothing),
+        Some(Some(work)) => return Ok(Named::Work(work, true)),
+        None => {}
+    }
+    let found = match store::title(&key)? {
+        Some(cached) => cached.work.map(|work| (work, cached.exact)),
+        None => {
+            let found = search(tmdb, query).await?;
+            let (work, exact) = (found.as_ref().map(|(w, _)| w), found.as_ref().map(|(_, e)| *e));
+            store::set_title(&key, query.kind, work, exact.unwrap_or(false))?;
+            found
+        }
+    };
+    Ok(found.map_or(Named::Unknown, |(work, exact)| Named::Work(work, exact)))
 }
 
 pub fn remember(query: &Query, found: &Match) -> Result<(), YomineError> {
@@ -381,11 +418,15 @@ async fn find_episode(
     if let Some(episode) = episode_in(tmdb, show, first, number).await? {
         return Ok(Some((first, episode)));
     }
-    if season.is_some() {
-        return Ok(None);
+    let seasons = regular_seasons(tmdb, show).await?;
+    if let Some(season) = season {
+        return Ok(match counted_on(&seasons, season, number) {
+            Some(number) => episode_in(tmdb, show, season, number).await?.map(|e| (season, e)),
+            None => None,
+        });
     }
     let mut before = 0;
-    for (season, count) in regular_seasons(tmdb, show).await? {
+    for (season, count) in seasons {
         if number <= before + count {
             // Some long shows keep counting across seasons, as One Piece does on TMDB.
             let episode = match episode_in(tmdb, show, season, number).await? {
@@ -397,6 +438,14 @@ async fn find_episode(
         before += count;
     }
     Ok(None)
+}
+
+/// An episode's number in `season` when the release counts on from the seasons before it, as
+/// Crunchyroll's `S02E18` of a show with 12 episodes in its first season.
+fn counted_on(seasons: &[(u32, u32)], season: u32, number: u32) -> Option<u32> {
+    let (_, count) = seasons.iter().find(|(n, _)| *n == season)?;
+    let before: u32 = seasons.iter().filter(|(n, _)| *n < season).map(|(_, count)| count).sum();
+    number.checked_sub(before).filter(|n| before > 0 && (1..=*count).contains(n))
 }
 
 async fn regular_seasons(tmdb: &Tmdb, show: i64) -> Result<Vec<(u32, u32)>, YomineError> {

@@ -16,12 +16,15 @@ use super::Kind;
 use crate::core::YomineError;
 
 const API: &str = "https://api.themoviedb.org/3";
+const POSTERS: &str = "https://image.tmdb.org/t/p/w500";
 
 pub fn api_key(user: Option<&str>) -> Option<String> {
-    user.map(str::trim)
-        .filter(|k| !k.is_empty())
-        .map(str::to_string)
-        .or_else(|| option_env!("YOMINE_TMDB_KEY").map(str::to_string))
+    let environment = std::env::var("YOMINE_TMDB_KEY").ok();
+    first_key([user, environment.as_deref(), option_env!("YOMINE_TMDB_KEY")])
+}
+
+fn first_key(keys: [Option<&str>; 3]) -> Option<String> {
+    keys.into_iter().flatten().map(str::trim).find(|k| !k.is_empty()).map(str::to_string)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,6 +214,20 @@ impl Tmdb {
 
     pub async fn details(&self, kind: Kind, id: i64) -> Result<Option<Candidate>, YomineError> {
         self.get(&format!("/{}/{id}", kind.as_str()), &[]).await
+    }
+
+    pub async fn poster_path(&self, kind: Kind, id: i64) -> Result<Option<String>, YomineError> {
+        #[derive(Deserialize)]
+        struct Poster {
+            poster_path: Option<String>,
+        }
+        let found = self.get::<Poster>(&format!("/{}/{id}", kind.as_str()), &[]).await?;
+        Ok(found.and_then(|p| p.poster_path))
+    }
+
+    pub async fn poster(&self, file_path: &str) -> Result<Vec<u8>, YomineError> {
+        let response = self.client.get(format!("{POSTERS}{file_path}")).send().await?;
+        Ok(response.error_for_status()?.bytes().await?.to_vec())
     }
 
     pub async fn alternative_titles(

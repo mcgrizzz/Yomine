@@ -63,7 +63,7 @@ use crate::{
 /// Bumped to stop the analysis running.
 static ANALYSIS: AtomicU64 = AtomicU64::new(0);
 static SCAN: AtomicU64 = AtomicU64::new(0);
-/// Each video read this session, by fingerprint.
+/// Each video read this session, by its path. Two can share their subtitles, and so a fingerprint.
 static READ: Mutex<Option<HashMap<String, Arc<ReadVideo>>>> = Mutex::new(None);
 
 /// What mining a video's picks needs, kept from reading it so they mine without opening it.
@@ -75,9 +75,12 @@ pub(crate) struct ReadVideo {
     pub record: SourceRecord,
 }
 
-pub(crate) fn read_video(source: &BatchSource) -> Option<Arc<ReadVideo>> {
-    let read = READ.lock().unwrap();
-    read.as_ref()?.get(&source.fingerprint).filter(|r| r.source.matches(source)).cloned()
+pub(crate) fn read_video(video: &str) -> Option<Arc<ReadVideo>> {
+    READ.lock().unwrap().as_ref()?.get(video).cloned()
+}
+
+fn keep_read(read: ReadVideo) {
+    READ.lock().unwrap().get_or_insert_default().insert(read.video.clone(), Arc::new(read));
 }
 
 #[derive(Serialize, Clone)]
@@ -116,8 +119,8 @@ pub enum ScanEvent {
 pub async fn scan_pool_folders(
     app: AppHandle,
     roots: Vec<String>,
-    excluded: Vec<String>,
     rescan: bool,
+    temporary: Option<bool>,
     folders: Channel<ScanEvent>,
 ) -> Result<(), String> {
     let scan =
@@ -127,16 +130,14 @@ pub async fn scan_pool_folders(
         let state = app.state::<Mutex<AppState>>();
         let ffmpeg_path = state.lock().unwrap().settings.ffmpeg_path.clone();
         let in_pool = |video: &Path| {
-            state.lock().unwrap().settings.pool.roots.iter().any(|root| video.starts_with(root))
+            temporary.unwrap_or(false)
+                || state.lock().unwrap().settings.pool.roots.iter().any(|r| video.starts_with(r))
         };
         let mut unprobed = Vec::new();
         for root in roots {
             subtitles::video_folders(&PathBuf::from(root), &mut |folder, videos| {
-                if !excluded.iter().any(|e| folder.starts_with(e)) {
-                    unprobed.extend(
-                        videos.iter().filter(|(_, beside)| !beside).map(|(v, _)| v.clone()),
-                    );
-                }
+                unprobed
+                    .extend(videos.iter().filter(|(_, beside)| !beside).map(|(v, _)| v.clone()));
                 let _ = folders.send(ScanEvent::Folder(PoolFolderDto {
                     path: folder.display().to_string(),
                     videos: videos
@@ -295,16 +296,12 @@ async fn read(
             lexemes.entry(key).or_insert_with(|| lexeme.clone());
         }
     }
-    let read = ReadVideo {
+    keep_read(ReadVideo {
         source: batch_source.clone(),
         video: path.to_string(),
         lexemes,
         record: SourceRecord::new(&source_file, &sentences),
-    };
-    READ.lock()
-        .unwrap()
-        .get_or_insert_default()
-        .insert(batch_source.fingerprint.clone(), Arc::new(read));
+    });
     Ok(PoolFileDto {
         path: path.to_string(),
         title: source_file.title.clone(),

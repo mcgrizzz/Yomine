@@ -248,23 +248,6 @@ pub fn has_minable_track(video: &Path, ffmpeg: &Ffmpeg) -> Result<bool, YomineEr
     Ok(tracks.iter().any(|t| is_candidate(t) && t.path.is_some()))
 }
 
-pub fn videos_in(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let mut videos: Vec<PathBuf> = paths
-        .iter()
-        .flat_map(|path| match std::fs::read_dir(path) {
-            Ok(entries) => entries.filter_map(|entry| entry.ok().map(|e| e.path())).collect(),
-            Err(_) => vec![path.clone()],
-        })
-        .filter(|path| path.is_file() && is_video(path))
-        .collect();
-    videos.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
-    videos.dedup();
-    for folder in videos.chunk_by_mut(|a, b| a.parent() == b.parent()) {
-        order_by_episode(folder);
-    }
-    videos
-}
-
 pub fn video_folders(root: &Path, found: &mut impl FnMut(&Path, Vec<(PathBuf, bool)>)) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -557,11 +540,12 @@ mod tests {
         for name in ["ep10.mkv", "ep2.mkv", "Ep01.mp4", "ep2.srt", "extras/ep0.mkv"] {
             std::fs::write(dir.join(name), "").unwrap();
         }
-        let names: Vec<_> = videos_in(&[dir.clone(), dir.join("ep2.mkv")])
-            .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(names, ["Ep01.mp4", "ep2.mkv", "ep10.mkv"]);
+        let mut folders = Vec::new();
+        video_folders(&dir, &mut |_, videos| {
+            let name = |v: PathBuf| v.file_name().unwrap().to_string_lossy().into_owned();
+            folders.push(videos.into_iter().map(|(v, _)| name(v)).collect::<Vec<_>>());
+        });
+        assert_eq!(folders, [vec!["Ep01.mp4", "ep2.mkv", "ep10.mkv"], vec!["ep0.mkv"]]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
