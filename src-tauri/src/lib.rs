@@ -62,6 +62,8 @@ pub fn run() {
             media_match::find_episodes,
             media_match::get_library_works,
             media_match::get_work_poster,
+            media_match::list_work_artwork,
+            media_match::set_work_artwork,
             media_match::match_unmatched_sources,
             media_match::get_media_suggestions,
             media_match::has_builtin_tmdb_key,

@@ -437,15 +437,37 @@ export async function confirmSuggestions(suggested: Suggestion[]): Promise<void>
 }
 
 const posters = new Map<string, Promise<string | null>>();
+const choices = new Map<string, Promise<string | null>>();
+
+/** The artwork the work has once saved: a later choice's, when there was one meanwhile. */
+export async function setArtwork(
+	work: ipc.Media['work'],
+	artwork: ipc.Artwork | null
+): Promise<string | null> {
+	const key = workKey(work);
+	const choice = ipc.setWorkArtwork(work.kind, work.tmdb_id, artwork);
+	choices.set(key, choice);
+	const image = await choice;
+	const latest = choices.get(key)!;
+	if (latest !== choice) return latest;
+	posters.set(key, choice);
+	return image;
+}
 
 export function posterOf(work: ipc.Media['work']): Promise<string | null> {
 	const key = workKey(work);
-	let poster = posters.get(key);
-	if (!poster) {
-		poster = ipc.getWorkPoster(work.kind, work.tmdb_id).catch(() => null);
-		posters.set(key, poster);
-		void poster.then((image) => image || posters.delete(key));
-	}
+	const kept = posters.get(key);
+	if (kept) return kept;
+	const poster: Promise<string | null> = ipc
+		.getWorkPoster(work.kind, work.tmdb_id)
+		.catch(() => null)
+		.then((image) => {
+			const now = posters.get(key);
+			if (now && now !== poster) return now;
+			if (!image) posters.delete(key);
+			return image;
+		});
+	posters.set(key, poster);
 	return poster;
 }
 

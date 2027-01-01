@@ -16,7 +16,7 @@ use super::Kind;
 use crate::core::YomineError;
 
 const API: &str = "https://api.themoviedb.org/3";
-const POSTERS: &str = "https://image.tmdb.org/t/p/w500";
+const IMAGES: &str = "https://image.tmdb.org/t/p";
 
 pub fn api_key(user: Option<&str>) -> Option<String> {
     let environment = std::env::var("YOMINE_TMDB_KEY").ok();
@@ -152,6 +152,71 @@ pub struct GroupEpisode {
     pub order: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArtworkKind {
+    Poster,
+    Backdrop,
+}
+
+impl ArtworkKind {
+    fn size(self) -> &'static str {
+        match self {
+            ArtworkKind::Poster => "w500",
+            ArtworkKind::Backdrop => "w780",
+        }
+    }
+
+    fn preview_size(self) -> &'static str {
+        match self {
+            ArtworkKind::Poster => "w342",
+            ArtworkKind::Backdrop => "w300",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Image {
+    pub file_path: String,
+    #[serde(default)]
+    pub aspect_ratio: f64,
+    #[serde(default)]
+    width: u32,
+    #[serde(default)]
+    vote_average: f64,
+    #[serde(default)]
+    vote_count: u32,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Images {
+    #[serde(default)]
+    pub posters: Vec<Image>,
+    #[serde(default)]
+    pub backdrops: Vec<Image>,
+}
+
+impl Images {
+    const MOST: usize = 12;
+
+    fn best(mut self) -> Self {
+        for images in [&mut self.posters, &mut self.backdrops] {
+            images.sort_by(|a, b| {
+                b.vote_average
+                    .total_cmp(&a.vote_average)
+                    .then(b.vote_count.cmp(&a.vote_count))
+                    .then(b.width.cmp(&a.width))
+            });
+            images.truncate(Self::MOST);
+        }
+        self
+    }
+}
+
+pub fn preview_url(kind: ArtworkKind, file_path: &str) -> String {
+    format!("{IMAGES}/{}{file_path}", kind.preview_size())
+}
+
 pub struct Tmdb {
     client: reqwest::Client,
     key: String,
@@ -225,8 +290,14 @@ impl Tmdb {
         Ok(found.and_then(|p| p.poster_path))
     }
 
-    pub async fn poster(&self, file_path: &str) -> Result<Vec<u8>, YomineError> {
-        let response = self.client.get(format!("{POSTERS}{file_path}")).send().await?;
+    pub async fn images(&self, kind: Kind, id: i64) -> Result<Images, YomineError> {
+        let path = format!("/{}/{id}/images", kind.as_str());
+        Ok(self.get::<Images>(&path, &[]).await?.unwrap_or_default().best())
+    }
+
+    pub async fn image(&self, kind: ArtworkKind, file_path: &str) -> Result<Vec<u8>, YomineError> {
+        let url = format!("{IMAGES}/{}{file_path}", kind.size());
+        let response = self.client.get(url).send().await?;
         Ok(response.error_for_status()?.bytes().await?.to_vec())
     }
 
