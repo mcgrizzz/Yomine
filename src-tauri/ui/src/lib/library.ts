@@ -57,6 +57,8 @@ export interface LibraryItem {
 	openedAt: number | null;
 	/** Whether every video of it is under a scanned folder. */
 	scanned: boolean;
+	/** The keys its scanned files would have if they weren't matched to it. */
+	unmatchedKeys: string[];
 }
 
 export interface Library {
@@ -66,6 +68,8 @@ export interface Library {
 	others: RecentFileEntry[];
 	/** Every opened or harvested file that isn't a book and has no match, in an item or not. */
 	unmatched: RecentFileEntry[];
+	/** The keys of every show and film with a matched file or a card, found on this computer or not. */
+	works: Set<string>;
 }
 
 export type TitleLanguage = 'ja' | 'en';
@@ -94,13 +98,14 @@ export const rowsOf = (item: LibraryItem): LibraryRow[] => item.sections.flatMap
 export const minedRows = (item: LibraryItem): number =>
 	rowsOf(item).filter((r) => r.cards > 0).length;
 
-export function describeMined(item: LibraryItem): string {
-	const total = rowsOf(item).length;
-	const mined = minedRows(item);
-	const files = plural(total, item.kind === 'show' ? 'episode' : 'file');
+export function describeProgress(mined: number, total: number, noun: string): string {
+	const files = plural(total, noun);
 	if (mined === 0) return files;
 	return total === 1 ? `${files} · mined` : `${mined} of ${files} mined`;
 }
+
+export const describeMined = (item: LibraryItem): string =>
+	describeProgress(minedRows(item), rowsOf(item).length, item.kind === 'show' ? 'episode' : 'file');
 
 export const lacksSubtitles = (row: LibraryRow): boolean => row.video?.subtitles === 'none';
 
@@ -204,6 +209,7 @@ interface Group {
 	work: LibraryWork | null;
 	root: string | null;
 	drafts: Map<string, Draft>;
+	unmatchedKeys: Set<string>;
 }
 
 const slotKey = (slot: { season: number | null; number: number | null }) =>
@@ -267,7 +273,8 @@ export function buildLibrary(sources: LibrarySources): Library {
 				...titlesOf(work, titleLanguage),
 				work: known,
 				root: null,
-				drafts: new Map()
+				drafts: new Map(),
+				unmatchedKeys: new Set()
 			};
 			groups.set(key, group);
 		}
@@ -337,7 +344,8 @@ export function buildLibrary(sources: LibrarySources): Library {
 				secondary: [baseName(root), ...inside(s.folder, root)].join(' › '),
 				work: null,
 				root,
-				drafts: new Map()
+				drafts: new Map(),
+				unmatchedKeys: new Set()
 			};
 			groups.set(key, group);
 		}
@@ -347,6 +355,7 @@ export function buildLibrary(sources: LibrarySources): Library {
 			name: null
 		};
 		draftIn(group, slot, video.path).subtitles = scannedSubtitles(video);
+		if (group.key !== familyKey(s)) group.unmatchedKeys.add(familyKey(s));
 	}
 
 	/** The video at `path`, or the only one `path` is a subtitle file of. */
@@ -474,7 +483,8 @@ export function buildLibrary(sources: LibrarySources): Library {
 			},
 			sections: sectionsOf(group, rows),
 			openedAt: opened.length > 0 ? Math.max(...opened) : null,
-			scanned: rows.every((r) => !r.video || roots.some((root) => within(r.video!.path, root)))
+			scanned: rows.every((r) => !r.video || roots.some((root) => within(r.video!.path, root))),
+			unmatchedKeys: [...group.unmatchedKeys]
 		};
 	});
 	return {
@@ -483,7 +493,8 @@ export function buildLibrary(sources: LibrarySources): Library {
 			.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0) || a.title.localeCompare(b.title)),
 		books,
 		others,
-		unmatched
+		unmatched,
+		works: new Set(works.map(workKey))
 	};
 }
 

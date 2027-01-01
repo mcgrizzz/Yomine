@@ -18,16 +18,20 @@
 	import {
 		confirming,
 		confirmSuggestions,
+		groups,
 		libraryFinding,
 		libraryListing,
 		loadAndStore,
 		mediaSuggestions,
+		openedGroup,
+		openedItem,
 		pickedVideos,
 		pickVideos,
 		posterOf,
 		titleLanguage
 	} from '$lib/stores';
 	import ArtworkPicker from './ArtworkPicker.svelte';
+	import GroupMenu from './GroupMenu.svelte';
 	import Icon from './Icon.svelte';
 	import MediaMatchChip from './MediaMatchChip.svelte';
 	import Tick from './Tick.svelte';
@@ -47,6 +51,7 @@
 		).suggested
 	);
 	const guesses = $derived(guessed.reduce((n, s) => n + s.files.length, 0));
+	const from = $derived($groups.find((g) => g.id === $openedGroup)?.name);
 	const facts = $derived([item.secondary, describeMined(item)].filter(Boolean));
 
 	function noteOf(row: LibraryRow): { text: string; tip: string; tone?: string } | null {
@@ -142,10 +147,19 @@
 		<div class="about">
 			<div class="detail-top">
 				<div class="detail-names">
+					{#if from}
+						<button
+							class="btn-ghost btn-sm back"
+							title="Back to {from}"
+							onclick={() => openedItem.set(null)}
+							><Icon name="left" size={14} /><span class="truncate">{from}</span></button
+						>
+					{/if}
 					<h1 class="truncate" lang={$titleLanguage} title={item.title}>{item.title}</h1>
 					<p class="detail-facts truncate" title={item.secondary}>{facts.join(' · ')}</p>
 				</div>
-				<span class="right">
+				<span class="detail-actions">
+					<GroupMenu keys={[item.key]} what={item.title} />
 					{#if item.work}
 						<button class="btn-ghost btn-sm" onclick={() => (choosing = true)}
 							><Icon name="image" />Change artwork</button
@@ -330,38 +344,14 @@
 		gap: 0.6rem;
 		min-width: 0;
 	}
-	.detail-top,
-	.detail-line {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
+	.back {
+		margin: 0 0 0.3rem -0.55rem;
 	}
-	.detail-top {
-		align-items: flex-start;
-		gap: 1rem;
-	}
-	.detail-names {
-		flex: 1;
-		min-width: 0;
-	}
-	.right {
-		display: flex;
-		flex-shrink: 0;
-		align-items: center;
-	}
-	h1 {
-		margin: 0;
-		font-size: 1.6rem;
-		line-height: 1.35;
-	}
-	.detail-facts {
-		margin: 0;
-		font-size: 0.875rem;
-		color: var(--quiet);
-		font-variant-numeric: tabular-nums;
+	.back span {
+		max-width: 14rem;
 	}
 	.pictured .btn-ghost,
-	.pictured .right :global(.btn-ghost),
+	.pictured .detail-actions :global(.btn-ghost),
 	.pictured .detail-facts,
 	.pictured .hint {
 		color: var(--text);

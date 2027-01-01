@@ -211,6 +211,19 @@ impl Default for PoolMine {
     }
 }
 
+/// Shows, films, folders and books kept together. `items` holds the Library's keys for them,
+/// including any whose files can't be found now.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LibraryGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub items: Vec<String>,
+    /// What was taken out while a folder it came from stays in, which would add it back.
+    #[serde(default)]
+    pub excluded: Vec<String>,
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct TableColumn {
     pub id: String,
@@ -276,6 +289,8 @@ pub struct SettingsData {
     pub auto_mine: AutoMine,
     #[serde(default)]
     pub pool: PoolMine,
+    #[serde(default)]
+    pub library_groups: Vec<LibraryGroup>,
     #[serde(default)]
     pub auto_review: bool,
     #[serde(default = "default_font_scale")]
@@ -398,6 +413,7 @@ impl Default for SettingsData {
             asbplayer_poll_secs: default_asbplayer_poll_secs(),
             auto_mine: AutoMine::default(),
             pool: PoolMine::default(),
+            library_groups: Vec::new(),
             auto_review: false,
             font_scale: default_font_scale(),
             definition_scale: default_font_scale(),
@@ -453,6 +469,23 @@ mod tests {
                 "pick_mode": "pool",
             })
         );
+    }
+
+    #[test]
+    fn settings_saved_before_groups_load_and_groups_round_trip() {
+        let mut settings: SettingsData =
+            serde_json::from_str(r#"{"anki_model_mappings":{}}"#).unwrap();
+        assert!(settings.library_groups.is_empty());
+
+        settings.library_groups = vec![LibraryGroup {
+            id: "a".into(),
+            name: "冬アニメ".into(),
+            items: vec!["folder:/tv/A\na".into(), "book:/b/a.epub".into()],
+            excluded: vec!["movie:42".into()],
+        }];
+        let restored: SettingsData =
+            serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored.library_groups, settings.library_groups);
     }
 
     #[test]

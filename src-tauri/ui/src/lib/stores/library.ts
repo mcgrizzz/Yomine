@@ -57,6 +57,12 @@ export const libraryLoading = writable(true);
 export const libraryListing = derived(listing, (n) => n > 0);
 export const libraryChecking = derived([listing, checking], ([l, c]) => l === 0 && c > 0);
 export const libraryFinding = derived(finding, (n) => n > 0);
+const refreshed = writable(false);
+/** Whether everything in the Library is listed, so a key it lacks has no files here now. */
+export const librarySettled = derived(
+	[refreshed, listing, finding],
+	([done, l, f]) => done && l + f === 0
+);
 
 const savedRoots = derived(settings, ($s) => $s?.pool.roots ?? []);
 
@@ -92,10 +98,17 @@ export const library = derived(
 		})
 );
 
-export type LibraryFilter = 'all' | 'show' | 'film' | 'book';
+export const onLibrarySettled = (run: () => void): (() => void) =>
+	derived([works, folders, librarySettled], (all) => all).subscribe(() => {
+		// `library` may not have caught up with the change until the stores are done.
+		queueMicrotask(() => get(librarySettled) && run());
+	});
+
+export type LibraryFilter = 'all' | 'show' | 'film' | 'book' | 'group';
 export const libraryFilter = writable<LibraryFilter>('all');
 export const librarySearch = writable('');
 export const openedItem = writable<string | null>(null);
+export const openedGroup = writable<string | null>(null);
 
 export const pickedVideos = writable<Set<string>>(new Set());
 
@@ -145,21 +158,23 @@ export async function refreshLibrary({ rescan = false } = {}): Promise<void> {
 	const run = ++refreshes;
 	const isLatest = () => run === refreshes;
 	rescanDue ||= rescan;
+	refreshed.set(false);
 	void ipc.getMediaSuggestions().then(
 		(guesses) => isLatest() && mediaSuggestions.set(guesses),
 		() => {}
 	);
-	await Promise.all([listWorks(isLatest), listRecents(isLatest)]);
+	const listed = await Promise.all([listWorks(isLatest), listRecents(isLatest)]);
+	if (isLatest() && listed.every(Boolean)) refreshed.set(true);
 }
 
-async function listWorks(isLatest: () => boolean): Promise<void> {
+async function listWorks(isLatest: () => boolean): Promise<boolean> {
 	try {
 		const stored = await ipc.getLibraryWorks(false);
-		if (!isLatest()) return;
+		if (!isLatest()) return false;
 		works.set(withoutMissing(stored));
 		libraryLoading.set(false);
 		const verified = await ipc.getLibraryWorks(true);
-		if (!isLatest()) return;
+		if (!isLatest()) return false;
 		const present = new Map(filesOf(verified).map((f) => [f.path, f.video]));
 		missing = new Set(
 			filesOf(stored).flatMap(({ path, video }) =>
@@ -167,8 +182,10 @@ async function listWorks(isLatest: () => boolean): Promise<void> {
 			)
 		);
 		works.set(verified);
+		return true;
 	} catch (err) {
 		if (isLatest()) report(err);
+		return false;
 	} finally {
 		if (isLatest()) {
 			libraryLoading.set(false);
@@ -177,13 +194,15 @@ async function listWorks(isLatest: () => boolean): Promise<void> {
 	}
 }
 
-async function listRecents(isLatest: () => boolean): Promise<void> {
+async function listRecents(isLatest: () => boolean): Promise<boolean> {
 	try {
 		const recents = await ipc.getRecentFiles();
-		if (!isLatest()) return;
+		if (!isLatest()) return false;
 		recentFiles.set(recents);
+		return true;
 	} catch (err) {
 		if (isLatest()) report(err);
+		return false;
 	}
 }
 
@@ -343,6 +362,7 @@ export async function openTemporary(dropped: string[], videos: string[]): Promis
 	libraryFilter.set('all');
 	librarySearch.set('');
 	openedItem.set(null);
+	openedGroup.set(null);
 	const listed = await scan(roots, { temporary: true });
 	if (listed.length === 0) {
 		temporaryRoots.update((all) => all.filter((r) => !added.includes(r)));

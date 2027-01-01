@@ -152,6 +152,10 @@ export const setPoolMine = (change: (pool: ipc.PoolMine) => ipc.PoolMine): Promi
 		};
 	});
 
+export const setLibraryGroups = (
+	change: (groups: ipc.LibraryGroup[]) => ipc.LibraryGroup[]
+): Promise<boolean> => patchSettings((s) => ({ library_groups: change(s.library_groups) }));
+
 export const setTermOptions = (options: ipc.TermOptions) =>
 	patchSettings({ term_options: { ...options } });
 
