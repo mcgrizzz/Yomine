@@ -13,6 +13,7 @@
 		sortItems,
 		titlesOf,
 		type LibraryItem,
+		type LibrarySort,
 		type Suggestion
 	} from '$lib/library';
 	import { baseName } from '$lib/paths';
@@ -82,6 +83,12 @@
 		['book', 'Books'],
 		['group', 'Groups']
 	];
+
+	const SORTS: Record<LibrarySort, string> = {
+		opened: 'Last opened',
+		title: 'Title',
+		mined: 'Least mined'
+	};
 
 	const items = $derived($library.items);
 	const opened = $derived(items.find((i) => i.key === $openedItem) ?? null);
@@ -255,18 +262,41 @@
 			{#if isGroups}
 				<button class="btn-ghost" onclick={nameGroup}><Icon name="plus" />New group</button>
 			{/if}
-			<Popover label="View" icon="view">
+			<Popover
+				label="Sort by: {SORTS[$librarySort]}"
+				title="Sort by: {SORTS[$librarySort]}"
+				kind="btn-secondary"
+				menu
+			>
+				{#snippet trigger()}
+					<Icon name="sort" />{SORTS[$librarySort]}
+					<span class="caret"><Icon name="down" size={13} /></span>
+				{/snippet}
+				{#snippet children(close)}
+					{#each Object.entries(SORTS) as [value, label] (value)}
+						<button
+							class="pop-item"
+							aria-pressed={$librarySort === value}
+							onclick={() => (librarySort.set(value as LibrarySort), close())}
+							><span class="pop-mark"
+								>{#if $librarySort === value}<Icon name="check" size={14} />{/if}</span
+							>{label}</button
+						>
+					{/each}
+				{/snippet}
+			</Popover>
+			<Segmented
+				label="Layout"
+				value={$libraryLayout}
+				options={[
+					{ value: 'grid', label: 'Grid', icon: 'grid' },
+					{ value: 'list', label: 'List', icon: 'list' }
+				]}
+				onchange={(layout) => libraryLayout.set(layout)}
+			/>
+			<Popover label="View options" title="View options" kind="btn-icon">
+				{#snippet trigger()}<Icon name="options" size={16} />{/snippet}
 				<div class="view">
-					<span class="pop-label">Layout</span>
-					<Segmented
-						label="Layout"
-						value={$libraryLayout}
-						options={[
-							{ value: 'grid', label: 'Grid' },
-							{ value: 'list', label: 'List' }
-						]}
-						onchange={(layout) => libraryLayout.set(layout)}
-					/>
 					{#if $libraryLayout === 'grid'}
 						<span class="pop-label">Grid size</span>
 						<Segmented
@@ -280,17 +310,6 @@
 							onchange={(size) => libraryTileSize.set(size)}
 						/>
 					{/if}
-					<span class="pop-label">Sort by</span>
-					<Segmented
-						label="Sort by"
-						value={$librarySort}
-						options={[
-							{ value: 'opened', label: 'Last opened' },
-							{ value: 'title', label: 'Title' },
-							{ value: 'mined', label: 'Least mined' }
-						]}
-						onchange={(sort) => librarySort.set(sort)}
-					/>
 					<span class="pop-label">Titles</span>
 					<Segmented
 						label="Titles"
@@ -536,8 +555,11 @@
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 0.3rem;
+		gap: 0.5rem;
 		margin-left: auto;
+	}
+	.caret {
+		opacity: 0.7;
 	}
 	.count {
 		font-size: 0.8rem;
