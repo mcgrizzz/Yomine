@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { cachedEntries, entryLabel, fetchEntries } from '$lib/definitions';
+	import { cachedEntries, fetchEntries } from '$lib/definitions';
 	import type { DefinitionEntry } from '$lib/ipc';
 	import { defaultEntry, settings } from '$lib/stores';
 	import DefinitionPopover from './DefinitionPopover.svelte';
-	import Glossary from './Glossary.svelte';
+	import EntryDefinition from './EntryDefinition.svelte';
 
 	let {
 		id,
@@ -52,39 +52,20 @@
 	const shown = $derived(
 		!entries || index === undefined ? undefined : (entries.find((e) => e.index === index) ?? null)
 	);
-	const changed = $derived(entryIndex !== null && usual !== undefined && entryIndex !== usual);
+	const changed = $derived(
+		usual === undefined ? undefined : entryIndex !== null && entryIndex !== usual
+	);
 </script>
 
-<section>
-	<div class="head">
-		{#if shown}
-			<span class="entry" lang="ja">{entryLabel(shown, lemma)}</span>
-			{#if usual !== undefined}
-				<span class="state" class:changed>{changed ? 'Changed' : 'Default entry'}</span>
-			{/if}
-		{/if}
-		{#if onpick && entries && entries.length > 1}
-			<button
-				class="btn-link"
-				onclick={(e) => {
-					e.stopPropagation();
-					picker = e.currentTarget.getBoundingClientRect();
-				}}>Change entry ({entries.length})</button
-			>
-		{/if}
-	</div>
-	{#if entries === null}
-		<p>
-			Yomitan didn't answer. <button class="btn-link" onclick={() => attempt++}>Try again</button>
-		</p>
-	{:else if shown === undefined}
-		<p>Looking up the definition…</p>
-	{:else if shown === null}
-		<p>Yomitan has no entry for this word.</p>
-	{:else}
-		<div class="glossary"><Glossary html={shown.glossary_html} /></div>
-	{/if}
-</section>
+<EntryDefinition
+	{lemma}
+	{entries}
+	{shown}
+	{changed}
+	changeLabel="Change entry ({entries?.length})"
+	onchange={onpick && ((anchor) => (picker = anchor))}
+	onretry={() => attempt++}
+/>
 
 {#if picker && onpick}
 	<DefinitionPopover
@@ -96,38 +77,3 @@
 		onclose={() => (picker = null)}
 	/>
 {/if}
-
-<style>
-	section {
-		display: grid;
-		gap: 0.5rem;
-		padding-top: 0.9rem;
-		border-top: 1px solid var(--border);
-	}
-	.head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.3rem 0.75rem;
-	}
-	.entry {
-		font-weight: 600;
-	}
-	.state,
-	p,
-	.btn-link {
-		font-size: 0.82rem;
-	}
-	.state,
-	p {
-		margin: 0;
-		color: var(--text-muted);
-	}
-	.state.changed {
-		color: var(--warning);
-	}
-	.glossary {
-		font-size: 0.95rem;
-		line-height: 1.55;
-	}
-</style>

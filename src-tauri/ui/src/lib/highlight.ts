@@ -3,7 +3,7 @@ import type { SentenceDto, Term } from '$lib/ipc';
 export type Occurrence = { sentence: SentenceDto; start: number };
 
 const encoder = new TextEncoder();
-export const byteLen = (s: string): number => encoder.encode(s).length;
+const byteLen = (s: string): number => encoder.encode(s).length;
 
 export function termCoversSegment(
 	term: Term,
@@ -16,9 +16,19 @@ export function termCoversSegment(
 	return seg.start < end && seg.end > start;
 }
 
-export function termHighlightText(term: Term, occ: Occurrence): string {
-	return occ.sentence.segments
-		.filter((seg) => termCoversSegment(term, occ.start, seg))
-		.map((seg) => seg.surface)
-		.join('');
+export interface TextPart {
+	text: string;
+	hit: boolean;
 }
+
+export const termParts = (term: Term, { sentence, start }: Occurrence): TextPart[] =>
+	sentence.segments.map((seg) => ({
+		text: seg.surface,
+		hit: termCoversSegment(term, start, seg)
+	}));
+
+export const termHighlightText = (term: Term, occ: Occurrence): string =>
+	termParts(term, occ)
+		.filter((part) => part.hit)
+		.map((part) => part.text)
+		.join('');
