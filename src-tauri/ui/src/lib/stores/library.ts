@@ -6,6 +6,7 @@ import {
 	workKey,
 	type HarvestVideo,
 	type LibraryItem,
+	type LibrarySort,
 	type Suggestion,
 	type TitleLanguage
 } from '$lib/library';
@@ -82,6 +83,11 @@ function saved<T extends string>(name: string, choices: readonly [T, ...T[]]): W
 }
 export const libraryLayout = saved('library-layout', ['grid', 'list']);
 export const libraryTileSize = saved('library-tile-size', ['medium', 'small', 'large']);
+export const librarySort: Writable<LibrarySort> = saved('library-sort', [
+	'opened',
+	'title',
+	'mined'
+]);
 export const titleLanguage: Writable<TitleLanguage> = saved('library-titles', ['ja', 'en']);
 
 export const library = derived(

@@ -118,6 +118,56 @@ export const eligible = (videos: HarvestVideo[], skip: number | null): HarvestVi
 export const harvestable = (rows: LibraryRow[]): HarvestVideo[] =>
 	rows.flatMap((r) => (r.video && !lacksSubtitles(r) ? [r.video] : []));
 
+export type LibrarySort = 'opened' | 'title' | 'mined';
+
+const AFTER_FULLY_MINED = 2;
+const minedShare = (videos: HarvestVideo[]): number =>
+	videos.length === 0
+		? AFTER_FULLY_MINED
+		: videos.filter((v) => v.cards > 0).length / videos.length;
+
+export function sortEntries<T>(
+	entries: T[],
+	sort: LibrarySort,
+	language: TitleLanguage,
+	titleOf: (entry: T) => string,
+	videosOf: (entry: T) => HarvestVideo[]
+): T[] {
+	if (sort === 'opened') return entries;
+	if (sort === 'title') {
+		const { compare } = new Intl.Collator(language, { numeric: true });
+		return [...entries].sort((a, b) => compare(titleOf(a), titleOf(b)));
+	}
+	const shares = new Map(entries.map((e) => [e, minedShare(videosOf(e))]));
+	return [...entries].sort((a, b) => shares.get(a)! - shares.get(b)!);
+}
+
+export const sortItems = (
+	items: LibraryItem[],
+	sort: LibrarySort,
+	language: TitleLanguage
+): LibraryItem[] =>
+	sortEntries(
+		items,
+		sort,
+		language,
+		(i) => i.title,
+		(i) => harvestable(rowsOf(i))
+	);
+
+export const sortBooks = (
+	books: RecentFileEntry[],
+	sort: LibrarySort,
+	language: TitleLanguage
+): RecentFileEntry[] =>
+	sortEntries(
+		books,
+		sort,
+		language,
+		(b) => b.title || baseName(b.file_path),
+		() => []
+	);
+
 /** What a click on an item with these videos does; null while its files are still to come. */
 export function clickAction(
 	videos: number,
