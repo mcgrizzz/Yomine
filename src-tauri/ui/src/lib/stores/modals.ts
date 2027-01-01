@@ -1,5 +1,6 @@
 import { derived, get, writable, type Writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
+import { languageToolsStatus } from './status';
 import { lastError } from './ui';
 
 export const ignoreModalOpen = writable(false);
@@ -14,22 +15,35 @@ export const asbplayerModalOpen = writable(false);
 export const appearanceModalOpen = writable(false);
 export const aboutModalOpen = writable(false);
 export const textFiltersModalOpen = writable(false);
-export const browseModalOpen = writable(false);
 export const epubChapterModalOpen = writable(false);
 export const profilesModalOpen = writable(false);
 export const autoModalOpen = writable(false);
 export const matchingModalOpen = writable(false);
 export const miningModalOpen = writable(false);
-export const poolModalOpen = writable(false);
 
 export type SettingsPage =
-	'appearance' | 'anki' | 'local-media' | 'websocket' | 'mining' | 'matching';
+	| 'appearance'
+	| 'anki'
+	| 'local-media'
+	| 'websocket'
+	| 'mining'
+	| 'scoring'
+	| 'frequency'
+	| 'pos'
+	| 'text'
+	| 'ignore'
+	| 'matching';
 const PAGE_OPEN: Record<SettingsPage, Writable<boolean>> = {
 	appearance: appearanceModalOpen,
 	anki: ankiModalOpen,
 	'local-media': localMediaModalOpen,
 	websocket: websocketModalOpen,
 	mining: miningModalOpen,
+	scoring: autoModalOpen,
+	frequency: frequencyModalOpen,
+	pos: posModalOpen,
+	text: textFiltersModalOpen,
+	ignore: ignoreModalOpen,
 	matching: matchingModalOpen
 };
 const PAGES = Object.keys(PAGE_OPEN) as SettingsPage[];
@@ -68,7 +82,7 @@ export function openSettings(page: SettingsPage | null = null): void {
 export const settingsHidden = writable(false);
 
 export async function openThemes(): Promise<void> {
-	settingsHidden.set(true);
+	if (get(settingsPage)) settingsHidden.set(true);
 	try {
 		await ipc.openThemesWindow();
 	} catch (err) {
@@ -84,12 +98,12 @@ export async function openThemes(): Promise<void> {
 function lastPage(): SettingsPage {
 	try {
 		const saved = localStorage.getItem(PAGE_KEY) as SettingsPage | null;
-		if (saved && saved in PAGE_OPEN) return saved;
+		const usable = saved !== 'ignore' || get(languageToolsStatus) === 'ready';
+		if (saved && saved in PAGE_OPEN && usable) return saved;
 	} catch {}
 	return 'appearance';
 }
 
-export const openIgnoreModal = (): void => ignoreModalOpen.set(true);
 export const openWebsocketModal = (): void => openSettings('websocket');
 export const openAnkiModal = (): void => openSettings('anki');
 export const ankiFocus = writable<string | null>(null);
@@ -98,20 +112,15 @@ export const openAnkiModalAt = (noteType: string): void => {
 	openSettings('anki');
 };
 export const openLocalMediaModal = (): void => openSettings('local-media');
-export const openFrequencyModal = (): void => frequencyModalOpen.set(true);
-export const openPosModal = (): void => posModalOpen.set(true);
+export const openFrequencyModal = (): void => openSettings('frequency');
+export const openPosModal = (): void => openSettings('pos');
 export const openAnalyzerModal = (): void => analyzerModalOpen.set(true);
 export const openSetupModal = (): void => setupModalOpen.set(true);
 export const openAsbplayerModal = (): void => asbplayerModalOpen.set(true);
-export const openAppearanceModal = (): void => openSettings('appearance');
 export const openAboutModal = (): void => aboutModalOpen.set(true);
-export const openMatchingModal = (): void => openSettings('matching');
-export const openTextFiltersModal = (): void => textFiltersModalOpen.set(true);
-export const openBrowseModal = (): void => browseModalOpen.set(true);
 export const openEpubChapterModal = (): void => epubChapterModalOpen.set(true);
 export const openProfilesModal = (): void => profilesModalOpen.set(true);
-export const openAutoModal = (): void => autoModalOpen.set(true);
-export const openPoolModal = (): void => poolModalOpen.set(true);
+export const openAutoModal = (): void => openSettings('scoring');
 
 export const reviewDialogOpen = writable(false);
 

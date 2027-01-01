@@ -5,7 +5,7 @@ How to run the real Windows app on throwaway data, use it from a terminal, and p
 something or talks to Anki.
 
 Run everything in WSL, from the top of the checkout. You need Rust and Node 22.13 or newer installed on
-Windows (`cargo.exe`, `node.exe`), `pnpm` in WSL, and ffmpeg on both for pool mining.
+Windows (`cargo.exe`, `node.exe`), `pnpm` in WSL, and ffmpeg on both for harvests.
 
 ## Stay safe
 
@@ -45,7 +45,7 @@ wait or ask, don't stop it.
 | Command | Does |
 | --- | --- |
 | `$A read` | Prints the front dialog's text, or the page's. `$A read .counts` prints what a CSS selector matches |
-| `$A click "Pool Mining"` | Clicks by text, label or tooltip, or `"css:.error-banner button"`. Fails if it is missing, disabled or covered, and lists what is there |
+| `$A click "Review picks"` | Clicks by text, label or tooltip, or `"css:.error-banner button"`. Fails if it is missing, disabled or covered, and lists what is there |
 | `$A type "Search terms" 猫` | Replaces the text in a box |
 | `$A key Escape` | Presses a key |
 | `$A wait "2 videos"`, `$A gone "Loading"` | Waits up to 30 seconds. Add a number for longer |
@@ -106,9 +106,8 @@ words in it.
 After mining a word:
 
 ```bash
-$A click Mining
-$A click "Batch History"
-$A click sample
+$A click History
+$A click "css:.list .card"
 $A click "Undo batch"
 $A click "Delete notes"
 $A wait "1 undone"
@@ -141,13 +140,14 @@ $A stop
 $A reset '{"dark_mode": true, "anki_interval": 4'
 $A start
 $A read .error-banner
-$A click "Switch to"       # changes the theme, which saves the settings
+$A click Theme
+$A click Light             # changes the theme, which saves the settings
 ```
 
 Works if the message names `settings.unreadable-1.json`, that file in `data` still has the damaged text,
 and `settings.json` is whole again. After `$A stop; $A start` there is no message.
 
-### Pool mining
+### Harvest from the Library
 
 ```bash
 $A stop; $A reset
@@ -160,16 +160,15 @@ cp tests/app/sample.srt "$videos/Sample S01E01.srt"
 printf '1\n00:00:01,000 --> 00:00:03,000\n駅の前で祖父が新聞を読んでいる。\n' > "$videos/Sample S01E02.srt"
 $A settings "{\"mining_mode\":\"local\",\"pool\":{\"roots\":[\"$(wslpath -m "$videos")\"]}}"
 $A start
-$A click Mining
-$A click "Pool Mining"
-$A click "Read and pick 2 videos"
-$A wait "from 2 videos"
+$A click "Select all"
+$A click "Review picks"
+$A wait "Mine 4 cards"
 $A click "Mine 4 cards"
-$A wait "1 of 1 cards"
+$A wait "4 / 4 finished"
 $A sql "select n.term, s.title from notes n join sources s on s.id = n.source_id"
 $A sql "select count(*) as opened from opens"
 $A anki notesInfo "{\"notes\":$($A anki findNotes '{"query":"deck:*"}')}"
 ```
 
-Works if it says `3 of 3 cards` and `1 of 1 cards`, each word has its video as source, nothing was opened,
+Works if it says `4 / 4 finished`, each word has its video as source, nothing was opened,
 and the new notes have both `Audio` and `Picture`.

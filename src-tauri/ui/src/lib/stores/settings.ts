@@ -1,12 +1,33 @@
 import { autoSkipKinds, showAutoSkipped, showPossibleKnownMatches } from './knowledgeView';
 
-import { derived, get, writable } from 'svelte/store';
+import { derived, get, writable, type Writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { lastError } from './ui';
 import { type FreqFilterState, posEnabled } from './controls';
 import { refreshMinedState } from './mining';
 
-export const settings = writable<ipc.SettingsData | null>(null);
+type Patch = Partial<ipc.SettingsData>;
+type Change = (current: ipc.SettingsData) => Patch;
+
+const shown = writable<ipc.SettingsData | null>(null);
+let committed: ipc.SettingsData | null = null;
+let unsaved: { change: Change }[] = [];
+
+const show = () =>
+	shown.set(committed && unsaved.reduce((s, { change }) => ({ ...s, ...change(s) }), committed));
+
+/** The saved settings with the changes still being saved on top. `set` and `update` are for what
+ * the backend has already saved, and don't save anything. */
+export const settings: Writable<ipc.SettingsData | null> = {
+	subscribe: shown.subscribe,
+	set(value) {
+		committed = value;
+		show();
+	},
+	update(change) {
+		settings.set(change(committed));
+	}
+};
 export const defaultSettings = writable<ipc.SettingsData | null>(null);
 settings.subscribe((s) => {
 	showPossibleKnownMatches.set(s?.show_possible_known_matches ?? true);
@@ -17,26 +38,46 @@ export const setShowPossibleKnownMatches = (show: boolean) =>
 	patchSettings({ show_possible_known_matches: show });
 export const setShowAutoSkipped = (show: boolean) => patchSettings({ show_auto_skipped: show });
 
-async function patchSettings(patch: Partial<ipc.SettingsData>): Promise<boolean> {
-	const s = get(settings);
-	if (!s) return false;
-	const updated = { ...s, ...patch };
-	settings.set(updated);
+let saving: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(save: () => Promise<T>): Promise<T> {
+	const turn = saving.then(save);
+	saving = turn.catch(() => {});
+	return turn;
+}
+
+/** Saves in turn, so each change starts from what the last one left. */
+async function saveChange(change: Change): Promise<void> {
+	const entry = { change };
+	unsaved.push(entry);
+	show();
 	try {
-		await ipc.saveSettings(updated);
+		await inTurn(async () => {
+			if (!committed) throw new Error('Settings are still loading');
+			const patch = change(committed);
+			// The settings-changed event can bring this change in before the save returns.
+			entry.change = () => patch;
+			await ipc.saveSettings(patch);
+			committed = { ...committed, ...patch };
+		});
+	} finally {
+		unsaved = unsaved.filter((e) => e !== entry);
+		show();
+	}
+}
+
+async function patchSettings(patch: Patch | Change): Promise<boolean> {
+	if (!get(settings)) return false;
+	try {
+		await saveChange(typeof patch === 'function' ? patch : () => patch);
 		return true;
 	} catch (err) {
-		settings.set(s);
 		lastError.set({ title: 'Settings', message: 'Failed to save settings', detail: String(err) });
 		return false;
 	}
 }
 
-export async function toggleDarkMode(): Promise<void> {
-	const s = get(settings);
-	if (!s) return;
-	await patchSettings({ dark_mode: !s.dark_mode });
-}
+export const setDarkMode = (on: boolean) => patchSettings({ dark_mode: on });
 
 export const setPreferredTheme = (slot: 'dark' | 'light', id: string) =>
 	patchSettings(
@@ -47,9 +88,7 @@ export const setThemeSlots = (slots: { theme_dark?: string; theme_light?: string
 	patchSettings(slots);
 
 export async function toggleSerifFont(): Promise<void> {
-	const s = get(settings);
-	if (!s) return;
-	await patchSettings({ use_serif_font: !s.use_serif_font });
+	await patchSettings((s) => ({ use_serif_font: !s.use_serif_font }));
 }
 
 export async function saveAppearance(
@@ -82,32 +121,35 @@ export const setAsbplayerFollowNewMedia = (on: boolean) =>
 export const setAsbplayerFollowActiveTab = (on: boolean) =>
 	patchSettings({ asbplayer_follow_active_tab: on });
 
+const orNull = (cards: number | null) =>
+	cards === null ? null : Math.max(1, Math.round(cards) || 1);
+
 export const setAutoMine = (prefs: ipc.AutoMine) =>
 	patchSettings({
 		auto_mine: {
 			stop: prefs.stop,
 			limit: Math.min(50, Math.max(1, Math.round(prefs.limit) || 1)),
 			min_score: Math.round(prefs.min_score) || 0,
-			max_cards: prefs.max_cards === null ? null : Math.max(1, Math.round(prefs.max_cards) || 1),
+			max_cards: orNull(prefs.max_cards),
 			pos_points: { ...prefs.pos_points },
 			jlpt_points: { ...prefs.jlpt_points },
 			skip: { ...prefs.skip },
-			warn_mined_cards:
-				prefs.warn_mined_cards === null
-					? null
-					: Math.max(1, Math.round(prefs.warn_mined_cards) || 1)
+			warn_mined_cards: orNull(prefs.warn_mined_cards)
 		}
 	});
 
-export const setPoolMine = (pool: ipc.PoolMine) =>
-	patchSettings({
-		pool: {
-			roots: [...pool.roots],
-			excluded: [...pool.excluded],
-			skip_mined_cards:
-				pool.skip_mined_cards === null ? null : Math.max(1, Math.round(pool.skip_mined_cards) || 1),
-			max_cards: pool.max_cards === null ? null : Math.max(1, Math.round(pool.max_cards) || 1)
-		}
+export const setPoolMine = (change: (pool: ipc.PoolMine) => ipc.PoolMine): Promise<boolean> =>
+	patchSettings((s) => {
+		const pool = change(s.pool);
+		return {
+			pool: {
+				roots: [...pool.roots],
+				excluded: [...pool.excluded],
+				skip_mined_cards: orNull(pool.skip_mined_cards),
+				max_cards: orNull(pool.max_cards),
+				pick_mode: pool.pick_mode
+			}
+		};
 	});
 
 export const setTermOptions = (options: ipc.TermOptions) =>
@@ -121,9 +163,10 @@ export const setAsbplayerPollSecs = (secs: number) =>
 
 export async function saveWebsocketPort(port: number): Promise<boolean> {
 	try {
-		await ipc.setWebsocketPort(port);
-		const s = get(settings);
-		if (s) settings.set({ ...s, websocket_settings: { ...s.websocket_settings, port } });
+		await inTurn(async () => {
+			await ipc.setWebsocketPort(port);
+			settings.update((s) => s && { ...s, websocket_settings: { ...s.websocket_settings, port } });
+		});
 		return true;
 	} catch (err) {
 		lastError.set({
@@ -141,16 +184,13 @@ export async function saveAnkiSettings(
 	yomitanUrl: string,
 	connection: ipc.AnkiConnectionSettings
 ): Promise<void> {
-	const current = get(settings);
-	if (!current) throw new Error('Settings are still loading');
 	const patch = {
 		anki_model_mappings: mappings,
 		anki_interval: interval,
 		yomitan_url: yomitanUrl,
 		anki_connection: { ...connection }
 	};
-	await ipc.saveSettings({ ...current, ...patch });
-	settings.update((s) => (s ? { ...s, ...patch } : s));
+	await saveChange(() => patch);
 	void refreshMinedState(true);
 }
 

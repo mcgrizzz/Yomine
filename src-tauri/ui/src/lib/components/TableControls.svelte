@@ -117,7 +117,7 @@
 		)}
 		{@render toggle(
 			`Show auto mode skips (${$autoSkippedCount})`,
-			'Include the kinds of words auto mode skips, such as grammar and names. Choose them in Mining → Auto Mode.',
+			'Include the kinds of words auto mode skips, such as grammar and names. Choose them in Settings › Scoring & Skip.',
 			$showAutoSkipped,
 			setShowAutoSkipped
 		)}

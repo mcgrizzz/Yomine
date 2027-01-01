@@ -67,9 +67,12 @@ pub struct PlayerStatus {
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
 pub struct AsbplayerContext {
+    /// The video the other `active_` fields describe.
+    pub active_media_id: Option<String>,
     pub has_active_tab: bool,
     pub active_title: Option<String>,
     pub active_has_subtitles: bool,
+    pub active_subtitles: Vec<String>,
     pub loaded_is_active: bool,
     pub loaded_from_asbplayer: bool,
     /// Whether asbplayer has subtitles loaded on the bound media — without

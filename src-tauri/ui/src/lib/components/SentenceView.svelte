@@ -1,7 +1,5 @@
 <script lang="ts" module>
-	import type { SegmentDto, SentenceDto, Term } from '$lib/ipc';
-
-	export type Occurrence = { sentence: SentenceDto; start: number };
+	import type { SegmentDto, SentenceDto } from '$lib/ipc';
 
 	export interface SegmentLookup {
 		text: string;
@@ -11,38 +9,15 @@
 		seg: SegmentDto;
 	}
 
-	const encoder = new TextEncoder();
-	const byteLen = (s: string): number => encoder.encode(s).length;
-
-	export function termCoversSegment(
-		term: Term,
-		start: number,
-		seg: { start: number; end: number }
-	): boolean {
-		const isExpression =
-			term.part_of_speech === 'Expression' || term.part_of_speech === 'NounExpression';
-		const end = start + byteLen(isExpression ? term.full_segment : term.surface_form);
-		return seg.start < end && seg.end > start;
-	}
-
-	export function termHighlightText(term: Term, occ: Occurrence): string {
-		const isExpression =
-			term.part_of_speech === 'Expression' || term.part_of_speech === 'NounExpression';
-		const end = occ.start + byteLen(isExpression ? term.full_segment : term.surface_form);
-		return occ.sentence.segments
-			.filter((seg) => seg.start < end && seg.end > occ.start)
-			.map((seg) => seg.surface)
-			.join('');
-	}
-
 	const BAR_HEIGHTS = [2.5, 4, 6.5, 10.5, 14.5];
 </script>
 
 <script lang="ts">
 	import { Menu } from '@tauri-apps/api/menu';
-	import type { SegmentKnowledge } from '$lib/ipc';
+	import type { SegmentKnowledge, Term } from '$lib/ipc';
 	import { comprehensionColor } from '$lib/comprehension';
 	import { furiganaText } from '$lib/furigana';
+	import { byteLen, termCoversSegment, type Occurrence } from '$lib/highlight';
 	import {
 		ankiFilterActive,
 		minedSentences,

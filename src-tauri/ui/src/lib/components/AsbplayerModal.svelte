@@ -168,9 +168,7 @@
 
 <style>
 	.hint {
-		margin: 0;
 		padding: 0 1rem;
-		color: var(--text-muted);
 	}
 	.error {
 		margin: 0;

@@ -12,8 +12,8 @@ use crate::{
     },
 };
 
-/// The server keeps running in Local mode: asbplayer retries a closed connection only every
-/// 10 s, so stopping it would delay switching back.
+/// The server runs in Local mode too, so the video playing in the browser can be opened from
+/// there. Only seeking and mining follow the mode.
 pub struct PlayerManager {
     pub mpv: MpvManager,
     pub ws: WebSocketManager,
@@ -42,7 +42,7 @@ impl PlayerManager {
     }
 
     pub fn asbplayer_connected(&self) -> bool {
-        self.mode == MiningMode::Asbplayer && self.ws.has_clients()
+        self.ws.has_clients()
     }
 
     pub fn mpv_connected(&self) -> bool {
@@ -72,7 +72,7 @@ impl PlayerManager {
 
     pub fn get_confirmed_timestamps(&self) -> Vec<f32> {
         let ws_timestamps: &[f32] =
-            if self.asbplayer_connected() { self.ws.get_confirmed_timestamps() } else { &[] };
+            if self.asbplayer().is_some() { self.ws.get_confirmed_timestamps() } else { &[] };
         let mpv_timestamps = self.mpv.get_confirmed_timestamps();
 
         let mut combined = Vec::with_capacity(ws_timestamps.len() + mpv_timestamps.len());

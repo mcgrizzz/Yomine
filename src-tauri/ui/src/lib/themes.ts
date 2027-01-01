@@ -137,15 +137,25 @@ function mix(from: string, to: string, share: number): string {
 
 /** `color`, moved toward the theme's text only as far as it takes to read it on the background,
  * with enough to spare for the theme's raised and tinted surfaces. */
-export function readable(color: string, { text, bg }: ThemeColors): string {
+export function readable(
+	color: string,
+	{ text, bg }: Pick<ThemeColors, 'text' | 'bg'>,
+	ratio = 5.5
+): string {
 	const steps = Array.from({ length: 11 }, (_, i) => mix(color, text, i / 10));
-	return steps.find((step) => contrast(step, bg) >= 5.5) ?? text;
+	return steps.find((step) => contrast(step, bg) >= ratio) ?? text;
 }
+
+export const statusColor = (color: string, { text, 'bg-panel': bg }: ThemeColors): string =>
+	readable(color, { text, bg }, 4.5);
 
 export function applyTheme(theme: Theme): void {
 	const { colors, dark } = theme;
 	const style = document.documentElement.style;
-	for (const token of TOKENS) style.setProperty(`--${token}`, colors[token]);
+	for (const token of TOKENS) {
+		const isStatus = token.startsWith('status-');
+		style.setProperty(`--${token}`, isStatus ? statusColor(colors[token], colors) : colors[token]);
+	}
 	const fill = dark ? colors.accent : mix(colors.accent, '#000000', 0.12);
 	style.setProperty('--accent-fill', fill);
 	style.setProperty('--on-accent', textOn(fill));

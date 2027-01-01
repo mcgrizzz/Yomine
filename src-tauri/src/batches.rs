@@ -1,9 +1,12 @@
-use std::sync::{
-    atomic::{
-        AtomicBool,
-        Ordering,
+use std::{
+    path::Path,
+    sync::{
+        atomic::{
+            AtomicBool,
+            Ordering,
+        },
+        Mutex,
     },
-    Mutex,
 };
 
 use serde::{
@@ -259,6 +262,23 @@ pub struct BatchRecord {
     pub auto: bool,
     #[serde(default)]
     pub collection: Option<String>,
+    /// The video a harvest read these from. Its lines can come from a subtitle file another video
+    /// shares, so the source alone doesn't name it.
+    #[serde(default)]
+    pub video: Option<String>,
+}
+
+#[derive(Serialize)]
+struct StoredItem<'a> {
+    #[serde(flatten)]
+    item: &'a BatchItem,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct StoredVideo {
+    video: Option<String>,
 }
 
 impl BatchRecord {
@@ -276,7 +296,8 @@ impl BatchRecord {
             items: self
                 .items
                 .iter()
-                .map(|item| serde_json::to_string(item).expect("batch items are plain data"))
+                .map(|item| StoredItem { item, video: self.video.as_deref() })
+                .map(|item| serde_json::to_string(&item).expect("batch items are plain data"))
                 .collect(),
         }
     }
@@ -288,6 +309,11 @@ impl BatchRecord {
             .map(|item| serde_json::from_str(item))
             .collect::<Result<_, _>>()
             .map_err(|e| format!("The last batch record is unreadable: {e}"))?;
+        let video = stored
+            .items
+            .first()
+            .and_then(|item| serde_json::from_str::<StoredVideo>(item).ok())
+            .and_then(|item| item.video);
         Ok(Self {
             id: stored.id,
             started_at: stored.started_at,
@@ -301,6 +327,7 @@ impl BatchRecord {
             items,
             auto: stored.auto,
             collection: stored.collection,
+            video,
         })
     }
 }
@@ -320,14 +347,24 @@ fn load(id: &str) -> Result<BatchRecord, String> {
 /// from whichever profile is open.
 pub async fn load_for_profile(id: &str, action: &str) -> Result<BatchRecord, String> {
     let batch = load(id)?;
-    let Some(profile) = &batch.collection else { return Ok(batch) };
-    let open = anki::current().profile().await.map_err(|e| format!("Anki is unreachable: {e}"))?;
-    if open != *profile {
+    check_profile(&anki::current(), batch.collection.as_deref(), action).await?;
+    Ok(batch)
+}
+
+/// Anki can switch profile at any time, so ask right before each write.
+pub async fn check_profile(
+    anki: &anki::Anki,
+    collection: Option<&str>,
+    action: &str,
+) -> Result<(), String> {
+    let Some(profile) = collection else { return Ok(()) };
+    let open = anki.profile().await.map_err(|e| format!("Anki is unreachable: {e}"))?;
+    if open != profile {
         return Err(format!(
             "This batch was mined into the Anki profile \"{profile}\". Switch Anki to it to {action}."
         ));
     }
-    Ok(batch)
+    Ok(())
 }
 
 pub fn unrecorded_lemmas(collection: &str, fingerprint: &str) -> Vec<String> {
@@ -362,6 +399,16 @@ pub fn unrecorded_lemmas(collection: &str, fingerprint: &str) -> Vec<String> {
         })
         .map(|item| item.lemma)
         .collect()
+}
+
+fn still_in_profile(started_in: Option<&str>, open: &str) -> Result<(), String> {
+    match started_in {
+        Some(started_in) if started_in != open => Err(format!(
+            "This harvest was started in the Anki profile \"{started_in}\", and Anki now has \
+             \"{open}\" open. Switch Anki back to mine the rest."
+        )),
+        _ => Ok(()),
+    }
 }
 
 async fn open_profile() -> Result<String, String> {
@@ -405,9 +452,16 @@ pub async fn is_media_processed(fingerprint: String) -> Result<bool, String> {
     db::with(|conn| db::sources::is_auto_processed(conn, &fingerprint, &profile))
 }
 
+/// Marks it in the Anki profile its batch was mined into, or the open one for a batch without.
 #[tauri::command]
-pub async fn mark_media_processed(fingerprint: String) -> Result<(), String> {
-    let profile = open_profile().await?;
+pub async fn mark_media_processed(
+    fingerprint: String,
+    collection: Option<String>,
+) -> Result<(), String> {
+    let profile = match collection {
+        Some(collection) => collection,
+        None => open_profile().await?,
+    };
     db::with(|conn| {
         db::sources::set_auto_processed(conn, &fingerprint, &profile, Some(db::now_ms()))
     })
@@ -422,14 +476,27 @@ pub async fn get_last_batch() -> Result<Option<BatchRecord>, String> {
             .transpose()
     })?
     .flatten()
-    .map(BatchRecord::from_stored)
+    .map(read_back)
     .transpose()
-    .map(|batch| {
-        batch.map(|mut batch| {
-            mark_gone(std::slice::from_mut(&mut batch));
-            batch
-        })
-    })
+}
+
+/// The batch with this id, in any profile, once whatever is mining or undoing has saved it.
+#[tauri::command]
+pub async fn get_batch(batch_id: String) -> Result<Option<BatchRecord>, String> {
+    let _operation = OPERATION.lock().await;
+    db::with(|conn| db::batches::read(conn, &batch_id))?.map(read_back).transpose()
+}
+
+fn read_back(stored: db::batches::StoredBatch) -> Result<BatchRecord, String> {
+    let mut batch = BatchRecord::from_stored(stored)?;
+    mark_gone(std::slice::from_mut(&mut batch));
+    Ok(batch)
+}
+
+/// The profile Anki has open, or had when it was last reachable.
+#[tauri::command]
+pub async fn get_anki_profile() -> Result<Option<String>, String> {
+    open_profile().await.map(|profile| Some(profile).filter(|p| !p.is_empty()))
 }
 
 #[tauri::command]
@@ -472,6 +539,29 @@ fn mark_gone(batches: &mut [BatchRecord]) {
     }
 }
 
+const SOURCE_CHANGED: &str = "The source changed. Review the queue before mining";
+
+/// The open file, if it's still `source` and still from the browser video `media_id`: another tab
+/// or a saved copy can hold the same lines.
+fn still_open(
+    file: &FileData,
+    source: &BatchSource,
+    media_id: Option<&str>,
+) -> Result<BatchSource, String> {
+    let opened = BatchSource::from_file(file)?;
+    if !source.matches(&opened) || media_id != file.media_id() {
+        return Err(SOURCE_CHANGED.into());
+    }
+    Ok(opened)
+}
+
+/// Whether `video`'s lines are open as that video, whose open is already in the history. Another
+/// video can share its subtitle file.
+fn is_open_as(file: &FileData, source: &BatchSource, video: &str) -> bool {
+    BatchSource::from_file(file).is_ok_and(|opened| opened.matches(source))
+        && file.local_video.as_deref() == Some(Path::new(video))
+}
+
 #[tauri::command]
 pub async fn create_batch(
     app: AppHandle,
@@ -479,28 +569,32 @@ pub async fn create_batch(
     source: BatchSource,
     mut items: Vec<BatchItem>,
     auto: bool,
+    video: Option<String>,
+    media_id: Option<String>,
+    collection: Option<String>,
 ) -> Result<BatchRecord, String> {
     let _operation = OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
     if items.is_empty() {
         return Err("The batch is empty".into());
     }
-    let opened = BatchSource::from_file(&state.lock().unwrap().file);
-    let read = match &opened {
-        Ok(current) if source.matches(current) => None,
-        _ => crate::commands::pool::read_video(&source),
+    let read = video.as_deref().and_then(crate::commands::pool::read_video);
+    let (current, is_open) = {
+        let state = state.lock().unwrap();
+        match &read {
+            Some(read) if source.matches(&read.source) => {
+                (read.source.clone(), is_open_as(&state.file, &read.source, &read.video))
+            }
+            Some(_) => return Err(SOURCE_CHANGED.into()),
+            None if video.is_some() => return Err("This video has to be read again first".into()),
+            None => (still_open(&state.file, &source, media_id.as_deref())?, true),
+        }
     };
-    let current = match &read {
-        Some(read) => read.source.clone(),
-        None => opened?,
-    };
-    if !source.matches(&current) {
-        return Err("The source changed. Review the queue before mining".into());
-    }
     for item in &mut items {
         item.outcome = Outcome::Unattempted;
     }
     let profile =
         anki::current().profile().await.map_err(|e| format!("Anki is unreachable: {e}"))?;
+    still_in_profile(collection.as_deref(), &profile)?;
     let now = chrono::Utc::now();
     let batch = BatchRecord {
         id: now.timestamp_nanos_opt().ok_or("Could not assign a batch ID")?.to_string(),
@@ -511,10 +605,11 @@ pub async fn create_batch(
         items,
         auto,
         collection: Some(profile),
+        video: read.as_ref().map(|r| r.video.clone()),
     };
     db::with(|conn| db::batches::write(conn, &batch.stored()))?;
-    if let Some(read) = read {
-        crate::commands::file::record_unopened(&app, &read.record, &read.video);
+    if let Some(read) = read.filter(|_| !is_open) {
+        crate::commands::file::record_unopened(&app, &read.record, &read.video, batch.started_at);
     }
     Ok(batch)
 }
@@ -587,7 +682,7 @@ fn mark_deleted(batch: &mut BatchRecord, remaining: &[u64]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use yomine::core::{
         pipeline::filter_text,
         text_filter::CompiledFilter,
@@ -595,7 +690,7 @@ mod tests {
 
     use super::*;
 
-    fn batch() -> BatchRecord {
+    pub(crate) fn batch() -> BatchRecord {
         BatchRecord {
             id: "first".into(),
             started_at: 1,
@@ -625,7 +720,19 @@ mod tests {
             }],
             auto: false,
             collection: None,
+            video: None,
         }
+    }
+
+    #[test]
+    fn a_batch_keeps_the_video_it_was_harvested_from() {
+        let mut original = batch();
+        assert_eq!(BatchRecord::from_stored(original.stored()).unwrap().video, None);
+        original.video = Some("/tv/A.mkv".into());
+        original.items[0].outcome = Outcome::Duplicate;
+        let restored = BatchRecord::from_stored(original.stored()).unwrap();
+        assert_eq!(restored.video.as_deref(), Some("/tv/A.mkv"));
+        assert!(matches!(restored.items[0].outcome, Outcome::Duplicate));
     }
 
     #[test]
@@ -649,6 +756,37 @@ mod tests {
         let filters = ["（[^（）()]*）|\\([^（）()]*\\)", "^予告《よこく》$"];
         filter_text(&filters.map(|f| CompiledFilter::new(f, "").unwrap()), &mut sentences);
         assert_eq!(BatchSource::new(&source, &sentences).fingerprint, "22a0c0fcde9f58c8");
+    }
+
+    #[test]
+    fn only_the_browser_video_the_queue_was_picked_from_is_mined() {
+        use crate::state::BrowserVideo;
+
+        let bound = |media_id: Option<&str>| FileData {
+            source_file: Some(SourceFile::default()),
+            browser: media_id.map(|id| BrowserVideo {
+                media_id: id.into(),
+                subtitle_file: None,
+                tracks: None,
+                srt: String::new(),
+            }),
+            ..Default::default()
+        };
+        let source = BatchSource::from_file(&bound(None)).unwrap();
+        let mines = |open, picked_from| still_open(&bound(open), &source, picked_from).is_ok();
+        assert!(mines(Some("a"), Some("a")) && mines(None, None));
+        assert!(!mines(Some("b"), Some("a")), "another tab has the same subtitles");
+        assert!(!mines(None, Some("a")), "a saved copy was opened in its place");
+        assert!(!mines(Some("a"), None));
+        assert!(still_open(&FileData::default(), &source, None).is_err());
+    }
+
+    #[test]
+    fn a_harvest_mines_only_into_the_profile_it_started_in() {
+        assert!(still_in_profile(Some("Main"), "Main").is_ok());
+        assert!(still_in_profile(None, "Main").is_ok());
+        let refused = still_in_profile(Some("Main"), "Other").unwrap_err();
+        assert!(refused.contains("\"Main\"") && refused.contains("\"Other\""), "{refused}");
     }
 
     #[test]

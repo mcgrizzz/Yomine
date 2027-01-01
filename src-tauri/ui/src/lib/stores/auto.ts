@@ -5,7 +5,7 @@ import { sameSource } from '$lib/batch';
 import { applyControls, termKey } from '$lib/table';
 import { autoLedger, lastBatch, mineQueue } from './batches';
 import { freqFilter, jlptEnabled, posEnabled } from './controls';
-import { advanceQueue, fileResult, localVideo, queueMovesOn } from './file';
+import { fileResult } from './file';
 import { showPossibleKnownMatches } from './knowledgeView';
 import {
 	defaultEntry,
@@ -22,9 +22,9 @@ import {
 	yomitanReachable,
 	type QueueItem
 } from './mining';
-import { batchSummaryOpen, reviewDialogOpen } from './modals';
-import { playerStatus } from './player';
-import { selectedTerms, setSelected } from './selection';
+import { reviewDialogOpen } from './modals';
+import { asbContext, isPlaying, loadBrowserVideo, playerStatus } from './player';
+import { queuedCount, selectedTerms, setSelected } from './selection';
 import { ankiStatus, knowledge } from './status';
 import { miningMode, setAutoReview, settings } from './settings';
 import { lastError, showNotice } from './ui';
@@ -34,9 +34,8 @@ export type AutoMode = 'off' | 'review' | 'mine';
 export const autoMode = writable<AutoMode>('off');
 
 export const autoAvailable = derived(
-	[yomitanReachable, ankiStatus, playerStatus, miningMode, localVideo],
-	([$yomitan, $anki, $player, $mode, $video]) =>
-		$yomitan && $anki.connected && ($mode === 'local' ? $video !== null : $player.ws_clients > 0)
+	[yomitanReachable, ankiStatus, playerStatus],
+	([$yomitan, $anki, $player]) => $yomitan && $anki.connected && $player.ws_clients > 0
 );
 
 export const autoCountdown = writable<number | null>(null);
@@ -84,24 +83,30 @@ export function minedWarning(file: ipc.FileLoadResult): ipc.MinedBefore | null {
 function heldMinedBefore(file: ipc.FileLoadResult): boolean {
 	const choice = get(minedBeforeChoice);
 	if (!minedWarning(file) || choice === 'mine') return false;
-	const { fingerprint } = file.batch_source;
-	if (choice === 'skip' && queueMovesOn(true)) {
-		showNotice(`Skipped ${file.source_file.title}: mined before`);
-		void advanceQueue(fingerprint, true);
-	} else {
-		autoMinedBefore.set(fingerprint);
-	}
+	if (choice === 'skip') showNotice(`Skipped ${file.source_file.title}: mined before`);
+	else autoMinedBefore.set(file.batch_source.fingerprint);
 	return true;
 }
 
+/** The open file's browser video while it's in the active tab with the subtitles the file is.
+ * Nothing is mined without being asked from a video that isn't. */
+function openAndPlaying(): string | null {
+	const { active_media_id, active_subtitles, loaded_is_active } = get(asbContext);
+	const name = get(fileResult)?.asbplayer_subtitle_file;
+	return loaded_is_active && (!name || active_subtitles.includes(name)) ? active_media_id : null;
+}
+
+const findPlaying = async (id: string): Promise<ipc.BoundMedia | undefined> =>
+	(await ipc.getAsbplayerMedia().catch(() => [])).find((m) => m.id === id && isPlaying(m));
+
 async function countDownCurrent(): Promise<void> {
 	const file = get(fileResult);
-	if (!file?.sentences.some((s) => s.timestamp)) return;
+	const video = openAndPlaying();
+	if (!video || !file?.sentences.some((s) => s.timestamp)) return;
 	const { fingerprint } = file.batch_source;
 	try {
 		if (await ipc.isMediaProcessed(fingerprint)) {
 			autoSkipped.set(fingerprint);
-			void advanceQueue(fingerprint, true);
 			return;
 		}
 	} catch (err) {
@@ -109,13 +114,18 @@ async function countDownCurrent(): Promise<void> {
 		return;
 	}
 	if (get(autoMode) !== 'mine' || get(fileResult)?.batch_source.fingerprint !== fingerprint) return;
-	if (heldMinedBefore(file)) return;
+	if (openAndPlaying() !== video || heldMinedBefore(file)) return;
 	cancelAutoCountdown();
 	let secs = 3;
 	autoCountdown.set(secs);
 	countdownTimer = setInterval(() => {
 		if (get(autoMode) !== 'mine' || get(fileResult)?.batch_source.fingerprint !== fingerprint) {
 			cancelAutoCountdown();
+		} else if (openAndPlaying() !== video) {
+			cancelAutoCountdown();
+			showNotice(
+				`Auto mode left ${file.source_file.title}: it’s no longer in the active tab with the same subtitles`
+			);
 		} else if (secs > 1) {
 			autoCountdown.set(--secs);
 		} else {
@@ -125,7 +135,7 @@ async function countDownCurrent(): Promise<void> {
 	}, 1000);
 }
 
-export async function setAutoMode(mode: AutoMode): Promise<void> {
+export async function setAutoMode(mode: AutoMode, shownVideo: string | null = null): Promise<void> {
 	const previous = get(autoMode);
 	if (mode === previous) return;
 	autoMode.set(mode);
@@ -142,19 +152,29 @@ export async function setAutoMode(mode: AutoMode): Promise<void> {
 		return;
 	}
 	void setAutoReview(mode !== 'off');
-	if (mode === 'mine') void countDownCurrent();
-	if (mode === 'review') void reviewVideo();
+	if (mode !== 'off' && shownVideo && !(await openShown(shownVideo))) return;
+	if (get(autoMode) === mode) onNewVideo();
+}
+
+async function openShown(id: string): Promise<boolean> {
+	if (openAndPlaying() === id) return true;
+	const media = await findPlaying(id);
+	const problem = !media
+		? 'That video is no longer in the active tab'
+		: get(playerBusy)
+			? 'Wait for the cards being mined to finish, then open the browser video'
+			: get(queuedCount) > 0
+				? 'Words picked in the open file are waiting to be mined. Open the browser video to start with it.'
+				: null;
+	if (problem) showNotice(problem);
+	return !problem && loadBrowserVideo(media!);
 }
 
 export function onNewVideo(): void {
-	if (get(poolRunning)) return;
+	if (get(poolRunning) || get(miningMode) !== 'asbplayer') return;
 	const mode = get(autoMode);
 	if (mode === 'mine') void countDownCurrent();
 	if (mode === 'review') void reviewVideo();
-}
-
-export function onLocalVideo(): void {
-	if (get(miningMode) === 'local') onNewVideo();
 }
 
 export function processAnyway(): Promise<void> {
@@ -162,11 +182,9 @@ export function processAnyway(): Promise<void> {
 }
 
 export function answerMinedBefore(mine: boolean, always: boolean): Promise<void> {
-	const fingerprint = get(autoMinedBefore);
 	autoMinedBefore.set(null);
 	if (always) minedBeforeChoice.set(mine ? 'mine' : 'skip');
-	if (mine) return processAnyway();
-	return fingerprint ? advanceQueue(fingerprint) : Promise.resolve();
+	return mine ? processAnyway() : Promise.resolve();
 }
 
 function pick(file: ipc.FileLoadResult, prefs: ipc.AutoMine) {
@@ -286,7 +304,6 @@ function reviewVideo(force = false): Promise<void> {
 		const title = loaded.source_file.title;
 		if (result.picks.length === 0) {
 			showNotice(`Auto mode found nothing to mine in ${title}`);
-			void advanceQueue(fingerprint);
 			return;
 		}
 		review.set({
@@ -308,7 +325,6 @@ export function skipReview(): void {
 	if (pending) setSelected(pending.keys, false);
 	review.set(null);
 	reviewDialogOpen.set(false);
-	if (pending) void advanceQueue(pending.fingerprint);
 }
 
 async function claimVideo(mode: AutoMode, force: boolean): Promise<ipc.FileLoadResult | null> {
@@ -324,14 +340,13 @@ async function claimVideo(mode: AutoMode, force: boolean): Promise<ipc.FileLoadR
 	if (force) return loaded;
 	if (await ipc.isMediaProcessed(fingerprint)) {
 		autoSkipped.set(fingerprint);
-		void advanceQueue(fingerprint, true);
 		return null;
 	}
 	return heldMinedBefore(loaded) ? null : loaded;
 }
 
 async function recordProcessed(fingerprint: string, title: string, batch: ipc.BatchRecord | null) {
-	await ipc.markMediaProcessed(fingerprint);
+	await ipc.markMediaProcessed(fingerprint, batch?.collection ?? null);
 	const created = batch?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
 	autoLedger.update((l) => [...l, { title, batchId: batch?.id ?? null, created, undone: false }]);
 }
@@ -344,14 +359,6 @@ export async function mineSelection(items: QueueItem[]): Promise<void> {
 	await recordProcessed(pending.fingerprint, pending.title, batch).catch((err) =>
 		lastError.set({ title: 'Auto mode', message: String(err), detail: null })
 	);
-	await new Promise<void>((resolve) => {
-		const stop = batchSummaryOpen.subscribe((open) => {
-			if (open) return;
-			queueMicrotask(() => stop());
-			resolve();
-		});
-	});
-	void advanceQueue(pending.fingerprint);
 }
 
 export function autoMine(force = false): Promise<void> {
@@ -361,22 +368,30 @@ export function autoMine(force = false): Promise<void> {
 		if (!prefs || !loaded) return;
 		const { fingerprint } = loaded.batch_source;
 		const title = loaded.source_file.title;
+		const video = openAndPlaying();
+		if (!video)
+			return showNotice(`Switch the browser back to ${title} and its subtitles to mine it`);
 		await refreshMinedState(true);
 		const file = get(fileResult);
 		if (get(autoMode) !== 'mine' || file?.batch_source.fingerprint !== fingerprint) return;
+		if (file.asbplayer_media_id !== video) return;
 		const checked = await checkPicks(file, prefs, pick(file, prefs));
 		if (!checked || get(autoMode) !== 'mine' || get(fileResult) !== file) return;
 		const items = checked.picks.map((p) => p.item);
 		if (items.length === 0) {
 			await recordProcessed(fingerprint, title, null);
 			showNotice(`Auto mode found nothing to mine in ${title}`);
-			void advanceQueue(fingerprint);
 			return;
 		}
-		const batch = await mineQueue(items, true);
+		const batch = await mineQueue(items, true, null, async () => {
+			if (await ipc.isOpenVideoPlaying().catch(() => false)) return true;
+			showNotice(
+				`${title} is no longer in the active tab with the same subtitles, so its picks wait for you to review`
+			);
+			return false;
+		});
 		if (!batch) return holdForReview(file, checked);
 		await recordProcessed(fingerprint, title, batch);
-		void advanceQueue(fingerprint);
 	});
 }
 

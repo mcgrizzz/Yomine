@@ -4,7 +4,7 @@
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
 	import * as ipc from '$lib/ipc';
-	import { lastError, profilesModalOpen } from '$lib/stores';
+	import { lastError, playerBusy, profilesModalOpen, showNotice } from '$lib/stores';
 
 	const RESTART_NOTE =
 		'Yomine restarts to switch profiles; the loaded file and any queued mining are lost.';
@@ -27,6 +27,7 @@
 	}
 
 	async function run(action: () => Promise<{ requires_relaunch: boolean } | void>) {
+		if ($playerBusy) return showNotice('Wait for mining to finish, or stop it, first');
 		busy = true;
 		try {
 			const result = await action();

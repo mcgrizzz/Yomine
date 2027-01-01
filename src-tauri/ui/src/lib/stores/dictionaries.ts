@@ -11,8 +11,8 @@ export async function saveDictionaryStates(entries: DictionaryRow[]): Promise<bo
 		await ipc.setDictionaryStates(
 			Object.fromEntries(entries.map(({ name, ...setting }) => [name, setting]))
 		);
-		const s = get(settings);
-		if (s) {
+		settings.update((s) => {
+			if (!s) return s;
 			const frequency_weights = { ...s.frequency_weights };
 			for (const e of entries) {
 				frequency_weights[e.name] = {
@@ -21,8 +21,8 @@ export async function saveDictionaryStates(entries: DictionaryRow[]): Promise<bo
 					hidden: e.hidden
 				};
 			}
-			settings.set({ ...s, frequency_weights });
-		}
+			return { ...s, frequency_weights };
+		});
 		return true;
 	} catch (err) {
 		lastError.set({

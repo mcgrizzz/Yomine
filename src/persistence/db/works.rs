@@ -1,17 +1,32 @@
+use std::{
+    collections::HashMap,
+    path::Path,
+};
+
 use rusqlite::{
     params,
     Connection,
     OptionalExtension,
 };
+use serde::Serialize;
 
-use crate::catalog::{
-    signature::{
-        Signature,
-        SAME_EPISODE,
+use super::sources::{
+    self,
+    LATEST,
+    UNRECORDED,
+};
+use crate::{
+    catalog::{
+        signature::{
+            Signature,
+            SAME_EPISODE,
+        },
+        Kind,
+        Match,
+        Work,
     },
-    Kind,
-    Match,
-    Work,
+    core::settings::MiningMode,
+    media::subtitles::is_video,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,66 +61,94 @@ pub fn link(
     found: &Match,
     by: MatchedBy,
 ) -> rusqlite::Result<()> {
-    if by != MatchedBy::User && user_decided(conn, fingerprint)? {
-        return Ok(());
+    let tx = conn.unchecked_transaction()?;
+    let source = sources::recorded(&tx, fingerprint)?;
+    if by == MatchedBy::User || !decided(&tx, source)? {
+        let work = work_id(&tx, &found.work)?;
+        let episode = match found.episode {
+            Some(number) => {
+                Some(episode_id(&tx, work, found.season, number, found.episode_title.as_deref())?)
+            }
+            None => None,
+        };
+        tx.execute(
+            "UPDATE sources SET work_id = ?2, episode_id = ?3, matched_by = ?4 WHERE id = ?1",
+            params![source, work, episode, by.as_str()],
+        )?;
     }
-    let source = super::sources::id(conn, fingerprint)?;
-    let work = work_id(conn, &found.work)?;
-    let episode = match found.episode {
-        Some(number) => {
-            Some(episode_id(conn, work, found.season, number, found.episode_title.as_deref())?)
-        }
-        None => None,
-    };
-    conn.execute(
-        "UPDATE sources SET work_id = ?2, episode_id = ?3, matched_by = ?4 WHERE id = ?1",
-        params![source, work, episode, by.as_str()],
-    )
-    .map(|_| ())
+    tx.commit()
 }
 
 pub fn unlink(conn: &Connection, fingerprint: &str, by_user: bool) -> rusqlite::Result<()> {
-    if !by_user && user_decided(conn, fingerprint)? {
-        return Ok(());
+    let tx = conn.unchecked_transaction()?;
+    let source = sources::recorded(&tx, fingerprint)?;
+    if by_user || !decided(&tx, source)? {
+        tx.execute(
+            "UPDATE sources SET work_id = NULL, episode_id = NULL, matched_by = ?2 WHERE id = ?1",
+            params![source, by_user.then_some(MatchedBy::User.as_str())],
+        )?;
     }
-    let source = super::sources::id(conn, fingerprint)?;
-    conn.execute(
-        "UPDATE sources SET work_id = NULL, episode_id = NULL, matched_by = ?2 WHERE id = ?1",
-        params![source, by_user.then_some(MatchedBy::User.as_str())],
+    tx.commit()
+}
+
+fn decided(conn: &Connection, source: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sources WHERE id = ?1 AND matched_by = ?2)",
+        params![source, MatchedBy::User.as_str()],
+        |r| r.get(0),
     )
-    .map(|_| ())
 }
 
 pub fn user_decided(conn: &Connection, fingerprint: &str) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sources WHERE fingerprint = ?1 AND matched_by = ?2)",
-        params![fingerprint, MatchedBy::User.as_str()],
-        |r| r.get(0),
-    )
+    sources::find(conn, fingerprint)?.map_or(Ok(false), |source| decided(conn, source))
 }
 
-pub fn opened_path(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Option<String>> {
-    conn.query_row(
-        "SELECT o.path FROM opens o JOIN sources s ON s.id = o.source_id
-         WHERE s.fingerprint = ?1 ORDER BY o.opened_at DESC LIMIT 1",
-        params![fingerprint],
-        |r| r.get(0),
-    )
-    .optional()
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedSource {
+    pub fingerprint: String,
+    pub path: String,
+    pub title: Option<String>,
 }
 
-pub fn matched_by(
-    conn: &Connection,
-    by: Option<MatchedBy>,
-) -> rusqlite::Result<Vec<(String, String)>> {
-    conn.prepare(
-        "SELECT s.fingerprint,
-                (SELECT o.path FROM opens o WHERE o.source_id = s.id
-                 ORDER BY o.opened_at DESC LIMIT 1) AS path
-         FROM sources s
-         WHERE s.matched_by IS ?1 AND s.kind = 'subtitles' AND path IS NOT NULL",
-    )?
-    .query_map(params![by.map(MatchedBy::as_str)], |r| Ok((r.get(0)?, r.get(1)?)))?
+const NAMED: &str = "SELECT s.fingerprint, coalesce(o.path, s.video), coalesce(o.title, s.title)
+     FROM sources s LEFT JOIN opens o ON o.id =
+         (SELECT id FROM opens WHERE source_id = s.id ORDER BY opened_at DESC LIMIT 1)";
+
+fn read_named(r: &rusqlite::Row) -> rusqlite::Result<NamedSource> {
+    Ok(NamedSource { fingerprint: r.get(0)?, path: r.get(1)?, title: r.get(2)? })
+}
+
+pub fn named(conn: &Connection, fingerprint: &str) -> rusqlite::Result<Option<NamedSource>> {
+    let sql = format!("{NAMED} WHERE s.fingerprint = ?1 AND coalesce(o.path, s.video) IS NOT NULL");
+    if let Some(found) = conn.query_row(&sql, params![fingerprint], read_named).optional()? {
+        return Ok(Some(found));
+    }
+    Ok(unrecorded(conn)?.into_iter().find(|s| s.fingerprint == fingerprint))
+}
+
+/// Every video or subtitle file matched `by`, or matched to nothing and not refused by the user.
+pub fn matched_by(conn: &Connection, by: Option<MatchedBy>) -> rusqlite::Result<Vec<NamedSource>> {
+    let mut found: Vec<NamedSource> = conn
+        .prepare(&format!(
+            "{NAMED} WHERE s.matched_by IS ?1 AND coalesce(s.kind, '') NOT IN ('epub', 'text')
+             AND coalesce(o.path, s.video) IS NOT NULL"
+        ))?
+        .query_map(params![by.map(MatchedBy::as_str)], read_named)?
+        .collect::<rusqlite::Result<_>>()?;
+    if by.is_none() {
+        found.extend(unrecorded(conn)?);
+    }
+    Ok(found)
+}
+
+/// Files last opened before 0.8, whose history was imported with no source.
+fn unrecorded(conn: &Connection) -> rusqlite::Result<Vec<NamedSource>> {
+    conn.prepare(&format!(
+        "SELECT '{UNRECORDED}' || path, path, title, max(opened_at) FROM opens
+         WHERE lower(path) NOT LIKE '%.epub' AND lower(path) NOT LIKE '%.txt'
+         GROUP BY path HAVING max(source_id) IS NULL"
+    ))?
+    .query_map([], read_named)?
     .collect()
 }
 
@@ -115,20 +158,101 @@ pub fn shows(conn: &Connection) -> rusqlite::Result<Vec<i64>> {
         .collect()
 }
 
-pub fn mined_episodes(
-    conn: &Connection,
-    collection: &str,
-) -> rusqlite::Result<Vec<(i64, Option<u32>, u32)>> {
-    conn.prepare(
-        "SELECT DISTINCT w.tmdb_id, e.season, e.number FROM notes n
-         JOIN sources s ON s.id = n.source_id
-         JOIN works w ON w.id = s.work_id
-         JOIN episodes e ON e.id = s.episode_id
-         WHERE n.deleted_at IS NULL AND (n.collection = ?1 OR n.collection IS NULL)
-           AND w.kind = 'tv' AND w.tmdb_id IS NOT NULL AND e.number IS NOT NULL",
-    )?
-    .query_map(params![collection], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-    .collect()
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LibraryWork {
+    #[serde(flatten)]
+    pub work: Work,
+    pub notes: u32,
+    pub episodes: Vec<LibraryEpisode>,
+}
+
+/// For a film, or a show's files with no episode number, `episode` is `None`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LibraryEpisode {
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub title: Option<String>,
+    pub notes: u32,
+    pub files: Vec<LibraryFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LibraryFile {
+    pub path: String,
+    /// The video a subtitle file is paired with.
+    pub video: Option<String>,
+    pub mode: MiningMode,
+    /// Epoch milliseconds.
+    pub opened_at: Option<i64>,
+}
+
+/// Lists a path only under the match of what it last held: opening it again after it changed, or
+/// after its match was corrected, leaves the older source with its notes but no file.
+pub fn library(conn: &Connection, collection: &str) -> rusqlite::Result<Vec<LibraryWork>> {
+    let mut files: HashMap<i64, Vec<LibraryFile>> = HashMap::new();
+    let mut opened = conn.prepare(&format!(
+        "WITH {LATEST}
+         SELECT l.source_id, l.path, s.video, l.mode, l.last_opened
+         FROM latest l JOIN sources s ON s.id = l.source_id
+         WHERE s.work_id IS NOT NULL AND l.mode IS NOT NULL"
+    ))?;
+    let mut rows = opened.query([])?;
+    while let Some(r) = rows.next()? {
+        let asbplayer = r.get::<_, String>(3)? == "asbplayer";
+        let path: String = r.get(1)?;
+        let paired: Option<String> = r.get(2)?;
+        files.entry(r.get(0)?).or_default().push(LibraryFile {
+            video: paired.filter(|_| !is_video(Path::new(&path))),
+            path,
+            mode: if asbplayer { MiningMode::Asbplayer } else { MiningMode::Local },
+            opened_at: r.get(4)?,
+        });
+    }
+
+    let mut works: Vec<LibraryWork> = Vec::new();
+    let mut matched = conn.prepare(&format!(
+        "SELECT s.id,
+                (SELECT count(*) FROM notes n WHERE n.source_id = s.id AND n.deleted_at IS NULL
+                   AND (n.collection = ?1 OR n.collection IS NULL)),
+                {MATCH_COLUMNS}
+         FROM sources s {MATCH_JOINS}
+         WHERE w.tmdb_id IS NOT NULL ORDER BY w.id, e.season, e.number, s.id"
+    ))?;
+    let mut rows = matched.query(params![collection])?;
+    while let Some(r) = rows.next()? {
+        let Some(found) = read_match(r, 2)? else { continue };
+        let notes: u32 = r.get(1)?;
+        let files = files.remove(&r.get(0)?).unwrap_or_default();
+        if notes == 0 && files.is_empty() {
+            continue;
+        }
+        if works
+            .last()
+            .is_none_or(|w| (w.work.kind, w.work.tmdb_id) != (found.work.kind, found.work.tmdb_id))
+        {
+            works.push(LibraryWork { work: found.work, notes: 0, episodes: Vec::new() });
+        }
+        let work = works.last_mut().unwrap();
+        work.notes += notes;
+        if work
+            .episodes
+            .last()
+            .is_none_or(|e| (e.season, e.episode) != (found.season, found.episode))
+        {
+            work.episodes.push(LibraryEpisode {
+                season: found.season,
+                episode: found.episode,
+                title: found.episode_title,
+                notes: 0,
+                files: Vec::new(),
+            });
+        }
+        let episode = work.episodes.last_mut().unwrap();
+        episode.notes += notes;
+        episode.files.extend(files);
+        episode.files.sort_by_key(|f| std::cmp::Reverse(f.opened_at));
+    }
+    Ok(works)
 }
 
 fn work_id(conn: &Connection, work: &Work) -> rusqlite::Result<i64> {
@@ -251,7 +375,7 @@ pub fn set_signature(
     fingerprint: &str,
     signature: &Signature,
 ) -> rusqlite::Result<()> {
-    let source = super::sources::id(conn, fingerprint)?;
+    let source = sources::id(conn, fingerprint)?;
     conn.execute(
         "UPDATE sources SET signature = ?2 WHERE id = ?1",
         params![source, signature.to_bytes()],

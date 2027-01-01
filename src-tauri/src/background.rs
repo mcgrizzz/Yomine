@@ -21,13 +21,17 @@ use yomine::{
     anki,
     core::settings::MiningMode,
     tools::knowledge_summary::compute_knowledge_summary,
+    websocket::BoundMedia,
     yomitan,
 };
 
 use crate::{
     commands::file::{
+        fetch_video,
         load_asbplayer_into_state,
+        load_result,
         subtitle_stem,
+        BrowserLoad,
     },
     dto::{
         KnowledgeSummaryDto,
@@ -39,7 +43,12 @@ use crate::{
         ErrorPayload,
     },
     player_task::PlayerHandle,
-    state::AppState,
+    state::{
+        AppState,
+        LoadKind,
+        Loading,
+        SUPERSEDED,
+    },
 };
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -172,15 +181,22 @@ async fn poll_knowledge(app: AppHandle) {
 }
 
 fn asbplayer_context(
-    media: &[yomine::websocket::BoundMedia],
+    media: &[BoundMedia],
     current_media_id: Option<&str>,
 ) -> crate::events::AsbplayerContext {
-    let active = media.iter().find(|m| m.active);
     let loaded = current_media_id.and_then(|id| media.iter().find(|m| m.id == id));
+    let active = loaded
+        .filter(|m| m.active)
+        .or_else(|| media.iter().find(|m| m.active && !m.loaded_subtitles.is_empty()))
+        .or_else(|| media.iter().find(|m| m.active));
     crate::events::AsbplayerContext {
+        active_media_id: active.map(|m| m.id.clone()),
         has_active_tab: active.is_some(),
         active_title: active.and_then(|m| m.title.clone()),
         active_has_subtitles: active.is_some_and(|m| !m.loaded_subtitles.is_empty()),
+        active_subtitles: active.map_or_else(Vec::new, |m| {
+            m.loaded_subtitles.iter().map(|t| t.file_name.clone()).collect()
+        }),
         loaded_is_active: loaded.is_some_and(|m| m.active && !m.loaded_subtitles.is_empty()),
         loaded_from_asbplayer: current_media_id.is_some(),
         loaded_has_subtitles: loaded.is_some_and(|m| !m.loaded_subtitles.is_empty()),
@@ -189,14 +205,119 @@ fn asbplayer_context(
 
 pub static MANUAL_PICK: AtomicBool = AtomicBool::new(false);
 
-pub static LOAD_ACTIVE_TAB: AtomicBool = AtomicBool::new(false);
-
 pub static FOLLOW_WAKE: Notify = Notify::const_new();
+
+#[derive(Default)]
+struct Follow {
+    seen: Option<HashSet<String>>,
+    actives: Option<HashSet<String>>,
+    /// Pages named like the open file's lost one, but showing other subtitles, as (lost, page).
+    others: HashSet<(String, String)>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Step<'a> {
+    Wait,
+    /// The open file changed since the poll began, so its answer says nothing about this one.
+    Stale,
+    Open(&'a BoundMedia),
+    /// The open file's page is gone, and this one may be it again under a new id.
+    Compare(&'a BoundMedia),
+}
+
+fn has_subtitles(media: &BoundMedia) -> bool {
+    !media.loaded_subtitles.is_empty()
+}
+
+fn subtitle_file(media: &BoundMedia) -> Option<&str> {
+    media.loaded_subtitles.first().map(|t| t.file_name.as_str()).filter(|n| !n.trim().is_empty())
+}
+
+struct Now {
+    auto: bool,
+    mining: bool,
+    tools_ready: bool,
+}
+
+impl Follow {
+    fn step<'a>(
+        &mut self,
+        state: &AppState,
+        loading: &Loading,
+        media: &'a [BoundMedia],
+        now: Now,
+    ) -> Step<'a> {
+        let ids = || media.iter().map(|m| m.id.clone());
+        let actives_now: HashSet<String> =
+            media.iter().filter(|m| m.active && has_subtitles(m)).map(|m| m.id.clone()).collect();
+        if !state.may_install(loading) {
+            self.seen = Some(ids().collect());
+            self.actives = Some(actives_now);
+            return Step::Stale;
+        }
+
+        let current = state.file.media_id();
+        let open_stem =
+            state.file.browser.as_ref().and_then(|b| b.subtitle_file.as_deref()).map(subtitle_stem);
+        if let (Some(lost), Some(stem)) =
+            (current.filter(|id| !media.iter().any(|m| m.id == *id)), open_stem)
+        {
+            let reloaded = media.iter().find(|m| {
+                m.loaded_subtitles.iter().any(|t| subtitle_stem(&t.file_name) == stem)
+                    && !self.others.contains(&(lost.to_string(), m.id.clone()))
+            });
+            if let Some(reloaded) = reloaded {
+                return Step::Compare(reloaded);
+            }
+        }
+
+        let follow_new = state.settings.asbplayer_follow_new_media || now.auto;
+        let follow_active = state.settings.asbplayer_follow_active_tab;
+        let armed = state.settings.mining_mode == MiningMode::Asbplayer
+            && (follow_new || follow_active)
+            && now.tools_ready;
+        if !armed {
+            self.seen = None;
+            self.actives = None;
+            return Step::Wait;
+        }
+        let actives_changed = self.actives.as_ref().is_some_and(|a| a != &actives_now);
+        self.actives = Some(actives_now.clone());
+        let Some(seen) = &mut self.seen else {
+            self.seen = Some(ids().collect());
+            return Step::Wait;
+        };
+
+        let active = || media.iter().filter(|m| m.active && has_subtitles(m));
+        // Subtitles often land a poll or two after the video appears.
+        let mut next = active().find(|m| follow_new && !seen.contains(&m.id));
+        let left = match current {
+            Some(id) => !actives_now.contains(id),
+            None => actives_changed,
+        };
+        if next.is_none() && follow_active && left {
+            next = active().next();
+        }
+        let Some(next) = next
+            .or_else(|| media.iter().find(|m| Some(m.id.as_str()) == current && has_subtitles(m)))
+            .filter(|_| !now.mining)
+        else {
+            return Step::Wait;
+        };
+        seen.insert(next.id.clone());
+        let is_open = current == Some(next.id.as_str())
+            && open_stem == subtitle_file(next).map(subtitle_stem);
+        if is_open {
+            Step::Wait
+        } else {
+            Step::Open(next)
+        }
+    }
+}
 
 /// Polls because asbplayer has no push for media changes.
 async fn poll_asbplayer_follow(app: AppHandle) {
-    let mut seen: Option<HashSet<String>> = None;
-    let mut prev_actives: Option<HashSet<String>> = None;
+    let mut follow = Follow::default();
     let mut last_ctx: Option<crate::events::AsbplayerContext> = None;
 
     loop {
@@ -207,52 +328,15 @@ async fn poll_asbplayer_follow(app: AppHandle) {
             _ = FOLLOW_WAKE.notified() => {}
         }
 
-        let (
-            asbplayer_mode,
-            armed,
-            follow_new,
-            follow_active,
-            mut current_media_id,
-            subtitle_file,
-            nothing_loaded,
-        ) = {
-            let state = app.state::<Mutex<AppState>>();
-            let guard = state.lock().unwrap();
-            let asbplayer_mode = guard.settings.mining_mode == MiningMode::Asbplayer;
-            let follow_new = guard.settings.asbplayer_follow_new_media
-                || crate::batches::AUTO.load(Ordering::Relaxed);
-            let follow_active = guard.settings.asbplayer_follow_active_tab;
-            let armed =
-                asbplayer_mode && (follow_new || follow_active) && guard.language_tools.is_some();
-            (
-                asbplayer_mode,
-                armed,
-                follow_new,
-                follow_active,
-                guard.file.asbplayer_media_id.clone(),
-                guard.file.asbplayer_subtitle_file.clone(),
-                guard.file.source_file.is_none(),
-            )
-        };
+        let state = app.state::<Mutex<AppState>>();
+        let loading = state.lock().unwrap().start_loading(LoadKind::Follow);
 
         let player = app.state::<PlayerHandle>();
-        let relevant =
-            asbplayer_mode && (follow_new || follow_active || current_media_id.is_some());
         let clients = player.status().await.map(|s| s.ws_clients).unwrap_or(0);
-        if !relevant || clients == 0 {
-            seen = None;
-            prev_actives = None;
-            if last_ctx.take().is_some() {
-                let _ =
-                    app.emit(names::ASBPLAYER_CONTEXT, crate::events::AsbplayerContext::default());
-            }
-            continue;
-        }
-        // get-bound-media failed (timeout, disconnect, or an extension without it): clear the
-        // context and keep polling.
-        let Ok(media) = player.get_bound_media().await else {
-            seen = None;
-            prev_actives = None;
+        // get-bound-media also fails for a timeout, a disconnect or an extension without it.
+        let media = if clients == 0 { None } else { player.get_bound_media().await.ok() };
+        let Some(media) = media else {
+            follow = Follow::default();
             if last_ctx.take().is_some() {
                 let _ =
                     app.emit(names::ASBPLAYER_CONTEXT, crate::events::AsbplayerContext::default());
@@ -260,138 +344,100 @@ async fn poll_asbplayer_follow(app: AppHandle) {
             continue;
         };
 
-        // A reloaded asbplayer gives the same video a new id; the same subtitle file on a new
-        // id means it's still the loaded video, so recording and retries follow it there.
-        if let (Some(current), Some(file)) = (&current_media_id, &subtitle_file) {
-            let same_file = |m: &&yomine::websocket::types::BoundMedia| {
-                m.loaded_subtitles
-                    .iter()
-                    .any(|t| subtitle_stem(&t.file_name) == subtitle_stem(file))
+        if MANUAL_PICK.swap(false, Ordering::Relaxed) {
+            follow.seen = None;
+        }
+        let step = {
+            let guard = state.lock().unwrap();
+            let now = Now {
+                auto: crate::batches::AUTO.load(Ordering::Relaxed),
+                mining: crate::batches::RUNNING.load(Ordering::Relaxed),
+                tools_ready: guard.language_tools.is_some(),
             };
-            if !media.iter().any(|m| &m.id == current) {
-                if let Some(reloaded) = media.iter().find(same_file) {
-                    let state = app.state::<Mutex<AppState>>();
-                    let mut guard = state.lock().unwrap();
-                    if guard.file.asbplayer_media_id == current_media_id {
-                        guard.file.asbplayer_media_id = Some(reloaded.id.clone());
-                        current_media_id = Some(reloaded.id.clone());
-                        if let Some(seen) = seen.as_mut() {
-                            seen.insert(reloaded.id.clone());
+            let step = follow.step(&guard, &loading, &media, now);
+            if step != Step::Stale {
+                show_context(&app, &mut last_ctx, asbplayer_context(&media, guard.file.media_id()));
+            }
+            step
+        };
+        match step {
+            Step::Wait | Step::Stale => {}
+            Step::Compare(page) => {
+                let (lost, tracks) = {
+                    let guard = state.lock().unwrap();
+                    let Some(open) = &guard.file.browser else { continue };
+                    (open.media_id.clone(), open.tracks.clone())
+                };
+                let name = subtitle_file(page).map(String::from);
+                let Ok((video, _)) = fetch_video(&player, page.id.clone(), tracks, name).await
+                else {
+                    continue;
+                };
+                let mut guard = state.lock().unwrap();
+                if guard.rebind(&loading, &video) {
+                    follow.seen.get_or_insert_default().insert(page.id.clone());
+                    show_context(&app, &mut last_ctx, asbplayer_context(&media, Some(&page.id)));
+                    let _ = app.emit(names::TERMS_REFRESHED, load_result(&guard.file));
+                } else if guard.may_install(&loading) {
+                    follow.others.insert((lost, page.id.clone()));
+                }
+            }
+            Step::Open(next) => {
+                let title = next.title.clone().unwrap_or_else(|| "asbplayer video".to_string());
+                let loaded = load_asbplayer_into_state(
+                    &app,
+                    &player,
+                    &loading,
+                    next.id.clone(),
+                    None,
+                    title,
+                    subtitle_file(next).map(String::from),
+                    None,
+                )
+                .await;
+                match loaded {
+                    Ok((payload, load)) => {
+                        // Emitted under the lock, so Close or another open can't come between the
+                        // check and the event.
+                        let guard = state.lock().unwrap();
+                        if guard.file.media_id() != Some(next.id.as_str()) {
+                            continue;
                         }
+                        show_context(
+                            &app,
+                            &mut last_ctx,
+                            asbplayer_context(&media, Some(&next.id)),
+                        );
+                        let event = match load {
+                            BrowserLoad::New => names::ASBPLAYER_MEDIA_LOADED,
+                            BrowserLoad::StillOpen => names::TERMS_REFRESHED,
+                        };
+                        let _ = app.emit(event, payload);
+                    }
+                    Err(e) if e == SUPERSEDED => {}
+                    Err(e) => {
+                        let _ = app.emit(
+                            names::ERROR,
+                            ErrorPayload {
+                                title: "asbplayer follow".into(),
+                                message: "Failed to load the new video".into(),
+                                detail: Some(e),
+                            },
+                        );
                     }
                 }
             }
         }
+    }
+}
 
-        let actives_now: HashSet<String> = media
-            .iter()
-            .filter(|m| m.active && !m.loaded_subtitles.is_empty())
-            .map(|m| m.id.clone())
-            .collect();
-
-        let ctx = asbplayer_context(&media, current_media_id.as_deref());
-        if last_ctx.as_ref() != Some(&ctx) {
-            let _ = app.emit(names::ASBPLAYER_CONTEXT, ctx.clone());
-            last_ctx = Some(ctx);
-        }
-
-        if !armed {
-            seen = None;
-            prev_actives = None;
-            continue;
-        }
-
-        if MANUAL_PICK.swap(false, Ordering::Relaxed) {
-            seen = None;
-        }
-        let actives_changed = prev_actives.as_ref().is_some_and(|p| p != &actives_now);
-        let load_active = LOAD_ACTIVE_TAB.swap(false, Ordering::Relaxed) && nothing_loaded;
-        let just_armed = seen.is_none();
-        prev_actives = Some(actives_now.clone());
-        if just_armed {
-            seen = Some(media.iter().map(|m| m.id.clone()).collect());
-            if !load_active {
-                continue;
-            }
-        }
-        let seen_ids = seen.as_mut().expect("seeded above");
-
-        // Subtitles often land a poll or two after the video appears.
-        let mut target = None;
-        if follow_new {
-            target = media
-                .iter()
-                .find(|m| !seen_ids.contains(&m.id) && m.active && !m.loaded_subtitles.is_empty());
-        }
-
-        if target.is_none() && follow_active {
-            let current_is_active =
-                current_media_id.as_ref().is_some_and(|id| actives_now.contains(id));
-            let should_switch = if current_media_id.is_some() {
-                !current_is_active
-            } else {
-                actives_changed || load_active
-            };
-            if should_switch {
-                target = media.iter().find(|m| m.active && !m.loaded_subtitles.is_empty());
-            }
-        }
-
-        if target.is_none() {
-            target = media.iter().find(|m| {
-                current_media_id.as_deref() == Some(m.id.as_str()) && !m.loaded_subtitles.is_empty()
-            });
-        }
-
-        let Some(next) = target else { continue };
-        if crate::batches::RUNNING.load(Ordering::Relaxed) {
-            continue;
-        }
-        let title = next.title.clone().unwrap_or_else(|| "asbplayer video".to_string());
-        let file_name = next.loaded_subtitles.first().map(|t| t.file_name.clone());
-        {
-            let state = app.state::<Mutex<AppState>>();
-            let mut guard = state.lock().unwrap();
-            if guard.file.asbplayer_media_id != current_media_id {
-                continue;
-            }
-            seen_ids.insert(next.id.clone());
-            if file_name
-                .as_deref()
-                .zip(guard.file.asbplayer_subtitle_file.as_deref())
-                .is_some_and(|(a, b)| subtitle_stem(a) == subtitle_stem(b))
-            {
-                guard.file.asbplayer_media_id = Some(next.id.clone());
-                continue;
-            }
-        }
-        match load_asbplayer_into_state(
-            &app,
-            &player,
-            next.id.clone(),
-            None,
-            title,
-            file_name,
-            None,
-        )
-        .await
-        {
-            Ok(payload) => {
-                let ctx = asbplayer_context(&media, Some(&next.id));
-                let _ = app.emit(names::ASBPLAYER_CONTEXT, ctx.clone());
-                last_ctx = Some(ctx);
-                let _ = app.emit(names::ASBPLAYER_MEDIA_LOADED, payload);
-            }
-            Err(e) => {
-                let _ = app.emit(
-                    names::ERROR,
-                    ErrorPayload {
-                        title: "asbplayer follow".into(),
-                        message: "Failed to load the new video".into(),
-                        detail: Some(e),
-                    },
-                );
-            }
-        }
+fn show_context(
+    app: &AppHandle,
+    last: &mut Option<crate::events::AsbplayerContext>,
+    context: crate::events::AsbplayerContext,
+) {
+    if last.as_ref() != Some(&context) {
+        let _ = app.emit(names::ASBPLAYER_CONTEXT, context.clone());
+        *last = Some(context);
     }
 }

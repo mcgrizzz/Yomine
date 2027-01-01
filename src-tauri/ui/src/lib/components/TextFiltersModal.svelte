@@ -90,6 +90,7 @@
 	open={$textFiltersModalOpen}
 	title="Text Filters"
 	width="min(600px, 92%)"
+	page
 	onclose={form.request}
 	oninteract={form.disarm}
 >

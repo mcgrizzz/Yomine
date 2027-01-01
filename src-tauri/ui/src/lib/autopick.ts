@@ -1,6 +1,6 @@
 import type { AutoMine, SentenceDto, Term } from '$lib/ipc';
 import { harmonic, occurrencesOf, skippedKind, termKey } from '$lib/table';
-import { termHighlightText } from '$lib/components/SentenceView.svelte';
+import { termHighlightText } from '$lib/highlight';
 import type { QueueItem } from '$lib/stores/mining';
 
 export const DEFAULT_HORIZON = 1000;
@@ -56,6 +56,9 @@ export interface PickOptions {
 		groupOf: (sentence: number) => string;
 		share: (group: string) => number;
 	};
+	/** The occurrence chosen by hand for a term, as an index into its sentence references. */
+	pinned?: (term: Term) => number | null;
+	videoCap?: { videoOf: (sentence: number) => number; cards: number };
 }
 
 const BALANCE_POINTS = 5;
@@ -79,14 +82,33 @@ export interface AutoPick {
 	occIdx: number;
 }
 
-export type MissReason = 'limit' | 'min_score' | 'sentence_used';
+export type MissReason = 'limit' | 'min_score' | 'sentence_used' | 'video_limit';
+
+export const MISSED: Record<MissReason, string> = {
+	limit: 'Past the card limit',
+	min_score: 'Under the minimum score',
+	sentence_used: 'Its sentences are taken by other picks',
+	video_limit: 'Its videos have all their cards'
+};
 
 export interface NextInLine {
 	term: Term;
 	reason: MissReason;
 }
 
-const NEXT_IN_LINE = 5;
+export const NEXT_IN_LINE = 5;
+
+/** The mined sentences, including the current text of those saved with their readings in. */
+export function minedTexts(
+	sentences: SentenceDto[],
+	{ minedSentences, normalize }: Pick<PickOptions, 'minedSentences' | 'normalize'>
+): Set<string> {
+	const mined = new Set(minedSentences);
+	for (const { text, text_with_readings } of sentences) {
+		if (text_with_readings && mined.has(normalize(text_with_readings))) mined.add(normalize(text));
+	}
+	return mined;
+}
 
 export function autoPick(
 	terms: Term[],
@@ -116,11 +138,7 @@ export function autoPick(
 				a.first - b.first
 		);
 
-	const used = new Set(opts.minedSentences);
-	for (const { text, text_with_readings } of sentences) {
-		if (text_with_readings && used.has(opts.normalize(text_with_readings)))
-			used.add(opts.normalize(text));
-	}
+	const used = minedTexts(sentences, opts);
 	const chosen: {
 		term: Term;
 		occs: ReturnType<typeof occurrencesOf>;
@@ -129,7 +147,12 @@ export function autoPick(
 		occIdx: number;
 	}[] = [];
 	const holder = new Map<string, number>();
-	const place = (c: number, visited: Set<string>): boolean => {
+	const { videoCap } = opts;
+	const inVideo = new Map<number, number>();
+	const videoOf = (c: number, occIdx = chosen[c].occIdx) =>
+		videoCap?.videoOf(chosen[c].term.sentence_references[occIdx][0]) ?? 0;
+	const full = (video: number) => !!videoCap && (inVideo.get(video) ?? 0) >= videoCap.cards;
+	const place = (c: number, visited: Set<string>, emptied = new Set<number>()): boolean => {
 		const { keys, order } = chosen[c];
 		const open = order.filter((i) => !used.has(keys[i]) && !visited.has(keys[i]));
 		const take = (i: number) => {
@@ -137,11 +160,26 @@ export function autoPick(
 			chosen[c].occIdx = i;
 			return true;
 		};
-		const free = open.find((i) => !holder.has(keys[i]));
+		const free = open.find((i) => !holder.has(keys[i]) && !full(videoOf(c, i)));
 		if (free !== undefined) return take(free);
 		for (const i of open) {
+			const held = holder.get(keys[i]);
+			if (held === undefined || (videoCap && videoOf(held) !== videoOf(c, i))) continue;
 			visited.add(keys[i]);
-			if (place(holder.get(keys[i])!, visited)) return take(i);
+			if (place(held, visited, emptied)) return take(i);
+		}
+		for (const i of open) {
+			const video = videoOf(c, i);
+			if (holder.has(keys[i]) || emptied.has(video)) continue;
+			emptied.add(video);
+			visited.add(keys[i]);
+			for (const [key, other] of [...holder]) {
+				if (visited.has(key) || videoOf(other) !== video) continue;
+				visited.add(key);
+				if (!place(other, visited, emptied)) continue;
+				holder.delete(key);
+				return take(i);
+			}
 		}
 		return false;
 	};
@@ -189,20 +227,36 @@ export function autoPick(
 			continue;
 		}
 		const occs = occurrencesOf(term, sentences);
-		const order = [...occs.keys()].sort(
-			(a, b) => occs[b].sentence.comprehension - occs[a].sentence.comprehension
-		);
+		const pinned = opts.pinned?.(term) ?? null;
+		const order =
+			pinned !== null
+				? [pinned]
+				: [...occs.keys()].sort(
+						(a, b) => occs[b].sentence.comprehension - occs[a].sentence.comprehension
+					);
 		const keys = occs.map((o) => opts.normalize(o.sentence.text));
+		const c = chosen.length;
 		chosen.push({ term, occs, keys, order, occIdx: -1 });
-		if (!place(chosen.length - 1, new Set())) {
-			chosen.pop();
-			if (next.length < NEXT_IN_LINE) next.push({ term, reason: 'sentence_used' });
-		} else if (opts.balance) {
+		if (!place(c, new Set())) {
+			const videoFull = order.some((i) => !used.has(keys[i]) && full(videoOf(c, i)));
+			if (pinned !== null && !videoFull) chosen[c].occIdx = pinned;
+			else {
+				chosen.pop();
+				if (next.length < NEXT_IN_LINE)
+					next.push({ term, reason: videoFull ? 'video_limit' : 'sentence_used' });
+				continue;
+			}
+		}
+		if (opts.balance) {
 			taken.clear();
-			for (const c of chosen) {
-				const group = groupOf(c.term, c.occIdx);
+			for (const { term, occIdx } of chosen) {
+				const group = groupOf(term, occIdx);
 				taken.set(group, (taken.get(group) ?? 0) + 1);
 			}
+		}
+		if (videoCap) {
+			inVideo.clear();
+			for (const i of chosen.keys()) inVideo.set(videoOf(i), (inVideo.get(videoOf(i)) ?? 0) + 1);
 		}
 	}
 	for (const { term, points } of ranked) {

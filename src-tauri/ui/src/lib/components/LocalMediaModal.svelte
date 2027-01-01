@@ -305,11 +305,6 @@
 	p {
 		margin: 0.3rem 0 0;
 	}
-	.hint {
-		color: var(--text-muted);
-		font-size: 0.8rem;
-		line-height: 1.45;
-	}
 	strong {
 		font-size: 0.88rem;
 	}

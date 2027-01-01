@@ -5,6 +5,7 @@
 		closeSettings,
 		openSettings,
 		settingsHidden,
+		languageToolsStatus,
 		settingsPage,
 		type SettingsPage
 	} from '$lib/stores';
@@ -16,6 +17,14 @@
 		['local-media', 'Local media'],
 		['websocket', 'WebSocket server']
 	];
+	const MINING: [SettingsPage, string][] = [
+		['scoring', 'Scoring & Skip'],
+		['frequency', 'Frequency dictionaries'],
+		['mining', 'Terms'],
+		['pos', 'Part of speech'],
+		['text', 'Text filters'],
+		['ignore', 'Ignore list']
+	];
 </script>
 
 {#snippet item(page: SettingsPage, label: string)}
@@ -23,6 +32,7 @@
 		class="item"
 		class:on={$settingsPage === page}
 		aria-current={$settingsPage === page ? 'page' : undefined}
+		disabled={page === 'ignore' && $languageToolsStatus !== 'ready'}
 		onclick={() => openSettings(page)}>{label}</button
 	>
 {/snippet}
@@ -32,7 +42,7 @@
 	hidden={$settingsHidden}
 	title="Settings"
 	width="min(900px, 94%)"
-	height="85%"
+	height="88%"
 	flush
 	onclose={closeSettings}
 >
@@ -45,7 +55,11 @@
 				{@render item(page, label)}
 			{/each}
 			<span class="gap"></span>
-			{@render item('mining', 'Mining')}
+			<span class="group" role="presentation">Mining</span>
+			{#each MINING as [page, label] (page)}
+				{@render item(page, label)}
+			{/each}
+			<span class="gap"></span>
 			{@render item('matching', 'Show matching')}
 		</nav>
 		<div class="pages">{@render children()}</div>
@@ -63,7 +77,7 @@
 		flex: none;
 		flex-direction: column;
 		gap: 1px;
-		width: 11rem;
+		width: 12rem;
 		padding: 0.6rem 0.4rem;
 		border-right: 1px solid var(--border);
 		overflow-y: auto;
@@ -85,7 +99,7 @@
 		border: none;
 		border-radius: var(--radius-soft);
 	}
-	.item:hover:not(.on) {
+	.item:hover:not(.on, :disabled) {
 		color: var(--text);
 		background: var(--hover);
 	}

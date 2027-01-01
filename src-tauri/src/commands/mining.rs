@@ -27,6 +27,7 @@ use yomine::{
     yomitan::{
         self,
         EntryChoice,
+        MediaItem,
     },
 };
 
@@ -68,12 +69,7 @@ use crate::{
 
 const MATCH_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
 
-fn local_mappings(state: &AppState) -> Option<HashMap<String, FieldMapping>> {
-    (state.settings.mining_mode == MiningMode::Local)
-        .then(|| state.settings.anki_model_mappings.clone())
-}
-
-#[derive(serde::Deserialize, Clone, Copy)]
+#[derive(serde::Deserialize, Clone)]
 pub struct MineOptions {
     record: bool,
     require_dictionary_media: bool,
@@ -117,22 +113,21 @@ pub async fn mine_batch_item(
     let item = batch.items.get(item_index).ok_or("Batch item not found")?.clone();
     let (url, source, local_mappings, lexeme) = {
         let state = state.lock().unwrap();
-        let opened = BatchSource::from_file(&state.file).is_ok_and(|s| batch.source.matches(&s));
-        let (source, lexeme) = if opened {
-            let lexeme = (!item.adhoc).then(|| row_lexeme(&state.file, &item.key)).flatten();
-            (MediaSource::for_file(&state, media_target), lexeme)
+        let read = batch.video.as_deref().and_then(pool::read_video);
+        let lexeme = if let Some(read) = read.filter(|r| r.source.matches(&batch.source)) {
+            read.lexemes.get(&item.key).cloned()
+        } else if BatchSource::from_file(&state.file).is_ok_and(|s| batch.source.matches(&s)) {
+            (!item.adhoc).then(|| row_lexeme(&state.file, &item.key)).flatten()
         } else {
-            let read = pool::read_video(&batch.source)
-                .ok_or("Load the original source before retrying this batch")?;
-            (
-                Ok(MediaSource::local(&state, read.video.clone().into())),
-                read.lexemes.get(&item.key).cloned(),
-            )
+            return Err("Load the original source before retrying this batch".into());
         };
+        let source = batch_media(&state, &batch, media_target);
         (
             state.settings.yomitan_url.clone(),
             source,
-            local_mappings(&state).filter(|_| item.mine_media && options.record),
+            (batch.video.is_some() || state.settings.mining_mode == MiningMode::Local)
+                .then(|| state.settings.anki_model_mappings.clone())
+                .filter(|_| item.mine_media && options.record),
             lexeme,
         )
     };
@@ -173,7 +168,14 @@ pub async fn mine_batch_item(
                     Outcome::Created { note_id, media, error: None },
                 )?;
                 let attached = source
-                    .attach(&player, note_id, item.timestamp.as_ref(), media, &progress)
+                    .attach(
+                        &player,
+                        note_id,
+                        item.timestamp.as_ref(),
+                        media,
+                        batch.collection.as_deref(),
+                        &progress,
+                    )
                     .await;
                 steps.since("attach", at);
                 show(attached.preview);
@@ -256,12 +258,32 @@ async fn request_failure(yomitan_url: &str, term: &str, error: YomineError) -> F
     Failure::new("Rendering card", FailureScope::Unknown, message).with_kind(FailureKind::Transient)
 }
 
+/// A harvest's batch is cut from the video it read, whatever file is open.
+fn batch_media(
+    state: &AppState,
+    batch: &BatchRecord,
+    media_target: Option<String>,
+) -> Result<MediaSource, String> {
+    match &batch.video {
+        Some(video) => Ok(MediaSource::local(state, video.into())),
+        None => MediaSource::for_file(state, media_target),
+    }
+}
+
+fn preview_source(state: &AppState, video: Option<&str>) -> Option<MediaSource> {
+    match video {
+        Some(video) => Some(MediaSource::local(state, video.into())),
+        None => MediaSource::for_file(state, None).ok(),
+    }
+}
+
 #[tauri::command]
 pub fn prepare_media(
     state: State<'_, Mutex<AppState>>,
     cues: Vec<TimeStampDto>,
+    video: Option<String>,
 ) -> Result<(), String> {
-    if let Ok(source) = MediaSource::for_file(&state.lock().unwrap(), None) {
+    if let Some(source) = preview_source(&state.lock().unwrap(), video.as_deref()) {
         crate::media::prepare(&source, cues);
     }
     Ok(())
@@ -291,8 +313,11 @@ pub async fn get_line_media(
     state: State<'_, Mutex<AppState>>,
     cue: TimeStampDto,
     kind: LineMedia,
+    video: Option<String>,
 ) -> Result<Option<String>, String> {
-    let Ok(source) = MediaSource::for_file(&state.lock().unwrap(), None) else { return Ok(None) };
+    let Some(source) = preview_source(&state.lock().unwrap(), video.as_deref()) else {
+        return Ok(None);
+    };
     crate::media::line_media(&source, &cue, kind).await
 }
 
@@ -507,29 +532,8 @@ async fn mine(
 
     let anki = anki::current();
     let at = Instant::now();
-    for media in rendered.audio_media.iter().chain(rendered.dictionary_media.iter()) {
-        match anki.store_media(&media.anki_filename, &media.content).await {
-            // Anki renames a file whose name is taken by different bytes.
-            Ok(stored) if stored != media.anki_filename => {
-                for value in fields.values_mut() {
-                    *value = value.replace(&media.anki_filename, &stored);
-                }
-            }
-            Ok(_) => {}
-            Err(AnkiError::Rejected(error)) if options.require_dictionary_media => {
-                return Err(Failure::new(
-                    "Uploading media",
-                    FailureScope::Unknown,
-                    format!("{}: {}", media.anki_filename, error),
-                )
-                .with_fallback(Fallback::WithoutDictionaryMedia))
-            }
-            Err(AnkiError::Rejected(error)) => {
-                eprintln!("storeMediaFile {}: {}", media.anki_filename, error)
-            }
-            Err(e) => return Err(Failure::new("Uploading media", FailureScope::Shared, e)),
-        }
-    }
+    let media = rendered.audio_media.iter().chain(&rendered.dictionary_media);
+    upload(&anki, batch, media, &mut fields, options.require_dictionary_media).await?;
     steps.since("dictionary_media", at);
 
     let mut tags = vec!["yomine".to_string()];
@@ -555,6 +559,46 @@ async fn mine(
         first_sent: Instant::now(),
     };
     create(&anki, request, item, batch, index, steps).await
+}
+
+async fn confirm_profile(anki: &anki::Anki, batch: &BatchRecord) -> Result<(), Failure> {
+    batches::check_profile(anki, batch.collection.as_deref(), "continue it")
+        .await
+        .map_err(|e| Failure::new("Anki profile", FailureScope::Stop, e))
+}
+
+async fn upload(
+    anki: &anki::Anki,
+    batch: &BatchRecord,
+    media: impl Iterator<Item = &MediaItem>,
+    fields: &mut HashMap<String, String>,
+    is_required: bool,
+) -> Result<(), Failure> {
+    for media in media {
+        confirm_profile(anki, batch).await?;
+        match anki.store_media(&media.anki_filename, &media.content).await {
+            // Anki renames a file whose name is taken by different bytes.
+            Ok(stored) if stored != media.anki_filename => {
+                for value in fields.values_mut() {
+                    *value = value.replace(&media.anki_filename, &stored);
+                }
+            }
+            Ok(_) => {}
+            Err(AnkiError::Rejected(error)) if is_required => {
+                return Err(Failure::new(
+                    "Uploading media",
+                    FailureScope::Unknown,
+                    format!("{}: {}", media.anki_filename, error),
+                )
+                .with_fallback(Fallback::WithoutDictionaryMedia))
+            }
+            Err(AnkiError::Rejected(error)) => {
+                eprintln!("storeMediaFile {}: {}", media.anki_filename, error)
+            }
+            Err(e) => return Err(Failure::new("Uploading media", FailureScope::Shared, e)),
+        }
+    }
+    Ok(())
 }
 
 /// A create request as sent, kept to resend unchanged: Tsunagi refuses a reused key with
@@ -597,6 +641,12 @@ async fn create(
     index: usize,
     steps: &mut Steps,
 ) -> Result<Option<Preview>, Failure> {
+    if let Err(stop) = confirm_profile(anki, batch).await {
+        if let Outcome::Attempting { .. } = batch.items[index].outcome {
+            *UNCONFIRMED.lock().unwrap() = Some(request);
+        }
+        return Err(stop);
+    }
     batches::checkpoint(batch, index, Outcome::Attempting { key: Some(request.key.clone()) })?;
     let at = Instant::now();
     let created = anki.create_note(&request.note, &request.key).await;
@@ -636,14 +686,13 @@ async fn create(
         },
     )?;
     let at = Instant::now();
-    let collection = anki.profile().await.ok();
     mined::record_note(
         id,
         &item.sentence,
         &item.lemma,
         &batch.source.fingerprint,
         Some(batch.id.as_str()),
-        collection.as_deref(),
+        batch.collection.as_deref(),
     );
     steps.since("record_note", at);
     Ok(request.preview)
@@ -760,5 +809,95 @@ pub async fn get_yomitan_status(
     match yomitan::get_version(&yomitan_url).await {
         Ok(version) => Ok(YomitanStatusDto { reachable: true, version: Some(version) }),
         Err(_) => Ok(YomitanStatusDto { reachable: false, version: None }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{
+            Read,
+            Write,
+        },
+        path::Path,
+    };
+
+    use yomine::core::settings::{
+        AnkiConnectionSettings,
+        SettingsData,
+    };
+
+    use super::*;
+    use crate::{
+        batches::tests::batch,
+        state::FileData,
+    };
+
+    /// AnkiConnect with the profile "Other" open, and each request it answers.
+    fn other_profile() -> (anki::Anki, std::sync::mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let connection = AnkiConnectionSettings {
+            host: "127.0.0.1".into(),
+            port: std::num::NonZeroU16::new(listener.local_addr().unwrap().port()).unwrap(),
+            api_key: String::new(),
+        };
+        let (asked, requests) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = String::new();
+                while !request.contains("}") {
+                    let mut part = [0; 4096];
+                    let n = stream.read(&mut part).unwrap();
+                    request += std::str::from_utf8(&part[..n]).unwrap();
+                }
+                let body = r#"{"result":"Other","error":null}"#;
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                stream.write_all((head + body).as_bytes()).unwrap();
+                if asked.send(request).is_err() {
+                    return;
+                }
+            }
+        });
+        (anki::probe(connection), requests)
+    }
+
+    #[tokio::test]
+    async fn no_note_is_made_while_anki_has_another_profile_open() {
+        let (anki, asked) = other_profile();
+        let mut batch = BatchRecord { collection: Some("Main".into()), ..batch() };
+        batch.items[0].outcome = Outcome::Unattempted;
+        let item = batch.items[0].clone();
+        let request = CreateRequest {
+            key: "key".into(),
+            note: NewNote {
+                deck: String::new(),
+                note_type: String::new(),
+                fields: HashMap::new(),
+                tags: Vec::new(),
+                attachments: Vec::new(),
+            },
+            media: Media::both(Part::Done),
+            media_error: None,
+            preview: None,
+            first_sent: Instant::now(),
+        };
+        let made = create(&anki, request, &item, &mut batch, 0, &mut Steps::default()).await;
+        assert_eq!(made.err().unwrap().scope, FailureScope::Stop);
+        assert!(matches!(batch.items[0].outcome, Outcome::Unattempted));
+        let asked: Vec<_> = asked.try_iter().collect();
+        assert!(asked.len() == 1 && asked[0].contains("getActiveProfile"), "{asked:?}");
+    }
+
+    #[test]
+    fn a_harvests_retry_is_cut_from_its_own_video_not_the_one_paired_with_its_subtitles() {
+        let mut state =
+            AppState::new(SettingsData { mining_mode: MiningMode::Local, ..Default::default() });
+        state.install(FileData { local_video: Some("/tv/A.mp4".into()), ..Default::default() });
+        let batch = BatchRecord { video: Some("/tv/A.mkv".into()), ..batch() };
+        match batch_media(&state, &batch, None) {
+            Ok(MediaSource::LocalFile { video, .. }) => assert_eq!(video, Path::new("/tv/A.mkv")),
+            _ => panic!("local files are cut from a video"),
+        }
     }
 }

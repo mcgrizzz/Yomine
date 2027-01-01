@@ -92,12 +92,11 @@
 		opError = null;
 		try {
 			await ipc.removeDictionary(name, (m) => (busyMsg = m.message));
-			const s = $settings;
-			if (s) {
-				const frequency_weights = { ...s.frequency_weights };
-				delete frequency_weights[name];
-				settings.set({ ...s, frequency_weights });
-			}
+			settings.update((s) => {
+				if (!s) return s;
+				const { [name]: _, ...frequency_weights } = s.frequency_weights;
+				return { ...s, frequency_weights };
+			});
 			await hydrate(true);
 			await checkUpdates();
 		} catch (err) {
@@ -199,6 +198,7 @@
 	open={$frequencyModalOpen}
 	title="Frequency Dictionaries"
 	width="min(620px, 92%)"
+	page
 	onclose={form.request}
 	oninteract={form.disarm}
 >
@@ -405,11 +405,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.hint {
-		margin: 0;
-		font-size: 0.8rem;
-		color: var(--text-muted);
-	}
 	.op-error {
 		margin: 0;
 		font-size: 0.8rem;
@@ -424,7 +419,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.25rem;
-		max-height: 260px;
+		max-height: 420px;
 		overflow-y: auto;
 		padding: 0 1rem;
 	}

@@ -147,14 +147,15 @@ async function key(app, name, modifiers = 0) {
 
 const has = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
 
-/** Yomine enables Pool Mining once its dictionaries are loaded. */
+/** Yomine enables the Frequency Analyzer once its dictionaries are loaded. */
 async function ready(app) {
+	const fileMenu = `[...document.querySelectorAll('.topbar [aria-expanded]')].find((b) => b.innerText.trim() === 'File')`;
 	let told = '';
 	await until('the dictionaries to load', 900, async () => {
-		await app.run(`document.querySelector('.menu-trigger[aria-expanded=false]') && [...document.querySelectorAll('.menu-trigger')].find((b) => b.innerText === 'Mining').click()`);
+		await app.run(`${fileMenu}.click()`);
 		await sleep(100);
-		const done = await app.run(`[...document.querySelectorAll('.menu-panel button')].some((b) => b.innerText.startsWith('Pool Mining') && !b.disabled)`);
-		await app.run(`document.body.click()`);
+		const done = await app.run(`[...document.querySelectorAll('.pop-item')].some((b) => b.innerText.startsWith('Frequency Analyzer') && !b.disabled)`);
+		await app.run(`${fileMenu}.click()`);
 		const progress = await app.run(`document.querySelector('.init-pill')?.innerText ?? ''`);
 		const step = progress.replace(/[\d.,%/]+.*$/, '').trim();
 		if (step && step !== told) console.log((told = step));
@@ -207,7 +208,7 @@ const commands = {
 		child.unref();
 		writeFileSync(RUN, JSON.stringify({ pid: child.pid }));
 		const app = await connect(60);
-		await until('the page', 30, () => app.run(`!!document.querySelector('.menu-trigger')`));
+		await until('the page', 30, () => app.run(`!!document.querySelector('.topbar')`));
 		await ready(app);
 		app.close();
 		console.log(`Ready. Data: ${wsl(DATA)}\nLogs: app.log, stand-ins.log and requests.log in ${wsl(BOX)}`);

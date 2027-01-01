@@ -146,11 +146,7 @@ fn current_status(player: &PlayerManager) -> PlayerStatus {
         MiningMode::Local => "local",
         MiningMode::Asbplayer => "asbplayer",
     };
-    let server = match player.mode {
-        MiningMode::Asbplayer => player.ws.get_server_state(),
-        MiningMode::Local => ServerState::Stopped,
-    };
-    let (server_state, server_error) = match server {
+    let (server_state, server_error) = match player.ws.get_server_state() {
         ServerState::Running => ("running", None),
         ServerState::Starting => ("starting", None),
         ServerState::Stopped => ("stopped", None),
@@ -226,7 +222,7 @@ async fn run(
                     let _ = reply.send(current_status(&player));
                 }
                 PlayerCommand::GetBoundMedia { reply } => {
-                    let server = player.asbplayer().cloned();
+                    let server = player.ws.server.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         let result = match server {
                             Some(s) => s.get_bound_media().map_err(|e| e.to_string()),
@@ -236,7 +232,7 @@ async fn run(
                     });
                 }
                 PlayerCommand::GetSubtitles { media_id, track_numbers, reply } => {
-                    let server = player.asbplayer().cloned();
+                    let server = player.ws.server.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         let result = match server {
                             Some(s) => s

@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { inTurn } from '$lib/definitions';
 import * as ipc from '$lib/ipc';
 import { lastError } from './ui';
@@ -6,8 +6,29 @@ import { lastError } from './ui';
 export const minedTerms = writable<Set<string>>(new Set());
 export const minedSentences = writable<Set<string>>(new Set());
 export const sessionMinedSentences = writable<Set<string>>(new Set());
-/** Keys of the terms mined from the pool, whose files are read before mining and not again. */
-export const minedThisSession = new Set<string>();
+/** Keys of the terms mined from the pool, whose files are read before mining and not again, with
+ * the Anki profile each is in. */
+export const minedThisSession = new Map<string, string | null>();
+/** The Anki profile the mined words and card counts are from; '' before the first sync. */
+export const syncedCollection = writable('');
+
+let generation = 0;
+/** Goes up when Anki switches profile. An answer asked for in an earlier one is about another. */
+export const collectionGeneration = (): number => generation;
+
+export function isSyncedCollection(collection: string | null): boolean {
+	const synced = get(syncedCollection);
+	return !collection || !synced || collection === synced;
+}
+
+export function keepMined(key: string, collection: string | null): void {
+	if (isSyncedCollection(collection)) minedThisSession.set(key, collection);
+}
+
+export function wasMinedThisSession(key: string): boolean {
+	return minedThisSession.has(key) && isSyncedCollection(minedThisSession.get(key) ?? null);
+}
+
 export const miningTerm = writable<string | null>(null);
 export const minedNoteIds = writable<Record<string, number>>({});
 export const partOnlyTerms = writable<Map<string, string | null>>(new Map());
@@ -52,6 +73,15 @@ export function applyMinedState(state: ipc.MinedState): void {
 	minedTerms.set(new Set(state.mined_terms));
 	minedSentences.set(new Set(state.mined_sentences));
 	sessionMinedSentences.set(new Set());
+	const { collection } = state;
+	if (!collection) return;
+	const previous = get(syncedCollection);
+	if (previous && previous !== collection) {
+		generation++;
+		for (const [key, minedIn] of minedThisSession)
+			if (minedIn !== collection) minedThisSession.delete(key);
+	}
+	syncedCollection.set(collection);
 }
 
 const REFRESH_DEBOUNCE_MS = 5000;

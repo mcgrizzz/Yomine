@@ -1,81 +1,68 @@
 <script lang="ts">
-	import { tick, type Snippet } from 'svelte';
 	import { relaunch } from '@tauri-apps/plugin-process';
 	import {
-		openExternal,
-		settings,
+		activeView,
 		ankiStatus,
 		asbContext,
-		playerStatus,
-		languageToolsStatus,
-		updateInfo,
+		autoReview,
+		closeFile,
 		fileResult,
-		toggleDarkMode,
-		toggleSerifFont,
-		openAndProcessFile,
-		openFolder,
-		openRecentFile,
-		openBrowseModal,
-		recentFiles,
-		openSettings,
-		openIgnoreModal,
-		openTextFiltersModal,
-		openAsbplayerModal,
-		openFrequencyModal,
-		openPosModal,
-		openSetupModal,
-		openProfilesModal,
-		profilesModalOpen,
-		lastError,
-		openAutoModal,
-		openPoolModal,
-		openAnalyzerModal,
-		openAboutModal,
-		openBatchHistory,
+		harvestStage,
+		harvestUnmined,
+		languageToolsStatus,
 		lastBatch,
-		openDataFolder,
-		refreshTerms,
-		setAsbplayerFollowNewMedia,
-		setAsbplayerFollowActiveTab,
-		launchMpvVideo,
-		locateMpvAndRetry,
-		mpvLocatePrompt,
-		yomitanReachable,
+		lastError,
+		library,
+		mediaMatch,
 		miningMode,
-		switchMode,
+		openAboutModal,
+		openAnalyzerModal,
+		openAndProcessFile,
+		openAsbplayerModal,
+		openBatchHistory,
+		openDataFolder,
+		openedItem,
+		openExternal,
+		openFolder,
+		openProfilesModal,
+		openSettings,
+		openSetupModal,
 		playerBusy,
-		localVideo,
-		currentQueue,
-		queuedCount
+		playerStatus,
+		poolChosen,
+		poolEntries,
+		poolFeed,
+		poolRun,
+		poolRunning,
+		poolUntouched,
+		profilesModalOpen,
+		queuedCount,
+		shownView,
+		updateInfo,
+		yomitanReachable
 	} from '$lib/stores';
 	import { listProfiles, switchProfile, type Profile } from '$lib/ipc';
-	import { filename, modeLabel, recentKey } from '$lib/recents';
 	import { mediaTitle } from '$lib/media';
-	import Icon from './Icon.svelte';
-	import Segmented from './Segmented.svelte';
+	import { plural } from '$lib/plural';
+	import BrowserPanel from './BrowserPanel.svelte';
+	import ConfirmButton from './ConfirmButton.svelte';
+	import Icon, { type IconName } from './Icon.svelte';
+	import Popover from './Popover.svelte';
+	import ThemeMenu from './ThemeMenu.svelte';
 
-	type MenuName = 'file' | 'mining' | 'help' | 'profile' | 'asb' | 'mpv';
-	let openMenu = $state<MenuName | null>(null);
-	let recentsOpen = $state(false);
-	$effect(() => {
-		if (openMenu !== 'file') recentsOpen = false;
-	});
+	const ROOM_FOR_WORDS = 1088;
+	let width = $state(0);
+	const narrow = $derived(width < ROOM_FOR_WORDS);
 
 	let profiles = $state<Profile[]>([]);
 	const activeProfile = $derived(profiles.find((p) => p.active)?.display_name ?? '');
-	let switchArmed = $state<string | null>(null);
 	let switching = $state(false);
-	$effect(() => {
-		if (openMenu !== 'profile') switchArmed = null;
-	});
+	const unsaved = $derived($queuedCount + $harvestUnmined);
 	$effect(() => {
 		if (!$profilesModalOpen) void listProfiles().then((list) => (profiles = list.profiles));
 	});
 
-	async function pickProfile(event: MouseEvent, profile: Profile) {
-		if (profile.active) return void (openMenu = null);
-		event.stopPropagation();
-		if (switchArmed !== profile.slug) return void (switchArmed = profile.slug);
+	async function restartInto(profile: Profile) {
 		switching = true;
 		try {
 			if ((await switchProfile(profile.slug)).requires_relaunch) await relaunch();
@@ -88,83 +75,43 @@
 
 	const toolsReady = $derived($languageToolsStatus === 'ready');
 	const toolsError = $derived(typeof $languageToolsStatus === 'object');
-	const isDark = $derived($settings?.dark_mode ?? true);
-	const isSerif = $derived($settings?.use_serif_font ?? false);
 
-	function toggleMenu(menu: MenuName, event: MouseEvent) {
-		event.stopPropagation();
-		openMenu = openMenu === menu ? null : menu;
-		// A click from Enter or Space has no mouse detail; the keyboard moves into the menu.
-		if (openMenu && event.detail === 0) void focusFirst(event.currentTarget as HTMLElement);
+	const fileTitle = $derived(
+		$mediaMatch && $mediaMatch.matched_by !== 'suggested'
+			? mediaTitle($mediaMatch)
+			: ($fileResult?.source_file.title ?? '')
+	);
+
+	const fileIcon = $derived.by((): IconName => {
+		const type = $fileResult?.source_file.file_type;
+		if (type === 'EPUB' || type === 'TXT') return 'book';
+		return $miningMode === 'asbplayer' ? 'browser' : 'file';
+	});
+
+	const insideLibrary = $derived(
+		$shownView === 'library' && $library.items.some((i) => i.key === $openedItem)
+	);
+	function showLibrary() {
+		openedItem.set(null);
+		activeView.set('library');
 	}
 
-	async function focusFirst(trigger: HTMLElement) {
-		await tick();
-		const panel = trigger.closest('.menu')?.querySelector<HTMLElement>(':scope > .menu-panel');
-		if (panel) items(panel)[0]?.focus();
-	}
-
-	function openWithArrow(menu: MenuName, event: KeyboardEvent) {
-		if (event.key !== 'ArrowDown') return;
-		event.preventDefault();
-		openMenu = menu;
-		void focusFirst(event.currentTarget as HTMLElement);
-	}
-
-	function items(panel: HTMLElement) {
-		return [...panel.querySelectorAll<HTMLElement>('button, input')].filter(
-			(el) => !(el as HTMLButtonElement).disabled && el.closest('.menu-panel') === panel
-		);
-	}
-
-	async function menuKeys(event: KeyboardEvent) {
-		const panel = event.currentTarget as HTMLElement;
-		const submenu = panel.classList.contains('submenu');
-		const list = items(panel);
-		const at = list.indexOf(document.activeElement as HTMLElement);
-		const move = (to: number) => list[(to + list.length) % list.length]?.focus();
-		const target = event.target as HTMLElement;
-		if (submenu) event.stopPropagation();
-		switch (event.key) {
-			case 'ArrowDown':
-				move(at + 1);
-				break;
-			case 'ArrowUp':
-				move(at < 0 ? -1 : at - 1);
-				break;
-			case 'Home':
-				move(0);
-				break;
-			case 'End':
-				move(-1);
-				break;
-			case 'ArrowRight':
-				if (!target.classList.contains('submenu-row')) return;
-				recentsOpen = true;
-				await tick();
-				if (target.nextElementSibling instanceof HTMLElement)
-					items(target.nextElementSibling)[0]?.focus();
-				break;
-			case 'ArrowLeft':
-			case 'Escape':
-				if (submenu) {
-					recentsOpen = false;
-					(panel.previousElementSibling as HTMLElement | null)?.focus();
-				} else if (event.key === 'Escape') {
-					openMenu = null;
-					panel.closest('.menu')?.querySelector<HTMLElement>(':scope > button')?.focus();
-				} else return;
-				break;
-			default:
-				return;
+	const harvest = $derived.by(() => {
+		switch ($harvestStage) {
+			case 'idle':
+				return null;
+			case 'read': {
+				const read = $poolEntries.filter((e) => e.status !== 'waiting').length;
+				return `Reading ${read}/${$poolEntries.length}`;
+			}
+			case 'review':
+				return `Review ${$poolChosen.length}`;
+			case 'mine':
+				return `Mining ${$poolFeed.length}/${$poolRun?.picks.length ?? 0}`;
+			case 'done':
+				return $poolUntouched.length > 0 ? `${$poolUntouched.length} not mined` : 'Done';
 		}
-		event.preventDefault();
-	}
-
-	function run(action: () => void) {
-		action();
-		openMenu = null;
-	}
+	});
 
 	type StatusKind = 'ok' | 'warn' | 'error' | 'busy' | 'off';
 
@@ -176,387 +123,138 @@
 		off: { glyph: '○', color: 'var(--status-off)' }
 	};
 
-	const asbplayer = $derived.by((): { kind: StatusKind; tip: string } => {
+	const asbplayer = $derived.by((): { kind: StatusKind; tip: string; background?: true } => {
 		const s = $playerStatus;
 		if (s.server_state === 'running' && s.ws_clients > 0) {
 			if ($asbContext.loaded_from_asbplayer && !$asbContext.loaded_is_active)
 				return {
 					kind: 'warn',
-					tip: 'asbplayer mode — the loaded video is in a background tab; switch to it before mining (cards get no audio or screenshot until then)'
+					background: true,
+					tip: 'The loaded video is in a background tab. Switch to it before mining, or its cards get no audio or screenshot.'
 				};
-			const unboundSubs =
-				!$asbContext.loaded_from_asbplayer &&
-				($fileResult?.source_file.file_type === 'SRT' ||
-					$fileResult?.source_file.file_type === 'SSA');
-			return {
-				kind: 'ok',
-				tip: unboundSubs
-					? 'asbplayer mode — mining captures from the active tab (subtitles not bound to a video)'
-					: 'asbplayer mode — seeking and card media capture while mining'
-			};
+			return { kind: 'ok', tip: 'asbplayer is connected' };
 		}
 		if (s.server_state === 'running')
-			return { kind: 'warn', tip: 'WebSocket server running - waiting for asbplayer' };
+			return { kind: 'warn', tip: 'Waiting for asbplayer to connect' };
 		if (s.server_state === 'error')
 			return { kind: 'error', tip: `WebSocket server error: ${s.server_error ?? ''}` };
 		if (s.server_state === 'starting') return { kind: 'busy', tip: 'WebSocket server starting...' };
 		return { kind: 'off', tip: 'WebSocket server stopped' };
 	});
 
-	const asbPolled = $derived(
-		($settings?.asbplayer_follow_new_media ?? false) ||
-			($settings?.asbplayer_follow_active_tab ?? true) ||
-			$asbContext.loaded_from_asbplayer
-	);
-
-	const mpv: { kind: StatusKind; tip: string } = $derived(
-		$playerStatus.mpv_connected
-			? { kind: 'ok', tip: 'mpv is open — timestamps seek in it' }
-			: $localVideo
-				? { kind: 'off', tip: 'Open the video in mpv, with the loaded subtitles' }
-				: { kind: 'off', tip: 'Open a video to watch it in mpv' }
-	);
-
-	const modeTip = $derived(
-		$playerBusy
-			? 'Wait for mining to finish before switching'
-			: $miningMode === 'local'
-				? $localVideo
-					? 'Local: audio and screenshots are cut from the paired video'
-					: 'Local: pair a video with the loaded file to add audio and screenshots'
-				: 'asbplayer: audio and screenshots are recorded in the browser'
-	);
-
 	const ankiTip = $derived(
 		$ankiStatus.fetching
-			? 'Syncing with Anki...'
+			? 'Syncing with Anki…'
 			: $ankiStatus.connected
-				? 'Connected to Anki'
-				: 'Not Connected to Anki'
+				? 'Anki is connected'
+				: "Anki isn't connected"
 	);
 </script>
 
-<svelte:window
-	onclick={() => (openMenu = null)}
-	onkeydown={(e) => e.key === 'Escape' && (openMenu = null)}
-/>
-
-{#snippet dropdown(name: MenuName, label: string, items: Snippet, marked = false)}
-	<div class="menu" class:open={openMenu === name}>
-		<button
-			class="btn-ghost btn-sm"
-			aria-expanded={openMenu === name}
-			onclick={(e) => toggleMenu(name, e)}
-			onkeydown={(e) => openWithArrow(name, e)}>{label}</button
-		>
-		{#if openMenu === name}
-			<!-- svelte-ignore a11y_no_static_element_interactions -- keys move between its items. -->
-			<div class="menu-panel pop-surface" class:marked onkeydown={menuKeys}>{@render items()}</div>
-		{/if}
-	</div>
-{/snippet}
-
-{#snippet fileItems()}
-	<button class="pop-item" onclick={() => run(openAndProcessFile)} disabled={toolsError}
-		>Open File…</button
-	>
-	<button class="pop-item" onclick={() => run(openFolder)} disabled={toolsError}
-		>Open Folder…</button
-	>
-	<!-- svelte-ignore a11y_no_static_element_interactions -- hover-expand is a
-	     mouse affordance; the row button below also toggles on click. -->
-	<div
-		class="submenu-wrap"
-		onmouseenter={() => (recentsOpen = true)}
-		onmouseleave={() => (recentsOpen = false)}
-	>
-		<button
-			class="pop-item"
-			disabled={$recentFiles.length === 0}
-			onclick={(e) => {
-				e.stopPropagation();
-				recentsOpen = !recentsOpen;
-			}}
-		>
-			Open Recent <Icon name="right" size={12} />
-		</button>
-		{#if recentsOpen && $recentFiles.length > 0}
-			<div class="menu-panel pop-surface submenu" onkeydown={menuKeys}>
-				{#each $recentFiles.slice(0, 10) as entry (recentKey(entry))}
-					<button
-						class="pop-item submenu-item"
-						title={entry.file_path}
-						disabled={toolsError}
-						onclick={() => run(() => openRecentFile(entry))}
-						>{entry.media
-							? mediaTitle(entry.media)
-							: entry.title.trim() || filename(entry.file_path)}{#if entry.mode}<span
-								class="submenu-mode">{modeLabel(entry.mode)}</span
-							>{/if}</button
-					>
-				{/each}
-				<div class="pop-sep"></div>
-				<button class="pop-item" onclick={() => run(openBrowseModal)}>Browse Files…</button>
-			</div>
-		{/if}
-	</div>
-	<button
-		class="pop-item"
-		onclick={() => run(openAsbplayerModal)}
-		disabled={toolsError || $playerStatus.ws_clients === 0}
-		title={$playerStatus.ws_clients === 0 ? 'asbplayer is not connected' : undefined}
-		>Load from asbplayer…</button
-	>
-	<div class="pop-sep"></div>
-	<button class="pop-item" onclick={() => run(openDataFolder)}>Open Data Folder</button>
-{/snippet}
-
-{#snippet miningItems()}
-	<button class="pop-item" onclick={() => run(openFrequencyModal)}>Frequency Dictionaries…</button>
-	<button class="pop-item" onclick={() => run(openIgnoreModal)} disabled={!toolsReady}
-		>Ignore List…</button
-	>
-	<button class="pop-item" onclick={() => run(openPosModal)}>Part of Speech Filters…</button>
-	<button class="pop-item" onclick={() => run(openTextFiltersModal)}>Text Filters…</button>
-	<div class="pop-sep"></div>
-	<button class="pop-item" onclick={() => run(openAutoModal)}
-		><span class="mark" aria-hidden="true">✦</span>Auto Mode…</button
-	>
-	<button class="pop-item" onclick={() => run(openPoolModal)} disabled={!toolsReady}
-		>Pool Mining…</button
-	>
-	<button class="pop-item" onclick={() => run(openBatchHistory)} disabled={!$lastBatch}
-		>Batch History…</button
-	>
-	<div class="pop-sep"></div>
-	<button class="pop-item" onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}
-		>Frequency Analyzer…</button
-	>
-{/snippet}
-
-{#snippet helpItems()}
-	<button class="pop-item" onclick={() => run(openSetupModal)}>Setup Checklist…</button>
-	<button class="pop-item" onclick={() => run(openAboutModal)}>About Yomine…</button>
-{/snippet}
-
 {#snippet dot(kind: StatusKind)}
-	<span class="dot" style:--status={STATUS[kind].color} aria-hidden="true"
-		>{STATUS[kind].glyph}</span
-	>
+	<span class="dot" style:color={STATUS[kind].color} aria-hidden="true">{STATUS[kind].glyph}</span>
 {/snippet}
 
-<header class="topbar">
+<header class="topbar" class:narrow bind:clientWidth={width}>
 	<span class="brand">Yomine</span>
-
-	<button
-		class="btn-icon btn-sm"
-		title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-		onclick={toggleDarkMode}
-	>
-		<Icon name={isDark ? 'moon' : 'sun'} />
-	</button>
-	<button
-		class="btn-icon btn-sm"
-		title={isSerif ? 'Switch to Sans' : 'Switch to Serif'}
-		onclick={toggleSerifFont}>字</button
-	>
-
-	<span class="sep"></span>
-
-	{@render dropdown('file', 'File', fileItems)}
-
-	{@render dropdown('mining', 'Mining', miningItems, true)}
-
-	<button class="btn-ghost btn-sm" onclick={() => openSettings()}>Settings</button>
-
-	{@render dropdown('help', 'Help', helpItems)}
-
-	{#if $fileResult}
+	<nav aria-label="Views">
 		<button
-			class="btn-icon btn-sm"
-			title="Reapply ignorelist and Anki filters (F5 / Ctrl+R)"
-			disabled={!toolsReady}
-			onclick={refreshTerms}><Icon name="refresh" /></button
+			class="tab"
+			aria-current={$shownView === 'library' ? 'page' : undefined}
+			title={insideLibrary ? 'Back to the whole Library' : undefined}
+			onclick={showLibrary}
+			>{#if insideLibrary}<Icon name="left" size={14} />{/if}Library</button
 		>
-	{/if}
+		<button
+			class="tab"
+			title="The cards of past batches"
+			disabled={!$lastBatch}
+			onclick={openBatchHistory}>History</button
+		>
+		{#if $fileResult || (harvest && $shownView !== 'harvest')}
+			<span class="nav-sep" aria-hidden="true"></span>
+		{/if}
+		{#if $fileResult}
+			<span class="file" class:on={$shownView === 'file'}>
+				<button
+					class="name"
+					aria-current={$shownView === 'file' ? 'page' : undefined}
+					title={fileTitle}
+					onclick={() => activeView.set('file')}
+					><Icon name={fileIcon} size={14} />{#if $autoReview}<span
+							class="spark"
+							title="Auto mode's picks are waiting for you">✦</span
+						>{/if}<span class="truncate">{fileTitle}</span></button
+				>
+				{#if $queuedCount > 0}
+					<ConfirmButton
+						class="close"
+						armedClass="close sure"
+						aria-label="Close {fileTitle}"
+						title="Close open file"
+						disabled={$playerBusy && !$poolRunning}
+						confirm="Lose {plural($queuedCount, 'selected term')}?"
+						onconfirm={() => void closeFile()}><Icon name="x" size={13} /></ConfirmButton
+					>
+				{:else}
+					<button
+						class="close"
+						aria-label="Close {fileTitle}"
+						title="Close open file"
+						disabled={$playerBusy && !$poolRunning}
+						onclick={() => void closeFile()}><Icon name="x" size={13} /></button
+					>
+				{/if}
+			</span>
+		{/if}
+		{#if harvest && $shownView !== 'harvest'}
+			<button class="tab harvest" onclick={() => activeView.set('harvest')}
+				><span class="status-dot"></span><span class="wide">Harvest:</span> {harvest}</button
+			>
+		{/if}
+	</nav>
 
 	<span class="spacer"></span>
-
-	<div class="menu" class:open={openMenu === 'profile'}>
-		<button
-			class="btn-ghost btn-sm profile-trigger"
-			title={`Profile: ${activeProfile}. Switch or manage profiles.`}
-			aria-expanded={openMenu === 'profile'}
-			onclick={(e) => toggleMenu('profile', e)}
-			onkeydown={(e) => openWithArrow('profile', e)}
-		>
-			<small>Profile</small>
-			<span class="profile-name">{activeProfile}</span>
-			<Icon name="down" size={12} />
-		</button>
-		{#if openMenu === 'profile'}
-			<!-- svelte-ignore a11y_no_static_element_interactions -- keys move between its items. -->
-			<div class="menu-panel pop-surface marked right" onkeydown={menuKeys}>
-				{#each profiles as profile (profile.slug)}
-					<button
-						class="pop-item"
-						disabled={switching}
-						title={profile.active
-							? 'The active profile'
-							: 'Yomine restarts to switch profiles; the loaded file and any queued mining are lost.'}
-						onclick={(e) => pickProfile(e, profile)}
-					>
-						{#if profile.active}<span class="mark"><Icon name="check" size={13} /></span>{/if}
-						<span class="profile-label">{profile.display_name}</span>
-						{#if switchArmed === profile.slug}<span class="hint"
-								>{$queuedCount > 0
-									? `Click to restart, losing ${$queuedCount} selected`
-									: 'Click to restart'}</span
-							>{/if}
-					</button>
-				{/each}
-				<div class="pop-sep"></div>
-				<button class="pop-item" onclick={() => run(openProfilesModal)}>Manage Profiles…</button>
-			</div>
-		{/if}
-	</div>
 
 	{#if $updateInfo}
 		{@const u = $updateInfo}
 		<button
 			class="badge-soft update"
 			title={u.installable
-				? `Yomine ${u.latest} is available (you have v${u.current}) — click to install it from About`
-				: `Yomine ${u.latest} is available (you have v${u.current}) — open the release page`}
+				? `Yomine ${u.latest} is available (you have v${u.current}). Click to install it from About.`
+				: `Yomine ${u.latest} is available (you have v${u.current}). Click to open its release page.`}
 			onclick={() => (u.installable ? openAboutModal() : openExternal(u.url))}
 		>
-			<Icon name="up" size={12} />{u.latest} available
+			<Icon name="up" size={12} />{u.latest}
 		</button>
 	{/if}
 
+	<Popover label="File" menu>
+		{#snippet children(close)}
+			{@const run = (action: () => unknown) => (close(), void action())}
+			<button class="pop-item" onclick={() => run(openAndProcessFile)} disabled={toolsError}
+				>Open file…</button
+			>
+			<button class="pop-item" onclick={() => run(openFolder)}>Open folder…</button>
+			<button
+				class="pop-item"
+				onclick={() => run(openAsbplayerModal)}
+				disabled={toolsError || $playerStatus.ws_clients === 0}
+				title={$playerStatus.ws_clients === 0 ? 'asbplayer is not connected' : undefined}
+				>Load from asbplayer…</button
+			>
+			<div class="pop-sep"></div>
+			<button class="pop-item" onclick={() => run(openAnalyzerModal)} disabled={!toolsReady}
+				>Frequency Analyzer…</button
+			>
+			<button class="pop-item" onclick={() => run(openDataFolder)}>Open data folder</button>
+		{/snippet}
+	</Popover>
+	<button class="btn-ghost" onclick={() => openSettings()}>Settings</button>
+
 	<div class="status">
-		<span title={modeTip}>
-			<Segmented
-				label="Card media from"
-				options={[
-					{ value: 'local', label: 'Local' },
-					{
-						value: 'asbplayer',
-						label: 'asbplayer',
-						disabled: $currentQueue !== null,
-						title: $currentQueue
-							? 'A queue of local videos is open. Close it (click the n/N count) to use asbplayer.'
-							: undefined
-					}
-				]}
-				value={$miningMode}
-				disabled={$playerBusy}
-				onchange={switchMode}
-			/>
-		</span>
-		{#if $miningMode === 'asbplayer'}
-			<div class="menu" class:open={openMenu === 'asb'}>
-				<button
-					class="btn-ghost btn-sm status-trigger"
-					class:active-mode={$playerStatus.mode === 'asbplayer' && $playerStatus.ws_clients > 0}
-					title={asbplayer.tip}
-					aria-expanded={openMenu === 'asb'}
-					onclick={(e) => toggleMenu('asb', e)}
-					onkeydown={(e) => openWithArrow('asb', e)}
-				>
-					<small>asbplayer</small>
-					{@render dot(asbplayer.kind)}
-				</button>
-				{#if openMenu === 'asb'}
-					<div
-						class="menu-panel pop-surface right"
-						role="menu"
-						tabindex="-1"
-						onclick={(e) => e.stopPropagation()}
-						onkeydown={menuKeys}
-					>
-						{#if $playerStatus.ws_clients > 0 && asbPolled}
-							<span class="menu-note">
-								{$asbContext.active_title
-									? `Active tab: ${$asbContext.active_title}${$asbContext.active_has_subtitles ? '' : ' — no subtitles'}`
-									: 'No active tab in asbplayer'}
-							</span>
-							{#if $asbContext.loaded_from_asbplayer && !$asbContext.loaded_is_active}
-								<span class="menu-note warn"
-									>Loaded video is in a background tab — switch to it before mining (screenshots
-									capture the visible tab)</span
-								>
-							{/if}
-						{/if}
-						<button
-							class="pop-item"
-							onclick={() => run(openAsbplayerModal)}
-							disabled={toolsError || $playerStatus.ws_clients === 0}>Load from asbplayer…</button
-						>
-						<label
-							class="pop-item check"
-							title="Automatically load new videos asbplayer picks up (e.g. the next episode)."
-						>
-							<input
-								type="checkbox"
-								checked={$settings?.asbplayer_follow_new_media ?? false}
-								onchange={(e) => setAsbplayerFollowNewMedia(e.currentTarget.checked)}
-							/>
-							Follow new videos
-						</label>
-						<label
-							class="pop-item check"
-							title="Switch to the active tab's video (with subtitles) when it isn't the loaded one. Recommended: keeps mined screenshots correct — asbplayer captures the visible tab."
-						>
-							<input
-								type="checkbox"
-								checked={$settings?.asbplayer_follow_active_tab ?? true}
-								onchange={(e) => setAsbplayerFollowActiveTab(e.currentTarget.checked)}
-							/>
-							Follow active tab <em>(recommended)</em>
-						</label>
-					</div>
-				{/if}
-			</div>
-		{:else}
-			<div class="menu" class:open={openMenu === 'mpv'}>
-				<button
-					class="btn-ghost btn-sm status-trigger"
-					class:active-mode={$playerStatus.mpv_connected}
-					class:idle={!$playerStatus.mpv_connected && !$localVideo}
-					title={mpv.tip}
-					aria-disabled={$playerStatus.mpv_connected || !$localVideo}
-					onclick={async (e) => {
-						e.stopPropagation();
-						if ($playerStatus.mpv_connected || !$localVideo) return;
-						await launchMpvVideo();
-						openMenu = $mpvLocatePrompt ? 'mpv' : null;
-					}}
-				>
-					<small>mpv</small>
-					{@render dot(mpv.kind)}
-				</button>
-				{#if openMenu === 'mpv' && $mpvLocatePrompt}
-					<div
-						class="menu-panel pop-surface right"
-						role="menu"
-						tabindex="-1"
-						onclick={(e) => e.stopPropagation()}
-						onkeydown={(e) => e.key === 'Escape' && (openMenu = null)}
-					>
-						<span class="menu-note warn">mpv wasn't found (tried “{$settings?.mpv_path}”)</span>
-						<button
-							class="pop-item"
-							onclick={async () => {
-								if (await locateMpvAndRetry()) openMenu = null;
-							}}>Locate mpv…</button
-						>
-					</div>
-				{/if}
-			</div>
-		{/if}
 		<span class="indicator" title={ankiTip}>
-			<small>Anki</small>
+			<span>A<span class="wide">nki</span></span>
 			{#if $ankiStatus.fetching}
 				<span class="spinner" aria-label="Syncing with Anki"></span>
 			{:else}
@@ -566,160 +264,238 @@
 		<span
 			class="indicator"
 			title={$yomitanReachable
-				? 'Yomitan API connected — one-click mining available'
-				: 'Yomitan API not detected — one-click mining disabled'}
+				? 'Yomitan is connected'
+				: "Yomitan's API isn't connected, so cards can't be mined"}
 		>
-			<small>Yomitan</small>
+			<span>Y<span class="wide">omitan</span></span>
 			{@render dot($yomitanReachable ? 'ok' : 'off')}
 		</span>
+		<Popover label="asbplayer" title={asbplayer.tip} kind="btn-ghost btn-sm">
+			{#snippet trigger()}
+				<span>asb<span class="wide">player</span></span>
+				{@render dot(asbplayer.kind)}
+				<Icon name="down" size={13} />
+			{/snippet}
+			{#snippet children(close)}
+				{#if asbplayer.background}<p class="warn">{asbplayer.tip}</p>{/if}
+				<BrowserPanel onclose={close} />
+			{/snippet}
+		</Popover>
 	</div>
+
+	<Popover label="Help" title="Help" kind="btn-icon" menu>
+		{#snippet trigger()}<Icon name="help" size={16} />{/snippet}
+		{#snippet children(close)}
+			<button class="pop-item" onclick={() => (close(), openSetupModal())}>Setup checklist…</button>
+			<button class="pop-item" onclick={() => (close(), openAboutModal())}>About Yomine…</button>
+		{/snippet}
+	</Popover>
+	<ThemeMenu />
+
+	<Popover
+		label="Profile: {activeProfile}"
+		title="Profile: {activeProfile}. Switch or manage profiles."
+		menu
+	>
+		{#snippet trigger()}
+			<Icon name="person" />
+			<span class="profile-kind">Profile</span>
+			<span class="profile-name truncate">{activeProfile}</span>
+			<Icon name="down" size={13} />
+		{/snippet}
+		{#snippet children(close)}
+			{#each profiles as profile (profile.slug)}
+				{#if profile.active}
+					<button class="pop-item" title="The active profile" onclick={close}>
+						<span class="pop-mark"><Icon name="check" size={14} /></span>
+						<span class="profile-label truncate">{profile.display_name}</span>
+					</button>
+				{:else}
+					<ConfirmButton
+						class="pop-item"
+						armedClass="pop-item btn-danger"
+						disabled={switching || $playerBusy}
+						title={$playerBusy
+							? 'Wait for mining to finish, or stop it, first'
+							: 'Yomine restarts to switch profiles; the loaded file and any queued mining are lost.'}
+						confirm={unsaved > 0 ? `Restart, losing ${unsaved} unmined?` : 'Restart Yomine?'}
+						onconfirm={() => void restartInto(profile)}
+					>
+						<span class="pop-mark"></span>
+						<span class="profile-label truncate">{profile.display_name}</span>
+					</ConfirmButton>
+				{/if}
+			{/each}
+			<div class="pop-sep"></div>
+			<button class="pop-item" onclick={() => (close(), openProfilesModal())}
+				><span class="pop-mark"></span>Manage profiles…</button
+			>
+		{/snippet}
+	</Popover>
 </header>
 
 <style>
 	.topbar {
 		display: flex;
 		align-items: center;
-		gap: 0.4rem;
-		padding: 0.35rem 1rem;
+		gap: 0.25rem;
+		padding: 0.3rem 0.75rem;
+		white-space: nowrap;
 		background: var(--bg-panel);
-		border-bottom: 1px solid var(--border);
+		border-bottom: 1px solid var(--hairline);
 	}
 	.brand {
+		margin-right: 0.5rem;
 		font-weight: 700;
 		font-size: 1.05rem;
-		margin-right: 0.4rem;
 	}
-	.sep {
+	nav {
+		display: flex;
+		align-items: center;
+		gap: 0.15rem;
+		min-width: 0;
+	}
+	.tab {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 0.25rem;
+		min-height: 2rem;
+		padding: 0.25rem 0.75rem;
+		font-size: 0.875rem;
+		color: var(--quiet);
+		background: none;
+		border: none;
+		border-radius: var(--radius-soft);
+	}
+	.tab:hover:not(:disabled) {
+		color: var(--text);
+		background: var(--hover);
+	}
+	.tab[aria-current] {
+		font-weight: 600;
+		color: var(--text);
+		background: var(--hover);
+	}
+	.nav-sep {
+		flex-shrink: 0;
 		width: 1px;
-		align-self: stretch;
-		margin: 0.2rem 0.25rem;
+		height: 1.1rem;
+		margin: 0 0.4rem;
 		background: var(--border);
 	}
-	.menu {
-		position: relative;
-	}
-	.menu-panel {
-		position: absolute;
-		top: 100%;
-		left: 0;
-		z-index: var(--z-menu);
-		margin-top: 0.3rem;
-		min-width: 10rem;
-		display: flex;
-		flex-direction: column;
-	}
-	.menu-panel button:disabled {
-		color: var(--text-muted);
-		opacity: 1;
-		cursor: default;
-	}
-	.marked button {
-		position: relative;
-		padding-left: 1.7rem;
-	}
-	.mark {
-		position: absolute;
-		left: 0.5rem;
-		font-size: 0.8rem;
-		color: var(--accent-text);
-	}
-	.profile-label {
-		max-width: 18rem;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.hint {
-		margin-left: auto;
-		padding-left: 1rem;
-		font-size: 0.75rem;
-		color: var(--accent-text);
-	}
-	.profile-trigger {
+	.file {
 		display: inline-flex;
-		max-width: 14rem;
-		margin-right: 0.4rem;
-	}
-	.profile-trigger small {
-		font-size: 0.7rem;
+		align-items: center;
+		min-width: 5rem;
+		font-size: 0.8rem;
 		color: var(--quiet);
+		background: var(--bg-deep);
+		border: 1px solid var(--hairline);
+		border-radius: var(--radius-pill);
+		transition:
+			background-color 0.12s,
+			border-color 0.12s;
 	}
-	.profile-name {
+	.file:hover {
+		color: var(--text);
+		border-color: var(--border);
+	}
+	.file.on {
+		color: var(--text);
+		background: color-mix(in srgb, var(--accent) 10%, var(--bg-deep));
+		border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+	}
+	.file .name {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		max-width: 22rem;
+		padding: 0.2rem 0.1rem 0.2rem 0.65rem;
+		color: inherit;
+		background: none;
+		border: none;
+		border-radius: var(--radius-pill);
 	}
-	.submenu-wrap {
-		position: relative;
-		display: flex;
-		flex-direction: column;
+	.file.on .name > :global(svg) {
+		color: var(--accent-text);
 	}
-	.menu-panel.submenu {
-		top: -0.3rem;
-		left: 100%;
-		margin-top: 0;
-		max-height: 60vh;
-		overflow-y: auto;
+	.file :global(.close) {
+		display: grid;
+		margin-right: 0.2rem;
+		padding: 0.25rem;
+		color: inherit;
+		background: none;
+		border: none;
+		border-radius: 50%;
+		opacity: 0.55;
 	}
-	.submenu-item {
-		display: block;
-		max-width: 320px;
-		overflow: hidden;
-		text-overflow: ellipsis;
+	.file :global(.close:hover:not(:disabled)),
+	.file :global(.close:focus-visible) {
+		background: var(--hover);
+		opacity: 1;
 	}
-	.submenu-mode {
-		margin-left: 0.5rem;
-		font-size: 0.7rem;
-		color: var(--text-muted);
+	.file :global(.close.sure) {
+		padding-inline: 0.5rem;
+		line-height: 1;
+		color: color-mix(in srgb, var(--danger) 70%, var(--text));
+		border-radius: var(--radius-pill);
+		opacity: 1;
 	}
-	.spacer {
-		flex: 1;
+	.spark {
+		color: var(--accent-text);
+	}
+	.tab.harvest {
+		gap: 0.4rem;
+		padding: 0.1rem 0.65rem;
+		color: var(--accent-text);
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+		border-radius: var(--radius-pill);
+		font-variant-numeric: tabular-nums;
 	}
 	.status {
 		display: flex;
 		align-items: center;
-		gap: 0.6rem;
+		gap: 0.75rem;
+		margin: 0 0.25rem 0 0.75rem;
+		font-size: 0.8rem;
+		color: var(--quiet);
+	}
+	.narrow .wide,
+	.narrow .profile-kind {
+		display: none;
+	}
+	.warn {
+		max-width: 21rem;
+		margin: 0 0 0.6rem;
+		font-size: 0.8rem;
+		color: var(--warning);
+	}
+	.profile-kind {
+		font-size: 0.8rem;
+	}
+	.profile-label {
+		max-width: 18rem;
+	}
+	.profile-name {
+		max-width: 8rem;
+	}
+	.narrow .profile-name {
+		max-width: 6rem;
+	}
+	.update {
+		--tone: var(--success);
+	}
+	.spacer {
+		flex: 1;
 	}
 	.indicator {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.2rem;
 	}
-	.menu-note {
-		padding: 0.25rem 0.6rem;
-		font-size: 0.8rem;
-		color: var(--text-muted);
-		max-width: 320px;
-		overflow-wrap: anywhere;
-	}
-	.menu-note.warn {
-		color: var(--warning);
-	}
-	.status-trigger.active-mode {
-		background: color-mix(in srgb, var(--accent) 13%, transparent);
-	}
-	.status-trigger.active-mode small {
-		color: var(--accent-text);
-	}
-	.status-trigger[aria-disabled='true'] {
-		cursor: default;
-	}
-	.status-trigger.idle {
-		opacity: 0.55;
-	}
-	.status-trigger.idle:hover {
-		background: transparent;
-	}
-	.menu-panel.right {
-		left: auto;
-		right: 0;
-	}
-	.indicator small {
-		font-size: 0.7rem;
-		color: var(--text-muted);
-	}
 	.dot {
-		color: color-mix(in srgb, var(--status) 65%, var(--text));
 		display: inline-block;
 		width: 1.1em;
 		text-align: center;
@@ -738,15 +514,5 @@
 		to {
 			transform: rotate(360deg);
 		}
-	}
-	.check {
-		cursor: pointer;
-	}
-	.update {
-		--tone: var(--success);
-		margin-right: 0.4rem;
-	}
-	.pop-item > :global(svg:last-child) {
-		margin-left: auto;
 	}
 </style>

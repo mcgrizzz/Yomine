@@ -1,7 +1,8 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import * as ipc from '$lib/ipc';
+import { playerBusy } from './mining';
 import { lastError, overlay, showNotice } from './ui';
 
 export interface UpdateState {
@@ -50,6 +51,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 
 export async function installUpdate(): Promise<void> {
 	if (!pending) return;
+	if (get(playerBusy)) return showNotice('Wait for mining to finish, or stop it, first');
 	try {
 		let total = 0;
 		let done = 0;

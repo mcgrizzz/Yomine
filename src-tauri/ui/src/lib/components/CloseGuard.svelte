@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import Modal from './Modal.svelte';
-	import { poolPicks, poolResults, queuedCount } from '$lib/stores';
+	import { harvestUnmined, queuedCount } from '$lib/stores';
 
 	let asking = $state(false);
-	const poolUnmined = $derived(($poolPicks?.picks.length ?? 0) > 0 && $poolResults.length === 0);
 	const lost = $derived(
 		[
 			$queuedCount > 0 && `${$queuedCount} selected term${$queuedCount === 1 ? '' : 's'}`,
-			poolUnmined && "Pool Mining's picks"
+			$harvestUnmined > 0 &&
+				`${$harvestUnmined} unmined harvest pick${$harvestUnmined === 1 ? '' : 's'}`
 		].filter(Boolean)
 	);
 

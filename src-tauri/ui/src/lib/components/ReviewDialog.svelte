@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import type { AdhocQueued, QueuedMineOption } from '$lib/stores';
 	import type { ScoreParts } from '$lib/autopick';
+	import type { Occurrence } from '$lib/highlight';
 	import type { SentenceDto, Term } from '$lib/ipc';
-	import type { Occurrence } from './SentenceView.svelte';
 
 	interface Row {
 		key: string;
@@ -29,14 +29,9 @@
 
 <script lang="ts">
 	import { tick as settled, untrack } from 'svelte';
-	import {
-		DEFAULT_HORIZON,
-		frequencyPoints,
-		POS_ALIASES,
-		scoreParts,
-		type MissReason
-	} from '$lib/autopick';
+	import { DEFAULT_HORIZON, MISSED, POS_ALIASES, scoreParts } from '$lib/autopick';
 	import { cachedEntries, entryLabel, fetchEntries, glossarySummary } from '$lib/definitions';
+	import { termCoversSegment, termHighlightText } from '$lib/highlight';
 	import { getLineMedia, prepareMedia, type DefinitionEntry, type TimeStampDto } from '$lib/ipc';
 	import {
 		addReviewPick,
@@ -73,8 +68,8 @@
 	import Modal from './Modal.svelte';
 	import Icon from './Icon.svelte';
 	import Popover from './Popover.svelte';
+	import ScoreBreakdown from './ScoreBreakdown.svelte';
 	import Segmented from './Segmented.svelte';
-	import { termCoversSegment, termHighlightText } from './SentenceView.svelte';
 
 	let { canMine, onmine, onclose }: { canMine: boolean; onmine: () => void; onclose: () => void } =
 		$props();
@@ -90,7 +85,6 @@
 	const posLabel = (pos: string) =>
 		$posCatalog.find((p) => p.key === (POS_ALIASES[pos] ?? pos))?.display_name ?? pos;
 	const total = (s: ScoreParts) => Math.floor(s.frequency + s.wordType + s.jlpt);
-	const signed = (n: number) => (n < 0 ? `−${Math.abs(Math.round(n))}` : `+${Math.round(n)}`);
 
 	function scoreOf(t: Term): ScoreParts | null {
 		const rank = harmonic(t);
@@ -158,12 +152,6 @@
 	});
 
 	const next = $derived(review?.next.filter((n) => !$selectedTerms.has(termKey(n.term))) ?? []);
-
-	const MISSED: Record<MissReason, string> = {
-		limit: 'Past the card limit',
-		min_score: 'Under the minimum score',
-		sentence_used: 'Its sentences are taken by other picks'
-	};
 
 	let focusedKey = $state<string | null>(null);
 	const focused = $derived(rows.find((r) => r.key === focusedKey) ?? rows[0] ?? null);
@@ -360,13 +348,6 @@
 		audio = clip;
 		playing = key;
 		void clip.play();
-	}
-
-	function frequencyNote(rank: number, points: number): string {
-		const top = `the top ${horizon.toLocaleString()}`;
-		return rank <= horizon
-			? `#${rank.toLocaleString()} in the frequency lists, within ${top} your cards already cover, so it gets the full amount.`
-			: `#${rank.toLocaleString()} in the frequency lists, past ${top} your cards cover. Rarer words get less, here ${Math.round(points)} of ${Math.round(frequencyPoints(1, horizon))}.`;
 	}
 
 	const title = $derived(
@@ -589,39 +570,7 @@
 							align="left"
 							bind:open={scoreOpen}
 						>
-							<dl class="contributions">
-								<div>
-									<dt>{signed(row.score.frequency)}</dt>
-									<dd>
-										<strong>Frequency.</strong>
-										{frequencyNote(harmonic(row.term), row.score.frequency)}
-									</dd>
-								</div>
-								<div>
-									<dt>{signed(row.score.wordType)}</dt>
-									<dd>
-										<strong>Word type.</strong> It's a {posLabel(
-											row.term.part_of_speech
-										).toLowerCase()}, which your settings give {signed(row.score.wordType)}.
-									</dd>
-								</div>
-								<div>
-									<dt>{signed(row.score.jlpt)}</dt>
-									<dd>
-										<strong>JLPT.</strong>
-										{row.term.jlpt_level
-											? `It's on the ${row.term.jlpt_level} list, which your settings give ${signed(row.score.jlpt)}.`
-											: "It isn't on any JLPT list, so this adds nothing."}
-									</dd>
-								</div>
-								<div class="sum">
-									<dt>{total(row.score)}</dt>
-									<dd><strong>Score</strong></dd>
-								</div>
-							</dl>
-							<p class="quiet small score-note">
-								Word type and JLPT points are set in Mining → Auto Mode.
-							</p>
+							<ScoreBreakdown term={row.term} score={row.score} {horizon} />
 						</Popover>
 					{/if}
 				</div>
@@ -976,40 +925,6 @@
 		align-items: center;
 		gap: 0.6rem;
 	}
-
-	.contributions {
-		display: grid;
-		gap: 0.45rem;
-		margin: 0;
-	}
-	.contributions div {
-		display: grid;
-		grid-template-columns: 2.5rem minmax(0, 1fr);
-		gap: 0.6rem;
-		align-items: baseline;
-	}
-	.contributions dt {
-		text-align: right;
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-	}
-	.contributions dd {
-		margin: 0;
-		font-size: 0.85rem;
-		line-height: 1.45;
-		color: var(--text-muted);
-	}
-	.contributions strong {
-		color: var(--text);
-		font-weight: 600;
-	}
-	.contributions .sum {
-		padding-top: 0.4rem;
-		border-top: 1px solid var(--border);
-	}
-	.contributions .sum dt {
-		color: var(--accent-text);
-	}
 	.definition {
 		display: grid;
 		gap: 0.5rem;
@@ -1042,9 +957,6 @@
 		color: var(--text-muted);
 		font-size: 0.85rem;
 	}
-	.small {
-		font-size: 0.8rem;
-	}
 	.count {
 		font-size: 0.85rem;
 		color: var(--text-muted);
@@ -1065,8 +977,5 @@
 	}
 	.definition .btn-link {
 		font-size: 0.8rem;
-	}
-	.score-note {
-		margin-top: 0.6rem;
 	}
 </style>

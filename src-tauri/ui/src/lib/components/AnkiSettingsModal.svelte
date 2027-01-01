@@ -1076,7 +1076,6 @@
 	p {
 		margin: 0.3rem 0 0;
 	}
-	.hint,
 	.example {
 		color: var(--text-muted);
 		font-size: 0.8rem;

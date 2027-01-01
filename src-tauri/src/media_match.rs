@@ -11,6 +11,7 @@ use std::{
     time::SystemTime,
 };
 
+use base64::Engine;
 use serde::Serialize;
 use tauri::{
     ipc::Channel,
@@ -25,6 +26,7 @@ use yomine::{
     },
     catalog::{
         self,
+        posters,
         signature::Signature,
         store,
         tmdb::{
@@ -55,7 +57,9 @@ use yomine::{
         self,
         works::{
             self,
+            LibraryWork,
             MatchedBy,
+            NamedSource,
         },
     },
 };
@@ -133,31 +137,97 @@ pub async fn get_season_episodes(
     catalog::aired_episodes(&tmdb, show, season).await.map(Some).map_err(|e| e.to_string())
 }
 
-#[derive(Serialize)]
-pub struct MinedEpisode {
-    pub show: i64,
-    pub season: Option<u32>,
-    pub episode: u32,
-}
-
+/// Every show and film matched to an opened or harvested file. Only `verify_files` leaves out
+/// the files no longer on disk, which can take seconds on a network share.
 #[tauri::command]
-pub async fn get_mined_episodes() -> Result<Vec<MinedEpisode>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let mined =
-            db::with(|conn| works::mined_episodes(conn, &db::anki::active_collection(conn)?))?;
-        Ok(mined
-            .into_iter()
-            .map(|(show, season, episode)| match season {
-                Some(season) => {
-                    let (season, episode) = catalog::displayed_episode(show, season, episode);
-                    MinedEpisode { show, season: Some(season), episode }
-                }
-                None => MinedEpisode { show, season, episode },
-            })
-            .collect())
+pub async fn get_library_works(verify_files: Option<bool>) -> Result<Vec<LibraryWork>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let works = db::with(|conn| works::library(conn, &db::anki::active_collection(conn)?))?;
+        Ok(displayed_works(works, verify_files.unwrap_or(false)))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn displayed_works(mut works: Vec<LibraryWork>, verify_files: bool) -> Vec<LibraryWork> {
+    if verify_files {
+        drop_missing_files(&mut works);
+    }
+    for LibraryWork { work, episodes, .. } in &mut works {
+        for episode in episodes {
+            if let (Some(season), Some(number)) = (episode.season, episode.episode) {
+                let (season, number) = catalog::displayed_episode(work.tmdb_id, season, number);
+                (episode.season, episode.episode) = (Some(season), Some(number));
+            }
+        }
+    }
+    works
+}
+
+fn drop_missing_files(works: &mut [LibraryWork]) {
+    let missing = missing_paths(
+        works
+            .iter()
+            .flat_map(|w| &w.episodes)
+            .flat_map(|e| &e.files)
+            .flat_map(|f| [Some(&f.path), f.video.as_ref()])
+            .flatten()
+            .cloned()
+            .collect(),
+    );
+    for episode in works.iter_mut().flat_map(|w| &mut w.episodes) {
+        episode.files.retain(|f| !missing.contains(&f.path));
+        for file in &mut episode.files {
+            file.video.take_if(|v| missing.contains(v));
+        }
+    }
+}
+
+/// Checks several at once: each can take a while on a network share.
+pub(crate) fn missing_paths(paths: HashSet<String>) -> HashSet<String> {
+    const WORKERS: usize = 12;
+    let workers = WORKERS.min(paths.len());
+    let paths = Mutex::new(paths.into_iter());
+    let next = || paths.lock().unwrap().next();
+    std::thread::scope(|scope| {
+        let checks: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    std::iter::from_fn(next).filter(|p| !Path::new(p).exists()).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        checks.into_iter().flat_map(|check| check.join().unwrap()).collect()
+    })
+}
+
+fn posters_dir() -> PathBuf {
+    yomine::persistence::get_shared_file_path("posters")
+}
+
+fn image_uri(bytes: Vec<u8>) -> String {
+    format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// A `data:` URI, or nothing when the work has no poster or TMDB can't be asked.
+#[tauri::command]
+pub async fn get_work_poster(
+    app: AppHandle,
+    kind: Kind,
+    tmdb_id: i64,
+) -> Result<Option<String>, String> {
+    let dir = posters_dir();
+    let image = match posters::cached(&dir, kind, tmdb_id) {
+        Some(cached) => cached,
+        None => {
+            let Ok(tmdb) = matching_client(&app) else { return Ok(None) };
+            posters::fetch(&tmdb, &dir, kind, tmdb_id).await.unwrap_or_else(|e| {
+                eprintln!("[catalog] No poster for {} {tmdb_id}: {e}", kind.as_str());
+                None
+            })
+        }
+    };
+    Ok(image.map(image_uri))
 }
 
 #[derive(Serialize)]
@@ -344,41 +414,32 @@ pub async fn find_episodes(
                     .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
                     .map(|d| d.as_millis() as i64),
             };
-            let cached = if rescan {
+            let stored = store::found_file(&path, stamp).unwrap_or_else(|e| {
+                eprintln!("[catalog] {e}");
                 None
-            } else {
-                store::found_file(&path, stamp).unwrap_or_else(|e| {
-                    eprintln!("[catalog] {e}");
-                    None
-                })
-            };
-            let (matched_to, checked) = match cached {
-                Some(cached) => {
-                    let checked = Checked::from(&cached);
-                    (cached.found, checked)
-                }
-                None if offline => continue,
-                None => {
-                    let Some(tmdb) = &tmdb else { continue };
-                    let Some(query) = Query::from_name(&path) else { continue };
-                    match catalog::resolve(tmdb, &query).await {
-                        Ok(resolved) => {
-                            let found = resolved.map(|r| r.found);
-                            if let Err(e) =
-                                store::set_found_file(&path, stamp, &query.key(), found.as_ref())
-                            {
-                                eprintln!("[catalog] {e}");
-                            }
-                            (found, Checked::Unknown)
+            });
+            let stored = stored.map(|s| (Checked::from(&s), s.found));
+            let client = tmdb.as_ref().filter(|_| !offline && (rescan || stored.is_none()));
+            let resolved = match client.zip(Query::from_name(&path)) {
+                Some((tmdb, query)) => match catalog::resolve(tmdb, &query).await {
+                    Ok(resolved) => {
+                        let found = resolved.map(|r| r.found);
+                        if let Err(e) =
+                            store::set_found_file(&path, stamp, &query.key(), found.as_ref())
+                        {
+                            eprintln!("[catalog] {e}");
                         }
-                        Err(e) => {
-                            eprintln!("[catalog] Matching found files stopped at {path}: {e}");
-                            offline = true;
-                            continue;
-                        }
+                        Some((Checked::Unknown, found))
                     }
-                }
+                    Err(e) => {
+                        eprintln!("[catalog] Matching found files stopped at {path}: {e}");
+                        offline = true;
+                        None
+                    }
+                },
+                None => None,
             };
+            let Some((checked, matched_to)) = resolved.or(stored) else { continue };
             let Some(matched_to) =
                 matched_to.filter(|f| f.episode.is_some() && shows[&dir].contains(&f.work.tmdb_id))
             else {
@@ -417,7 +478,8 @@ pub async fn find_episodes(
                 continue;
             }
             let path = file.display().to_string();
-            match db::with(|conn| db::sources::opened_from(conn, &path)) {
+            let file_size = file.metadata().map(|m| m.len() as i64).ok();
+            match db::with(|conn| db::sources::still_holds(conn, &path, file_size, &lines)) {
                 Ok(Some(fingerprint)) => {
                     mined::mined_before(&fingerprint, &lines);
                 }
@@ -526,8 +588,13 @@ fn request_problem(e: &YomineError) -> String {
 }
 
 fn query_for(fingerprint: &str) -> Result<Option<Query>, String> {
-    let path = db::with(|conn| works::opened_path(conn, fingerprint))?;
-    Ok(path.as_deref().and_then(Query::from_name))
+    let source = db::with(|conn| works::named(conn, fingerprint))?;
+    Ok(source.as_ref().and_then(query_of))
+}
+
+/// A stream's title can say more than the name its subtitles were saved under.
+fn query_of(source: &NamedSource) -> Option<Query> {
+    Query::from_name(&source.path).or_else(|| Query::from_name(source.title.as_deref()?))
 }
 
 async fn relink(tmdb: &Tmdb, corrected: &Query, except: &str) {
@@ -536,12 +603,13 @@ async fn relink(tmdb: &Tmdb, corrected: &Query, except: &str) {
         Err(e) => return eprintln!("[catalog] Couldn't list matched sources: {e}"),
     };
     let key = corrected.key();
-    for (fingerprint, path) in named {
+    for source in named {
         let Some(query) =
-            Query::from_name(&path).filter(|q| fingerprint != except && q.key() == key)
+            query_of(&source).filter(|q| source.fingerprint != except && q.key() == key)
         else {
             continue;
         };
+        let NamedSource { fingerprint, path, .. } = source;
         let result = match catalog::resolve(tmdb, &query).await {
             Ok(Some(resolved)) if resolved.confident => {
                 db::with(|conn| works::link(conn, &fingerprint, &resolved.found, MatchedBy::Name))
@@ -575,27 +643,71 @@ pub fn spawn_past(app: AppHandle) {
                 }
             }
         }
-        for (fingerprint, path) in unmatched {
-            let Some(query) = Query::from_name(&path) else { continue };
-            match catalog::resolve(&tmdb, &query).await {
-                Ok(Some(resolved)) if resolved.confident => {
-                    let found = &resolved.found;
-                    match db::with(|conn| works::link(conn, &fingerprint, found, MatchedBy::Name)) {
-                        Ok(()) => linked = true,
-                        Err(e) => eprintln!("[catalog] Linking {path} failed: {e}"),
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!("[catalog] Matching past files stopped at {path}: {e}");
-                    break;
-                }
-            }
-        }
-        if linked {
+        let progress = match_sources(&tmdb, unmatched, |_| {}).await;
+        if linked || progress.matched + progress.unsure > 0 {
             let _ = app.emit(names::PAST_MEDIA_MATCHED, ());
         }
     });
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct MatchProgress {
+    done: usize,
+    total: usize,
+    matched: usize,
+    unsure: usize,
+    problem: Option<String>,
+}
+
+#[tauri::command]
+pub async fn match_unmatched_sources(
+    app: AppHandle,
+    progress: Channel<MatchProgress>,
+) -> Result<MatchProgress, String> {
+    let tmdb = tmdb_client(&app)?;
+    let sources = tauri::async_runtime::spawn_blocking(|| {
+        let mut sources = db::with(|conn| works::matched_by(conn, None))?;
+        sources.retain(|s| Path::new(&s.path).exists());
+        Ok::<_, String>(sources)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(match_sources(&tmdb, sources, |p| {
+        let _ = progress.send(p.clone());
+    })
+    .await)
+}
+
+#[tauri::command]
+pub fn get_media_suggestions() -> HashMap<String, Match> {
+    let found = suggestions(|s| s.clone());
+    found.into_iter().map(|(fingerprint, m)| (fingerprint, catalog::displayed(m))).collect()
+}
+
+async fn match_sources(
+    tmdb: &Tmdb,
+    sources: Vec<NamedSource>,
+    report: impl Fn(&MatchProgress),
+) -> MatchProgress {
+    let mut progress = MatchProgress { total: sources.len(), ..Default::default() };
+    for source in sources {
+        let query = query_of(&source);
+        match match_by_name(tmdb, &source.fingerprint, query).await {
+            Ok(Ok((_, "suggested"))) => progress.unsure += 1,
+            Ok(Ok(_)) => progress.matched += 1,
+            Ok(Err(reason)) => {
+                unmatched(|u| u.insert(source.fingerprint, reason));
+            }
+            Err(e) => {
+                eprintln!("[catalog] Matching past files stopped at {}: {e}", source.path);
+                progress.problem = Some(request_problem(&e));
+                break;
+            }
+        }
+        progress.done += 1;
+        report(&progress);
+    }
+    progress
 }
 
 pub fn spawn(app: AppHandle, fingerprint: String, name: String, lines: Vec<String>) {
@@ -645,21 +757,37 @@ async fn find(
         }
     }
     let tmdb = matching_client(app)?;
-    let Some(query) = Query::from_name(name) else {
-        return Err("Its file name doesn't give a show and episode, or a film and year.".into());
+    let found = match_by_name(&tmdb, fingerprint, Query::from_name(name)).await;
+    found.map_err(|e| request_problem(&e))?.map(Some)
+}
+
+/// Links a file to what its name says it is, or keeps an uncertain match as a suggestion. The
+/// inner error is why nothing matches; the outer one, why that couldn't be found out.
+async fn match_by_name(
+    tmdb: &Tmdb,
+    fingerprint: &str,
+    query: Option<Query>,
+) -> Result<Result<(Match, &'static str), String>, YomineError> {
+    let Some(query) = query else {
+        return Ok(Err(
+            "Its file name doesn't give a show and episode, or a film and year.".to_string()
+        ));
     };
-    match catalog::resolve(&tmdb, &query).await.map_err(|e| request_problem(&e))? {
+    Ok(match catalog::resolve(tmdb, &query).await? {
         Some(resolved) if resolved.confident => {
-            db::with(|conn| works::link(conn, fingerprint, &resolved.found, MatchedBy::Name))?;
-            Ok(Some((resolved.found, MatchedBy::Name.as_str())))
+            db::with(|conn| works::link(conn, fingerprint, &resolved.found, MatchedBy::Name))
+                .map_err(YomineError::Custom)?;
+            suggestions(|s| s.remove(fingerprint));
+            unmatched(|u| u.remove(fingerprint));
+            Ok((resolved.found, MatchedBy::Name.as_str()))
         }
         Some(resolved) => {
             suggestions(|s| s.insert(fingerprint.to_string(), resolved.found.clone()));
-            Ok(Some((resolved.found, "suggested")))
+            Ok((resolved.found, "suggested"))
         }
         None if matches!(store::correction(&query.key()), Ok(Some(None))) => {
             Err(format!("You said files named “{}” aren't a show or film.", query.title))
         }
         None => Err(format!("TMDB has no show or film named “{}”.", query.title)),
-    }
+    })
 }

@@ -4,7 +4,6 @@
 		clearMediaMatch,
 		getMediaDetails,
 		getMediaMatch,
-		getRecentFiles,
 		getUnmatchedReason,
 		rematchWork,
 		searchMedia,
@@ -15,7 +14,7 @@
 	} from '$lib/ipc';
 	import { onEscape } from '$lib/dismiss';
 	import { mediaTitle } from '$lib/media';
-	import { fileResult, matchProblem, mediaMatch, openExternal, recentFiles } from '$lib/stores';
+	import { fileResult, matchProblem, mediaMatch, openExternal, refreshLibrary } from '$lib/stores';
 	import Icon from './Icon.svelte';
 	import Popover from './Popover.svelte';
 	import Segmented from './Segmented.svelte';
@@ -33,13 +32,19 @@
 		fingerprint = '',
 		match = null,
 		fileTitle,
-		work = null
+		work = null,
+		right = work !== null
 	}: {
 		fingerprint?: string;
 		match?: MediaMatch | null;
 		fileTitle: string;
 		work?: Media['work'] | null;
+		right?: boolean;
 	} = $props();
+
+	const isOpenFile = $derived($fileResult?.batch_source.fingerprint === fingerprint);
+	let otherProblem = $state<string | null>(null);
+	const problem = $derived(isOpenFile ? $matchProblem : otherProblem);
 
 	const MATCHED_BY = {
 		name: 'Matched by its file name',
@@ -100,6 +105,8 @@
 		season = match?.season ?? null;
 		episode = match?.episode ?? null;
 		error = null;
+		if (!work && !isOpenFile)
+			void getUnmatchedReason(fingerprint).then((reason) => (otherProblem = reason));
 		if (!picked || work) startSearch();
 	}
 
@@ -162,10 +169,12 @@
 				season: tv ? season : null,
 				episode: tv ? episode : null
 			});
-			mediaMatch.set(saved);
-			matchProblem.set(null);
+			if (isOpenFile) {
+				mediaMatch.set(saved);
+				matchProblem.set(null);
+			}
 			open = false;
-			recentFiles.set(await getRecentFiles());
+			void refreshLibrary();
 		} catch (e) {
 			error = String(e);
 		} finally {
@@ -182,10 +191,13 @@
 				return;
 			}
 			await clearMediaMatch(fingerprint);
-			mediaMatch.set(null);
-			matchProblem.set(await getUnmatchedReason(fingerprint));
+			const reason = await getUnmatchedReason(fingerprint);
+			if (isOpenFile) {
+				mediaMatch.set(null);
+				matchProblem.set(reason);
+			}
 			open = false;
-			recentFiles.set(await getRecentFiles());
+			void refreshLibrary();
 		} catch (e) {
 			error = String(e);
 		} finally {
@@ -195,7 +207,7 @@
 
 	async function afterRematch() {
 		open = false;
-		recentFiles.set(await getRecentFiles());
+		void refreshLibrary();
 		const loaded = get(fileResult)?.batch_source.fingerprint;
 		if (!loaded) return;
 		mediaMatch.set(await getMediaMatch(loaded));
@@ -234,9 +246,9 @@
 			? `${MATCHED_BY.suggested}: ${match.work.title}. Click to confirm or change it.`
 			: match
 				? `${MATCHED_BY[match.matched_by]}. Click to change it.`
-				: ($matchProblem ?? 'Not matched to a show or film')}
+				: (problem ?? 'Not matched to a show or film')}
 	kind={work ? 'btn-ghost btn-sm' : 'badge-soft'}
-	align={work ? 'right' : 'left'}
+	align={right ? 'right' : 'left'}
 	trigger={chip}
 	bind:open={
 		() => open,
@@ -253,8 +265,8 @@
 					? ` (${current})`
 					: ''}.
 			</p>
-		{:else if !match && $matchProblem}
-			<p class="muted">{$matchProblem}</p>
+		{:else if !match && problem}
+			<p class="muted">{problem}</p>
 		{/if}
 		{#if searching}
 			<div class="row">

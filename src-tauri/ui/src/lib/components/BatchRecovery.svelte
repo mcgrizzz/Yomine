@@ -17,6 +17,7 @@
 		selectBatchTarget
 	} from '$lib/stores/batches';
 	import { batchHistoryOpen, batchSummaryOpen } from '$lib/stores/modals';
+	import { poolRunning } from '$lib/stores/mining';
 	import type { BatchRecord } from '$lib/ipc';
 
 	const NARROW = 'min(30rem, calc(100vw - 2rem))';
@@ -92,7 +93,7 @@
 			</ul>
 			<p>
 				After you start a new one, the last batch can't be retried or undone. It stays listed under
-				Mining › Batch History.
+				History in the top bar.
 			</p>
 		</div>
 		{#snippet footer()}
@@ -112,7 +113,7 @@
 		choices={pauseChoices($batchPause)}
 		onchoose={resumeBatch}
 	/>
-{:else if $mineQueueState}
+{:else if $mineQueueState && !$poolRunning}
 	<BatchProgressDialog progress={$mineQueueState} batch={$lastBatch} previews={$batchPreviews} />
 {:else if $batchSummaryOpen && $lastBatch}
 	<BatchSummary batch={$lastBatch} onclose={() => batchSummaryOpen.set(false)} />

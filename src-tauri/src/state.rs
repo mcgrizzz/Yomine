@@ -23,11 +23,20 @@ use yomine::{
 };
 
 use crate::{
+    commands::file::subtitle_stem,
     dto::KnowledgeSummaryDto,
     events::ErrorPayload,
 };
 
 pub const KNOWLEDGE_SUMMARY_CACHE: &str = "knowledge_summary_cache.json";
+
+#[derive(Clone)]
+pub struct BrowserVideo {
+    pub media_id: String,
+    pub subtitle_file: Option<String>,
+    pub tracks: Option<Vec<u32>>,
+    pub srt: String,
+}
 
 #[derive(Default)]
 pub struct FileData {
@@ -39,12 +48,36 @@ pub struct FileData {
     pub ignored_count: usize,
     pub sentences: Vec<Sentence>,
     pub file_comprehension: f32,
-    pub asbplayer_media_id: Option<String>,
-    pub asbplayer_subtitle_file: Option<String>,
+    pub browser: Option<BrowserVideo>,
     pub local_video: Option<PathBuf>,
     pub subtitle_tracks: Vec<SubtitleChoice>,
     pub subtitle_track: Option<String>,
 }
+
+impl FileData {
+    pub fn media_id(&self) -> Option<&str> {
+        self.browser.as_ref().map(|b| b.media_id.as_str())
+    }
+}
+
+/// A file being read, which may replace the open one only while nothing it gives way to happened.
+pub struct Loading {
+    kind: LoadKind,
+    opens: u64,
+    installs: u64,
+}
+
+#[derive(Clone, Copy)]
+pub enum LoadKind {
+    /// The user's: only a later open or Close stops it.
+    Open,
+    /// Following asbplayer: anything the user opened or closed since stops it.
+    Follow,
+    /// The open file read again: any other file in its place stops it.
+    Reload,
+}
+
+pub const SUPERSEDED: &str = "Another file was opened or closed meanwhile";
 
 pub struct AppState {
     pub input_revision: Arc<()>,
@@ -53,7 +86,8 @@ pub struct AppState {
     pub settings: SettingsData,
     pub startup_error: Option<ErrorPayload>,
     pub file: FileData,
-    pub parked_file: Option<FileData>,
+    opens: u64,
+    installs: u64,
     pub analysis_cancel: Arc<AtomicBool>,
     pub last_analysis: Option<FrequencyAnalysisResult>,
     pub knowledge_dirty: Arc<AtomicBool>,
@@ -75,7 +109,8 @@ impl AppState {
             settings,
             startup_error: None,
             file: FileData::default(),
-            parked_file: None,
+            opens: 0,
+            installs: 0,
             analysis_cancel: Arc::new(AtomicBool::new(false)),
             last_analysis: None,
             knowledge_dirty: Arc::new(AtomicBool::new(true)),
@@ -88,6 +123,50 @@ impl AppState {
             known_entry_keys: None,
             cached_anki_state: None,
         }
+    }
+
+    pub fn start_loading(&mut self, kind: LoadKind) -> Loading {
+        if let LoadKind::Open = kind {
+            self.opens += 1;
+        }
+        Loading { kind, opens: self.opens, installs: self.installs }
+    }
+
+    pub fn may_install(&self, loading: &Loading) -> bool {
+        match loading.kind {
+            LoadKind::Open => self.opens == loading.opens,
+            LoadKind::Follow => self.opens == loading.opens && self.installs == loading.installs,
+            LoadKind::Reload => self.installs == loading.installs,
+        }
+    }
+
+    pub fn install(&mut self, file: FileData) {
+        self.installs += 1;
+        self.file = file;
+    }
+
+    /// Points the open file at `video` when it's the same one in another page, as after asbplayer
+    /// reloads. Tabs often name different subtitles alike, so only the same lines show it.
+    pub fn rebind(&mut self, loading: &Loading, video: &BrowserVideo) -> bool {
+        if !self.may_install(loading) {
+            return false;
+        }
+        let stem = |name: &Option<String>| name.as_deref().map(subtitle_stem).map(str::to_string);
+        match &mut self.file.browser {
+            Some(open)
+                if open.srt == video.srt
+                    && stem(&open.subtitle_file) == stem(&video.subtitle_file) =>
+            {
+                *open = video.clone();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn close_file(&mut self) {
+        self.opens += 1;
+        self.install(FileData::default());
     }
 
     pub fn anki_state(&mut self) -> Option<Arc<AnkiState>> {
@@ -139,6 +218,35 @@ mod tests {
 
         state.invalidate_anki_cache();
         assert!(!state.file_update_is_current(&file, &inputs));
+    }
+
+    #[test]
+    fn a_late_load_never_replaces_what_the_user_opened_or_closed_since() {
+        let mut state = AppState::new(SettingsData::default());
+        let follow = state.start_loading(LoadKind::Follow);
+        let first = state.start_loading(LoadKind::Open);
+        let second = state.start_loading(LoadKind::Open);
+        assert!(!state.may_install(&follow) && !state.may_install(&first));
+        assert!(state.may_install(&second));
+        state.close_file();
+        assert!(!state.may_install(&second), "a closed file stays closed");
+    }
+
+    #[test]
+    fn the_open_file_follows_only_the_same_lines_to_another_page() {
+        let video = |media_id: &str, srt: &str| BrowserVideo {
+            media_id: media_id.into(),
+            subtitle_file: Some("Show - 01.srt".into()),
+            tracks: None,
+            srt: srt.into(),
+        };
+        let mut state = AppState::new(SettingsData::default());
+        state.install(FileData { browser: Some(video("a", "one")), ..Default::default() });
+        let follow = state.start_loading(LoadKind::Follow);
+        assert!(!state.rebind(&follow, &video("b", "another")));
+        assert_eq!(state.file.media_id(), Some("a"));
+        assert!(state.rebind(&follow, &video("b", "one")));
+        assert_eq!(state.file.media_id(), Some("b"));
     }
 
     #[test]

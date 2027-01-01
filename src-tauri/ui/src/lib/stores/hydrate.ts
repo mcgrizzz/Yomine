@@ -1,11 +1,11 @@
 import { get } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { termKey } from '$lib/table';
-import { dragHovering, initProgress, lastError, showNotice } from './ui';
+import { activeView, dragHovering, initProgress, lastError, showNotice } from './ui';
 import { ankiStatus, knowledge, languageToolsStatus } from './status';
 import { checkForUpdate } from './update';
-import { asbContext, playerStatus } from './player';
-import { fileResult, matchProblem, mediaMatch, openPaths, recentFiles } from './file';
+import { browserSeen, playerStatus } from './player';
+import { fileResult, matchProblem, mediaMatch, openPaths } from './file';
 import { jlptEnabled, posCatalog, posEnabled } from './controls';
 import { defaultSettings, settings } from './settings';
 import { refreshIgnoredLemmas } from './ignore';
@@ -15,6 +15,7 @@ import { clearSelection, selectedTerms } from './selection';
 import { settingsHidden } from './modals';
 import { autoMode, onNewVideo } from './auto';
 import { loadLastBatch } from './batches';
+import { openLibrary, refreshLibrary } from './library';
 import { refreshSetupStatus } from './setup';
 
 let hydrated = false;
@@ -23,9 +24,9 @@ export async function hydrate(): Promise<void> {
 	if (hydrated) return;
 	hydrated = true;
 
+	void refreshLibrary();
 	const settingsPull = ipc.getSettings();
 	void ipc.getDefaultSettings().then((d) => defaultSettings.set(d));
-	void ipc.getRecentFiles().then((r) => recentFiles.set(r));
 
 	let playerEventSeen = false;
 	let ankiEventSeen = false;
@@ -59,19 +60,19 @@ export async function hydrate(): Promise<void> {
 		showNotice(`Loaded from asbplayer: ${r.source_file.title}`);
 		onNewVideo();
 	});
-	void ipc.onAsbplayerContext((c) => asbContext.set(c));
+	void ipc.onAsbplayerContext((c) => browserSeen.set(c));
 	void ipc.onMediaMatched((m) => {
 		if (get(fileResult)?.batch_source.fingerprint === m.fingerprint) {
 			mediaMatch.set(m);
 			matchProblem.set(null);
 		}
-		if (m.matched_by !== 'suggested') void ipc.getRecentFiles().then((r) => recentFiles.set(r));
+		if (m.matched_by !== 'suggested') void refreshLibrary();
 	});
 	void ipc.onThemesClosed(() => settingsHidden.set(false));
 	void ipc.onMediaUnmatched((u) => {
 		if (get(fileResult)?.batch_source.fingerprint === u.fingerprint) matchProblem.set(u.reason);
 	});
-	void ipc.onPastMediaMatched(() => void ipc.getRecentFiles().then((r) => recentFiles.set(r)));
+	void ipc.onPastMediaMatched(() => void refreshLibrary());
 	let matchedFor: string | null = null;
 	fileResult.subscribe((r) => {
 		const fingerprint = r?.batch_source.fingerprint ?? null;
@@ -125,10 +126,14 @@ export async function hydrate(): Promise<void> {
 	settings.set(loadedSettings);
 	posEnabled.set({ ...loadedSettings.pos_filters });
 	jlptEnabled.set({ ...loadedSettings.jlpt_filters });
+	openLibrary();
 
 	const [catalog, currentFile, player, anki, summary] = await batch;
 	posCatalog.set(catalog);
-	if (!fileEventSeen) fileResult.set(currentFile);
+	if (!fileEventSeen) {
+		fileResult.set(currentFile);
+		if (currentFile) activeView.set('file');
+	}
 	if (!playerEventSeen) playerStatus.set(player);
 	if (!ankiEventSeen) ankiStatus.set(anki);
 	if (summary && !knowledgeEventSeen) knowledge.set(summary);

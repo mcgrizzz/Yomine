@@ -113,7 +113,7 @@
 			},
 			{
 				title: 'Additional Frequency Dictionaries Installed [Optional]',
-				description: 'Load additional dictionaries via Mining → Frequency Dictionaries',
+				description: 'Load additional dictionaries via Settings › Frequency dictionaries',
 				status: s(count > 1),
 				optional: true,
 				helpUrl: null,

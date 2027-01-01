@@ -1,14 +1,12 @@
 <script lang="ts">
 	import type { RecentFileEntry } from '$lib/ipc';
-	import { miningMode } from '$lib/stores';
 	import {
 		fileIcon,
 		filename,
 		formatFileSize,
 		formatOpened,
 		formatTermCount,
-		modeLabel,
-		openHint
+		modeLabel
 	} from '$lib/recents';
 	import { mediaTitle } from '$lib/media';
 
@@ -28,7 +26,6 @@
 	const badge = $derived(showBadge && entry.mode ? modeLabel(entry.mode) : null);
 	const tooltip = $derived(
 		[
-			openHint(entry, $miningMode),
 			entry.creator,
 			entry.file_path,
 			entry.file_size === null ? null : formatFileSize(entry.file_size)
@@ -39,7 +36,7 @@
 </script>
 
 <button class="card" class:badged={badge !== null} title={tooltip} onclick={onopen}>
-	{#if badge}<span class="badge">{badge}</span>{/if}
+	{#if badge}<span class="badge-soft badge">{badge}</span>{/if}
 	<span class="title" lang={entry.media ? 'ja' : undefined}
 		>{fileIcon(entry.file_path)} {title}</span
 	>
@@ -74,11 +71,7 @@
 		position: absolute;
 		top: 0.4rem;
 		right: 0.6rem;
-		padding: 0 0.4rem;
-		font-size: 0.65rem;
-		color: var(--text-muted);
-		border: 1px solid var(--border);
-		border-radius: 999px;
+		font-size: 0.7rem;
 	}
 	.title {
 		display: -webkit-box;

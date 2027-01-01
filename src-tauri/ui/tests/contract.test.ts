@@ -127,7 +127,8 @@ const RUST_NAME: Record<string, string> = {
 	Media: 'Match',
 	MediaCandidate: 'Candidate',
 	MediaReference: 'Reference',
-	TmdbEpisode: 'Episode'
+	TmdbEpisode: 'Episode',
+	WorkEpisode: 'LibraryEpisode'
 };
 
 /** Interfaces in ipc.ts that don't come from Rust. */

@@ -95,6 +95,7 @@
 	open={$ignoreModalOpen}
 	title="Ignore List"
 	width="min(620px, 92%)"
+	page
 	onclose={form.request}
 	oninteract={form.disarm}
 >
@@ -252,7 +253,7 @@
 	}
 	.scroll {
 		overflow-y: auto;
-		max-height: 260px;
+		max-height: 420px;
 		padding: 0.6rem;
 	}
 	.pills {

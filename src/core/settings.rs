@@ -181,6 +181,14 @@ impl Default for AutoMine {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PoolPickMode {
+    #[default]
+    Pool,
+    PerVideo,
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct PoolMine {
@@ -188,11 +196,18 @@ pub struct PoolMine {
     pub excluded: Vec<String>,
     pub skip_mined_cards: Option<u32>,
     pub max_cards: Option<u32>,
+    pub pick_mode: PoolPickMode,
 }
 
 impl Default for PoolMine {
     fn default() -> Self {
-        Self { roots: Vec::new(), excluded: Vec::new(), skip_mined_cards: Some(1), max_cards: None }
+        Self {
+            roots: Vec::new(),
+            excluded: Vec::new(),
+            skip_mined_cards: Some(1),
+            max_cards: None,
+            pick_mode: PoolPickMode::Pool,
+        }
     }
 }
 
@@ -422,6 +437,23 @@ pub struct AnkiModelInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pool_saved_before_pick_modes_keeps_its_choices() {
+        let settings: SettingsData = serde_json::from_str(
+            r#"{"anki_model_mappings":{},
+                "pool":{"roots":["/tv"],"excluded":["/tv/a"],"skip_mined_cards":3,"max_cards":30}}"#,
+        )
+        .unwrap();
+        let pool = serde_json::to_value(&settings.pool).unwrap();
+        assert_eq!(
+            pool,
+            serde_json::json!({
+                "roots": ["/tv"], "excluded": ["/tv/a"], "skip_mined_cards": 3, "max_cards": 30,
+                "pick_mode": "pool",
+            })
+        );
+    }
 
     #[test]
     fn anki_connection_defaults_and_credentials_round_trip() {
