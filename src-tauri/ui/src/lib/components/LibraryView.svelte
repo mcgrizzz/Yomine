@@ -90,6 +90,10 @@
 		mined: 'Least mined'
 	};
 
+	const ROOM_FOR_WORDS = 1160;
+	let width = $state(Infinity);
+	const narrow = $derived(width < ROOM_FOR_WORDS);
+
 	const items = $derived($library.items);
 	const opened = $derived(items.find((i) => i.key === $openedItem) ?? null);
 	const group = $derived($groups.find((g) => g.id === $openedGroup) ?? null);
@@ -211,7 +215,7 @@
 {:else if group}
 	<GroupDetail {group} />
 {:else}
-	<div class="tools">
+	<div class="tools" class:narrow bind:clientWidth={width}>
 		<div class="filter-pills" role="group" aria-label="Show">
 			{#each FILTERS as [value, label] (value)}
 				<button aria-pressed={$libraryFilter === value} onclick={() => libraryFilter.set(value)}
@@ -245,6 +249,7 @@
 				{#if !isGroups}
 					<GroupMenu
 						selection
+						compact={narrow}
 						keys={pickedKeys}
 						what={pickedKeys.length === 1
 							? 'the selected item'
@@ -260,7 +265,13 @@
 				>
 			{/if}
 			{#if isGroups}
-				<button class="btn-ghost" onclick={nameGroup}><Icon name="plus" />New group</button>
+				{#if narrow}
+					<button class="btn-icon" title="New group" aria-label="New group" onclick={nameGroup}
+						><Icon name="groups" /></button
+					>
+				{:else}
+					<button class="btn-ghost" onclick={nameGroup}><Icon name="plus" />New group</button>
+				{/if}
 			{/if}
 			<Popover
 				label="Sort by: {SORTS[$librarySort]}"
@@ -557,6 +568,14 @@
 		align-items: center;
 		gap: 0.5rem;
 		margin-left: auto;
+	}
+	.narrow .filter-pills button {
+		padding-inline: 0.6rem;
+	}
+	.narrow .actions {
+		justify-content: flex-end;
+		gap: 0.3rem;
+		min-width: 35rem;
 	}
 	.caret {
 		opacity: 0.7;

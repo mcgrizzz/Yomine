@@ -38,10 +38,10 @@
 {#snippet icon()}<span class="icon" class:on={inAny}><Icon name="groups" /></span>{/snippet}
 
 <Popover
-	label={compact ? `Groups for ${what}` : selection ? 'Add to group' : 'Groups'}
+	label={selection ? 'Add to group' : compact ? `Groups for ${what}` : 'Groups'}
 	title="Add {what} to a group"
 	icon="groups"
-	kind={compact ? 'btn-icon btn-sm' : selection ? 'btn-ghost' : 'btn-ghost btn-sm'}
+	kind={`${compact ? 'btn-icon' : 'btn-ghost'} ${selection ? '' : 'btn-sm'}`}
 	trigger={compact ? icon : undefined}
 >
 	{#snippet children(close)}
