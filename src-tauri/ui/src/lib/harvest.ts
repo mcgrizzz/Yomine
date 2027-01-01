@@ -1,5 +1,6 @@
 import { mediaParts, lacksMedia } from './batch';
 import type { AutoMine, BatchItem, BatchOutcome, PoolMine, PoolPickMode } from './ipc';
+import { plural } from './plural';
 import { poolCards, type PoolPick } from './pool';
 
 export interface HarvestRules {
@@ -58,15 +59,20 @@ export function describeRules(rules: HarvestRules, videos: number): string {
 	const several = videos > 1;
 	const max = several ? rules.max : singleCap(rules);
 	const perVideo = several ? rules.perVideo : null;
-	return [
-		several && (rules.mode === 'pool' ? 'Pool' : 'Per video'),
-		max !== null && `Cap ${max}`,
-		perVideo !== null && `${perVideo} a video`,
-		max === null && perVideo === null && 'No cap',
-		rules.skip === null ? 'Include mined' : `Skip ≥${rules.skip} mined`
+	const limit =
+		max !== null
+			? `up to ${plural(max, 'card')}${perVideo !== null ? `, ${perVideo} per video` : ''}`
+			: perVideo !== null
+				? `up to ${plural(perVideo, 'card')} per video`
+				: 'no card limit';
+	const text = [
+		several && (rules.mode === 'pool' ? 'best of all videos' : 'best of each video'),
+		limit,
+		rules.skip === null ? 'includes mined videos' : `skips videos with ${rules.skip}+ cards`
 	]
 		.filter(Boolean)
 		.join(' · ');
+	return text[0].toUpperCase() + text.slice(1);
 }
 
 export const mostCards = (videos: number, rules: HarvestRules): number =>

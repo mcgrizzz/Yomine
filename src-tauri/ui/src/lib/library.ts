@@ -8,6 +8,7 @@ import type {
 	RecentFileEntry
 } from './ipc';
 import { baseName, folderOf, isBookPath, isVideoPath, pathKey, within } from './paths';
+import { plural } from './plural';
 import { seasonLabel, seasonOrder } from './shows';
 
 /** Where a video's Japanese subtitles are. `somewhere` is beside or inside it, and `unknown`
@@ -89,6 +90,17 @@ export interface LibrarySources {
 }
 
 export const rowsOf = (item: LibraryItem): LibraryRow[] => item.sections.flatMap((s) => s.rows);
+
+export const minedRows = (item: LibraryItem): number =>
+	rowsOf(item).filter((r) => r.cards > 0).length;
+
+export function describeMined(item: LibraryItem): string {
+	const total = rowsOf(item).length;
+	const mined = minedRows(item);
+	const files = plural(total, item.kind === 'show' ? 'episode' : 'file');
+	if (mined === 0) return files;
+	return total === 1 ? `${files} · mined` : `${mined} of ${files} mined`;
+}
 
 export const lacksSubtitles = (row: LibraryRow): boolean => row.video?.subtitles === 'none';
 

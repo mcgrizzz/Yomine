@@ -1,6 +1,12 @@
 <script lang="ts">
-	import { harvestable, isPending, rowsOf, type LibraryItem } from '$lib/library';
-	import { plural } from '$lib/plural';
+	import {
+		describeMined,
+		harvestable,
+		isPending,
+		minedRows,
+		rowsOf,
+		type LibraryItem
+	} from '$lib/library';
 	import { libraryFinding, libraryListing, openedItem, posterOf, titleLanguage } from '$lib/stores';
 	import PickCard from './PickCard.svelte';
 
@@ -8,12 +14,8 @@
 
 	const rows = $derived(rowsOf(item));
 	const pending = $derived(isPending(item, $libraryListing, $libraryFinding));
-	const mined = $derived(rows.filter((r) => r.cards > 0).length);
-	const progress = $derived(
-		pending
-			? 'Listing its files…'
-			: `${plural(rows.length, item.kind === 'show' ? 'episode' : 'file')}${mined > 0 ? ` · ${mined} mined` : ''}`
-	);
+	const mined = $derived(minedRows(item));
+	const progress = $derived(pending ? 'Listing its files…' : describeMined(item));
 
 	const workId = $derived(item.work && JSON.stringify(item.work));
 	let poster = $state<string | null>(null);

@@ -67,32 +67,36 @@
 		</label>
 	</fieldset>
 	{#if videos > 1}
-		<span class="name">Pick from</span>
+		<span class="name">Pick the best from</span>
 		<Segmented
-			label="Pick from"
+			label="Pick the best from"
 			value={rules.mode}
 			options={[
-				{ value: 'pool', label: 'Pool', title: 'The best words of all the videos together' },
-				{ value: 'per_video', label: 'Per video', title: "Each video's own best words" }
+				{
+					value: 'pool',
+					label: 'All videos together',
+					title: 'The best words of all the videos together'
+				},
+				{ value: 'per_video', label: 'Each video', title: "Each video's own best words" }
 			]}
 			onchange={(mode) => onchange({ ...rules, mode })}
 		/>
-		<span class="name">Cards in all</span>
+		<span class="name">Most cards in total</span>
 		<CapInput
-			label="Most cards in all"
+			label="Most cards in total"
 			value={rules.max}
 			fallback={30}
 			onchange={(max) => onchange({ ...rules, max })}
 		/>
-		<span class="name">Per video</span>
+		<span class="name">Most per video</span>
 		<CapInput
-			label="Most cards from one video"
+			label="Most per video"
 			value={rules.perVideo}
 			fallback={perVideo}
 			onchange={(cap) => onchange({ ...rules, perVideo: cap })}
 		/>
 	{:else}
-		<span class="name">Cards</span>
+		<span class="name">Most cards</span>
 		<CapInput
 			label="Most cards"
 			value={singleCap(rules)}

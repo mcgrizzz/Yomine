@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { DEFAULT_HORIZON, MISSED, POS_ALIASES, scoreParts, type ScoreParts } from '$lib/autopick';
+	import { hasOpenLayer } from '$lib/dismiss';
 	import type { PoolFile, Term } from '$lib/ipc';
 	import { prefetchLineFrames } from '$lib/lineMedia';
 	import { plural } from '$lib/plural';
@@ -158,16 +159,19 @@
 		el?.scrollIntoView({ block: 'nearest' });
 	}
 
+	const USES_ARROWS = 'input:not([type="checkbox"], [type="button"]), textarea, select';
+
 	function onkeydown(e: KeyboardEvent) {
+		if (!focused || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || hasOpenLayer())
+			return;
 		const target = e.target as HTMLElement;
-		const inRows = target.closest('[data-rows]') !== null;
-		if (!focused || e.ctrlKey || e.metaKey || e.altKey) return;
-		if (!inRows && target !== document.body) return;
 		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			if (target.matches(USES_ARROWS) || target.isContentEditable) return;
 			e.preventDefault();
 			const at = shown.indexOf(focused) + (e.key === 'ArrowDown' ? 1 : -1);
-			void focusRow((inRows || focusedKey ? (shown[at] ?? focused) : focused).key);
+			void focusRow((shown[at] ?? focused).key);
 		} else if (e.key === ' ' && target.tagName !== 'INPUT') {
+			if (target !== document.body && !target.closest('[data-rows]')) return;
 			e.preventDefault();
 			void toggleFocused();
 		}

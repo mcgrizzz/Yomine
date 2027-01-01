@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		describeMined,
 		firstUnmined,
 		groupSuggestions,
 		harvestable,
@@ -35,7 +36,6 @@
 	const rows = $derived(rowsOf(item));
 	const first = $derived(firstUnmined(item));
 	const pending = $derived(isPending(item, $libraryListing, $libraryFinding));
-	const mined = $derived(rows.filter((r) => r.cards > 0).length);
 	const unmined = $derived(
 		harvestable(rows).filter((v) => v.cards === 0 && !$pickedVideos.has(v.path))
 	);
@@ -46,13 +46,7 @@
 		).suggested
 	);
 	const guesses = $derived(guessed.reduce((n, s) => n + s.files.length, 0));
-	const facts = $derived(
-		[
-			item.secondary,
-			plural(rows.length, item.kind === 'show' ? 'episode' : 'file'),
-			mined > 0 && `${mined} mined`
-		].filter(Boolean)
-	);
+	const facts = $derived([item.secondary, describeMined(item)].filter(Boolean));
 
 	function noteOf(row: LibraryRow): { text: string; tip: string; tone?: string } | null {
 		if (lacksSubtitles(row))

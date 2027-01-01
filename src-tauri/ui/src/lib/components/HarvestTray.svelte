@@ -145,13 +145,14 @@
 		</div>
 		<div class="line">
 			<div class="grow facts">
-				<span title={cards === Infinity ? 'No card limit' : `Up to ${plural(cards, 'card')} in all`}
+				<span
+					title={cards === Infinity ? 'No card limit' : `Up to ${plural(cards, 'card')} in total`}
 					>{describeRules(rules, $tray.length)}</span
 				>
 				<Popover label="Harvest options…" kind="btn-ghost btn-sm" icon="options" align="left">
 					<PickRules {rules} videos={$tray.length} onchange={setNextRules} />
 				</Popover>
-				<span class="summary truncate" title={summary}>{summary}</span>
+				{#if summary}<span class="summary truncate" title={summary}>{summary}</span>{/if}
 			</div>
 			<button
 				class="btn-secondary"
@@ -246,8 +247,9 @@
 	}
 	.facts {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.4rem;
+		gap: 0 0.4rem;
 		font-size: 0.85rem;
 		white-space: nowrap;
 	}

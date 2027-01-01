@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { bucketOf, type Bucket } from '$lib/harvest';
+	import { countBuckets } from '$lib/harvest';
 	import { groupedBy } from '$lib/library';
 	import {
 		harvestFilter,
@@ -17,7 +17,6 @@
 	} from '$lib/stores';
 
 	const MOST_EPISODES = 36;
-	const TROUBLE: Bucket[] = ['failed', 'incomplete', 'unconfirmed'];
 
 	const videos = $derived($poolEntries.filter((e) => e.status !== 'failed' || !e.noSubtitles));
 	const byShow = $derived(videos.length > MOST_EPISODES);
@@ -40,14 +39,6 @@
 	}
 	const chosen = $derived(tally($poolChosen.map((p) => $poolPicks?.files[p.file].path ?? '')));
 	const planned = $derived(tally($poolRun?.picks.map((p) => $poolRun.files[p.file].path) ?? []));
-	const finished = $derived(tally($poolFeed.map((c) => c.path)));
-	const failed = $derived(
-		tally(
-			$poolFeed
-				.filter((c) => TROUBLE.includes(bucketOf(c.item.outcome, $poolRunning)))
-				.map((c) => c.path)
-		)
-	);
 
 	const leftOut = (e: PoolEntry) => skippedFor(e, $harvestRules?.skip ?? null);
 
@@ -75,12 +66,20 @@
 				tip: all !== null ? `Left out: ${all} cards in Anki` : `${picks} to mine`
 			};
 		}
-		const [done, all, bad] = [sum(finished), sum(planned), sum(failed)];
+		const all = sum(planned);
+		const paths = new Set(entries.map((e) => e.video.path));
+		const cards = $poolFeed.filter((c) => paths.has(c.path));
+		const { created, incomplete, duplicate, failed, unconfirmed } = countBuckets(
+			cards,
+			$poolRunning
+		);
+		const inAnki = created + incomplete + duplicate;
+		const toCheck = failed + incomplete + unconfirmed;
 		return {
-			fill: all > 0 ? done / all : 0,
-			tone: all === 0 ? 'out' : bad > 0 ? 'bad' : 'done',
-			text: all > 0 ? `${done}/${all}` : '–',
-			tip: `${done} of ${all} cards finished${bad ? `, ${bad} to check` : ''}`
+			fill: all > 0 ? cards.length / all : 0,
+			tone: all === 0 ? 'out' : toCheck === 0 ? 'done' : failed === cards.length ? 'bad' : 'warn',
+			text: all > 0 ? `${inAnki}/${all}` : '–',
+			tip: `${inAnki} of ${all} cards in Anki${toCheck ? `, ${toCheck} to check` : ''}`
 		};
 	}
 
@@ -220,6 +219,9 @@
 	}
 	.out .fill {
 		background: color-mix(in srgb, var(--text-muted) 20%, transparent);
+	}
+	.warn .fill {
+		background: color-mix(in srgb, var(--warning) 35%, transparent);
 	}
 	.bad .fill {
 		background: color-mix(in srgb, var(--danger) 35%, transparent);
