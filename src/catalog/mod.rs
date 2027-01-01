@@ -84,9 +84,13 @@ pub struct Query {
 impl Query {
     pub fn from_name(name: &str) -> Option<Self> {
         match parse_filename(name) {
-            MediaType::TvShow { title, season, episode: Some(episode), .. } => {
-                Some(Query { kind: Kind::Tv, title, year: None, season, episode: Some(episode) })
-            }
+            MediaType::TvShow { title, year, season, episode: Some(episode), .. } => Some(Query {
+                kind: Kind::Tv,
+                year: year.or_else(|| show_folder_year(name, &title)),
+                title,
+                season,
+                episode: Some(episode),
+            }),
             MediaType::Movie { title, year: Some(year), .. } => Some(Query {
                 kind: Kind::Movie,
                 title,
@@ -125,6 +129,22 @@ impl Query {
             self.year.map(|y| y.to_string()).unwrap_or_default()
         )
     }
+}
+
+/// A folder that also names a season is skipped: its year can be that season's.
+fn show_folder_year(path: &str, show: &str) -> Option<u32> {
+    let show = normalize_title(show);
+    path.rsplit(['/', '\\']).skip(1).find_map(|folder| {
+        match parse_filename(&format!("{folder}.srt")) {
+            MediaType::Movie { title, year, .. }
+            | MediaType::TvShow { title, year, season: None, .. }
+                if normalize_title(&title) == show =>
+            {
+                year
+            }
+            _ => None,
+        }
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -367,6 +387,16 @@ pub async fn search_titled(
 }
 
 async fn search(tmdb: &Tmdb, query: &Query) -> Result<Option<(Work, bool)>, YomineError> {
+    let found = search_exactly(tmdb, query).await?;
+    if query.kind == Kind::Movie || query.year.is_none() || matches!(found, Some((_, true))) {
+        return Ok(found);
+    }
+    // A show's name can give the year of a later season, or a number that isn't a year.
+    let any_year = search_exactly(tmdb, &Query { year: None, ..query.clone() }).await?;
+    Ok(if matches!(any_year, Some((_, true))) { any_year } else { found.or(any_year) })
+}
+
+async fn search_exactly(tmdb: &Tmdb, query: &Query) -> Result<Option<(Work, bool)>, YomineError> {
     let candidates = search_titled(tmdb, query.kind, &query.title, query.year).await?;
     let Some(best) = pick(&candidates) else { return Ok(None) };
     let (bare, animated) = qualified(&query.title);
@@ -591,6 +621,20 @@ mod tests {
             Some(reference(Kind::Tv, 209867, None, None))
         );
         assert_eq!(Reference::parse("Frieren", Kind::Tv), None);
+    }
+
+    #[test]
+    fn shows_from_different_years_are_matched_separately() {
+        let key = |name: &str| Query::from_name(name).unwrap().key();
+        assert_ne!(key("Shaman King (2001) S01E01.srt"), key("Shaman King (2021) S01E01.srt"));
+        assert_eq!(
+            key(r"C:\tv\Shaman King (2001) {tvdb-78754}\Season 1\Shaman King S01E01.mkv"),
+            key("Shaman King (2001) S01E01.srt")
+        );
+        for folder in ["Spring (2021)", "Shaman King S02 (2002)"] {
+            let path = format!("/tv/{folder}/Shaman King S02E01.mkv");
+            assert_eq!(key(&path), key("Shaman King S02E01.mkv"));
+        }
     }
 
     #[test]
