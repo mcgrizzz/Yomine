@@ -62,7 +62,6 @@
 	{entries}
 	{shown}
 	{changed}
-	changeLabel="Change entry ({entries?.length})"
 	onchange={onpick && ((anchor) => (picker = anchor))}
 	onretry={() => attempt++}
 />

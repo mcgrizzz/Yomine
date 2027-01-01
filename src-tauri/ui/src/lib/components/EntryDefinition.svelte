@@ -8,7 +8,6 @@
 		entries,
 		shown,
 		changed,
-		changeLabel,
 		disabled = false,
 		onchange,
 		onretry
@@ -17,7 +16,6 @@
 		entries: DefinitionEntry[] | null | undefined;
 		shown: DefinitionEntry | null | undefined;
 		changed: boolean | undefined;
-		changeLabel: string;
 		disabled?: boolean;
 		onchange?: (anchor: DOMRect) => void;
 		onretry: () => void;
@@ -39,7 +37,7 @@
 				onclick={(e) => {
 					e.stopPropagation();
 					onchange(e.currentTarget.getBoundingClientRect());
-				}}>{changeLabel}</button
+				}}>Change entry ({entries.length})</button
 			>
 		{/if}
 	</div>
@@ -68,20 +66,17 @@
 		gap: 0.3rem 0.75rem;
 	}
 	.entry {
-		font-size: var(--entry-name-size, inherit);
 		font-weight: 600;
 	}
 	.state,
+	p,
 	.btn-link {
-		font-size: var(--entry-controls-size, 0.82rem);
+		font-size: 0.82rem;
 	}
 	.state,
 	p {
 		margin: 0;
 		color: var(--text-muted);
-	}
-	p {
-		font-size: var(--entry-message-size, 0.82rem);
 	}
 	.state.changed {
 		color: var(--warning);

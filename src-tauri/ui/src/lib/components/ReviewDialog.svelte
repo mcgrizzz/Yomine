@@ -549,7 +549,6 @@
 					entries={list}
 					shown={chosen}
 					{changed}
-					changeLabel="Change entry"
 					disabled={!row.ticked}
 					onchange={(anchor) => (picker = { row, anchor })}
 					onretry={() => {
@@ -771,9 +770,6 @@
 		color: var(--text-muted);
 	}
 	.detail {
-		--entry-name-size: 1rem;
-		--entry-controls-size: 0.8rem;
-		--entry-message-size: 0.85rem;
 		display: flex;
 		flex-direction: column;
 		gap: 0.9rem;
