@@ -14,7 +14,6 @@
 	import { plural } from '$lib/plural';
 	import { termIn } from '$lib/pool';
 	import {
-		activeView,
 		harvestFilter,
 		mineQueueState,
 		openAllInAnki,
@@ -158,7 +157,6 @@
 				>Retry or undo in History</button
 			>
 		{/if}
-		<button class="btn-ghost" onclick={() => activeView.set('library')}>Back to Library</button>
 	</div>
 	<HarvestFailures />
 	{#each run?.problems ?? [] as [path, problem] (path)}

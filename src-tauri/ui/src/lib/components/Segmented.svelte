@@ -1,4 +1,6 @@
 <script lang="ts" generics="T extends string">
+	import Icon, { type IconName } from './Icon.svelte';
+
 	let {
 		label,
 		options,
@@ -7,7 +9,13 @@
 		onchange
 	}: {
 		label: string;
-		options: { value: T; label: string; title?: string; disabled?: boolean }[];
+		options: {
+			value: T;
+			label: string;
+			icon?: IconName;
+			title?: string;
+			disabled?: boolean;
+		}[];
 		value: T;
 		disabled?: boolean;
 		onchange: (value: T) => void;
@@ -20,9 +28,12 @@
 			type="button"
 			role="radio"
 			aria-checked={option.value === value}
-			title={option.title}
+			class:icon={option.icon}
+			aria-label={option.icon && option.label}
+			title={option.title ?? (option.icon && option.label)}
 			disabled={disabled || option.disabled}
-			onclick={() => option.value !== value && onchange(option.value)}>{option.label}</button
+			onclick={() => option.value !== value && onchange(option.value)}
+			>{#if option.icon}<Icon name={option.icon} size={16} />{:else}{option.label}{/if}</button
 		>
 	{/each}
 </div>
@@ -47,6 +58,11 @@
 		transition:
 			background-color 0.12s,
 			color 0.12s;
+	}
+	.icon {
+		display: grid;
+		place-items: center;
+		height: calc(2rem - 6px);
 	}
 	button:hover:not(:disabled) {
 		color: var(--text);
