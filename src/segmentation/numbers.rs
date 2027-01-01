@@ -9,9 +9,7 @@ use super::{
     word::Word,
 };
 
-/// UniDic knows a half-width 0 only as the English "zero" and 10 only as "ten", so it misreads
-/// the counter after them (20分 as わけ). It reads full-width digits as numerals. Digits before
-/// ASCII or nothing have no counter and stay (10:30), and so does a 0 alone, mostly said "zero".
+/// UniDic reads a half-width 0 or 10 as English, then misreads its counter (20分 as わけ).
 pub fn full_width_digits(text: &str) -> Cow<'_, str> {
     if !text.contains(|c: char| c.is_ascii_digit()) {
         return Cow::Borrowed(text);
@@ -80,9 +78,8 @@ pub fn merge_digit_runs(mut tokens: Vec<UnidicToken>) -> Vec<UnidicToken> {
     while i < tokens.len() {
         let run = tokens[i..].iter().take_while(|t| is_digit_token(t)).count();
         if let Some(mut number) = merged(&tokens[i..i + run]) {
-            // 18発 in 10:18発 is a departure time, not a count.
-            let clock = i > 0 && matches!(tokens[i - 1].surface.as_str(), ":" | "：");
-            if !clock {
+            let clock_time = i > 0 && matches!(tokens[i - 1].surface.as_str(), ":" | "：");
+            if !clock_time {
                 fit(&mut number, &mut tokens[i + run..]);
             }
             tokens.splice(i..i + run, [number]);
@@ -97,9 +94,6 @@ pub fn merge_digit_runs(mut tokens: Vec<UnidicToken>) -> Vec<UnidicToken> {
 fn merged(run: &[UnidicToken]) -> Option<UnidicToken> {
     let (first, last) = (run.first()?, run.last()?);
     let surface: String = run.iter().map(|t| t.surface.as_str()).collect();
-    // One digit keeps its token, whose reading can be native (1つ). Everything else needs
-    // synthesis: multi-token runs read digit-by-digit (22 → ニニ), and a single multi-digit
-    // OOV token's "reading" is just its surface digits (3000 → "3000").
     if is_one_digit(&surface) && first.pos2 == UnidicTag::Suushi {
         return Some(first.clone());
     }
@@ -125,9 +119,7 @@ fn merged(run: &[UnidicToken]) -> Option<UnidicToken> {
     })
 }
 
-/// UniDic reads a longer number digit by digit, and its reading of one digit depends on the
-/// sentence (7階 as しちかい), so a number starts from its plain reading and is fitted to the
-/// counter after it. Only native readings are UniDic's own (1つ, 2組).
+/// UniDic's reading of a digit varies with the sentence (7階 as しちかい). Only 1つ and 2組 are safe.
 fn fit(number: &mut UnidicToken, rest: &mut [UnidicToken]) {
     let digits = ascii_digits(&number.surface);
     let one_digit = digits.len() == 1;
@@ -167,7 +159,6 @@ fn set_reading(token: &mut UnidicToken, reading: String) {
     token.lemma_hatsuon = reading;
 }
 
-/// 分 is a share, not minutes, in 腹8分目 and 10分の1.
 fn is_fraction(rest: &[UnidicToken]) -> bool {
     match rest {
         [part, next, rest @ ..] if part.surface == "分" => {
@@ -178,8 +169,6 @@ fn is_fraction(rest: &[UnidicToken]) -> bool {
     }
 }
 
-/// UniDic can take a counter for another word (分け, 話す, くらい, あたま). One digit before 分
-/// can mean tenths (腹8分).
 fn read_as_counter(counter: &mut UnidicToken, one_digit: bool) -> bool {
     let (reading, suffix) = match (counter.surface.as_str(), counter.lexeme_reading.as_str()) {
         ("分", "フン") => return false,
@@ -197,7 +186,6 @@ fn read_as_counter(counter: &mut UnidicToken, one_digit: bool) -> bool {
     true
 }
 
-/// UniDic tags some counters as suffixes and others as nouns.
 fn set_counter(counter: &mut UnidicToken, reading: &str, suffix: bool) {
     (counter.pos1, counter.pos2, counter.pos3) = if suffix {
         (UnidicTag::Setsubiji, UnidicTag::Meishiteki, UnidicTag::Josuushi)
@@ -246,8 +234,7 @@ const H: &str = "ハヒフヘホ";
 const B: &str = "バビブベボ";
 const P: &str = "パピプペポ";
 
-/// 一, 八 and 十 end in ッ before k, s, t and h, and 六 and 百 before k and h, which turns h into p.
-/// UniDic's own ッ shows that a word it doesn't tag as a counter is one (1種類).
+/// UniDic doesn't tag every counter, but its own ッ gives one away (1種類).
 fn geminated(number: &str, geminates: bool, counter: &mut UnidicToken) -> String {
     let tagged = counter.pos1 == UnidicTag::Setsubiji
         || matches!(counter.pos3, UnidicTag::Josuushikanou | UnidicTag::Josuushi);
@@ -271,7 +258,6 @@ fn geminated(number: &str, geminates: bool, counter: &mut UnidicToken) -> String
     .iter()
     .filter(|(_, _, takes)| *takes)
     .find_map(|(from, to, _)| Some(format!("{}{to}", number.strip_suffix(from)?)));
-    // After ン it depends on the counter (三本 さんぼん, 三分 さんぷん, 四本 よんほん).
     let row = match (&fitted, number.ends_with('ン')) {
         (Some(_), _) => Some(P),
         (None, true) => counter.surface.starts_with('分').then_some(P),

@@ -455,7 +455,7 @@ fn read_contracted_prohibitive(words: &mut [Word]) {
     }
 }
 
-/// UniDic often reads 一日 as ついたち, the 1st, which it is only after a month (四月一日, 毎月一日);
+/// UniDic often reads 一日 as ついたち, the 1st, which it is only after a month (四月一日);
 /// elsewhere it is いちにち (今日一日).
 fn read_one_day(tokens: &mut [UnidicToken]) {
     for i in 0..tokens.len() {
