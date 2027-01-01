@@ -55,6 +55,7 @@
 		settings
 	} from '$lib/stores';
 	import Furigana from './Furigana.svelte';
+	import Icon from './Icon.svelte';
 
 	// No $bindable fallback — Svelte forbids binding undefined (the initial
 	// record entry) onto one; reads coalesce to 0 instead.
@@ -233,14 +234,20 @@
 	<span class="nav" onmouseleave={() => (heldHeight = 0)}>
 		<button
 			type="button"
-			class="nav-btn"
+			class="btn-icon btn-sm"
 			disabled={count <= 1}
 			title="Previous sentence"
-			onclick={prev}>⏮</button
+			aria-label="Previous sentence"
+			onclick={prev}><Icon name="left" size={14} /></button
 		>
 		<span class="counter">{current + 1}/{count}</span>
-		<button type="button" class="nav-btn" disabled={count <= 1} title="Next sentence" onclick={next}
-			>⏭</button
+		<button
+			type="button"
+			class="btn-icon btn-sm"
+			disabled={count <= 1}
+			title="Next sentence"
+			aria-label="Next sentence"
+			onclick={next}><Icon name="right" size={14} /></button
 		>
 	</span>
 
@@ -254,7 +261,7 @@
 				title={$playerBusy ? 'Wait for the mined card to finish' : `Seek to ${t.start_label}`}
 				onclick={() => seekTimestamp(t.start_secs, t.start_label)}
 			>
-				{confirmed ? '👁' : '▶'}
+				<Icon name={confirmed ? 'eye' : 'play'} size={12} />
 				{t.start_label}
 			</button>
 		{:else}
@@ -264,7 +271,7 @@
 
 	{#if sentenceMined}
 		<span class="sentence-mined" title="This sentence is already in one of your Anki notes"
-			>✓ Mined</span
+			><Icon name="check" size={12} />Mined</span
 		>
 	{/if}
 
@@ -331,28 +338,11 @@
 		align-items: center;
 		gap: 0.25rem;
 	}
-	.nav-btn {
-		padding: 0.1rem 0.35rem;
-		font-size: 0.7rem;
-		line-height: 1.2;
-		color: var(--text);
-		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: 2px;
-		cursor: pointer;
-	}
-	.nav-btn:hover:not(:disabled) {
-		background: var(--bg-hover);
-	}
-	.nav-btn:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
 	.counter {
 		min-width: 2.2rem;
 		text-align: center;
 		font-size: 0.7rem;
-		color: var(--accent);
+		color: var(--quiet);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -362,16 +352,15 @@
 		line-height: 1;
 	}
 	.ts {
-		display: inline-block;
-		padding: 0.2rem 0.45rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		padding: 0.25rem 0.5rem;
 		color: var(--success);
-		background: var(--bg-raised);
-		border: 1px solid var(--border);
 		border-radius: var(--radius);
-		cursor: pointer;
 	}
 	.ts:hover:not(:disabled) {
-		background: var(--bg-hover);
+		background: var(--hover);
 	}
 	.ts:disabled {
 		opacity: 0.5;
@@ -391,6 +380,7 @@
 
 	.sentence-mined {
 		display: inline-flex;
+		gap: 0.3rem;
 		align-items: center;
 		justify-content: center;
 		padding: 0.2rem 0.45rem;

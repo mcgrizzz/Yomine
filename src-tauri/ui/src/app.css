@@ -53,6 +53,16 @@
 	--radius: 6px;
 	--radius-sm: 3px;
 	--radius-pill: 999px;
+	--radius-soft: 8px;
+
+	/* `applyTheme` sets these for the theme in use. */
+	--accent-fill: var(--accent);
+	--on-accent: #000000;
+	--accent-text: var(--accent);
+
+	--hover: color-mix(in srgb, var(--text) 5%, var(--bg-hover));
+	--hairline: color-mix(in srgb, var(--border) 55%, transparent);
+	--quiet: color-mix(in srgb, var(--text) 45%, var(--text-muted));
 
 	--shadow-overlay: 0 4px 16px rgba(0, 0, 0, 0.4);
 	--shadow-modal: 0 8px 32px rgba(0, 0, 0, 0.5);
@@ -66,6 +76,7 @@
 	--z-popover: 100;
 
 	color-scheme: dark;
+	accent-color: var(--accent-fill);
 }
 
 * {
@@ -92,48 +103,31 @@ body.font-serif {
 	font-family: 'Noto Serif JP', Georgia, serif;
 }
 
-button {
+/* An unclassed button looks like .btn-secondary. `:where` keeps this weaker than any class,
+ * so rows, cards and the tiers below don't have to undo it. */
+:where(button) {
 	font: inherit;
 	color: var(--text);
-	background: var(--bg-raised);
-	border: 1px solid var(--border-control);
-	border-radius: var(--radius);
-	padding: 0.4rem 0.8rem;
+	background: color-mix(in srgb, var(--bg-raised) 85%, transparent);
+	border: 1px solid var(--hairline);
+	border-radius: var(--radius-soft);
+	padding: 0.25rem 0.75rem;
 	cursor: pointer;
 }
-
-button:hover:not(:disabled) {
-	background: var(--bg-hover);
+:where(button:hover:not(:disabled)) {
+	background: var(--hover);
 }
-
 button:disabled {
 	opacity: 0.55;
 	cursor: default;
 }
 
-.primary {
-	background: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
-	border-color: var(--accent);
-}
-.primary:hover:not(:disabled) {
-	background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised));
-}
-.danger {
-	background: color-mix(in srgb, var(--danger) 8%, var(--bg-raised));
-	border-color: var(--danger);
-}
-.danger:hover:not(:disabled) {
-	background: color-mix(in srgb, var(--danger) 12%, var(--bg-raised));
-}
-
-input:not([type='checkbox']):not([type='radio']):not([type='range']),
-select,
-textarea {
+:where(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
 	font: inherit;
 	color: var(--text);
 	background: var(--bg-raised);
 	border: 1px solid var(--border-control);
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius);
 	padding: 0.3rem 0.5rem;
 }
 
@@ -160,6 +154,357 @@ a {
 }
 ::-webkit-scrollbar-track {
 	background: var(--bg-panel);
+}
+
+/* Shared controls. A view has one .btn-primary at most, a couple of .btn-secondary, and
+ * .btn-ghost for the rest. */
+.btn-primary,
+.btn-secondary,
+.btn-ghost,
+.btn-icon {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	min-height: 2rem;
+	padding: 0.25rem 0.75rem;
+	font-size: 0.875rem;
+	line-height: 1.3;
+	white-space: nowrap;
+	border: 1px solid transparent;
+	border-radius: var(--radius-soft);
+	transition:
+		background-color 0.12s,
+		border-color 0.12s,
+		color 0.12s;
+}
+.btn-primary {
+	padding-inline: 1rem;
+	font-weight: 600;
+	color: var(--on-accent);
+	background: var(--accent-fill);
+}
+.btn-primary:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--accent-fill) 88%, var(--text));
+}
+.btn-secondary {
+	background: color-mix(in srgb, var(--bg-raised) 85%, transparent);
+	border-color: var(--hairline);
+}
+.btn-secondary:hover:not(:disabled) {
+	background: var(--hover);
+}
+/* On a raised surface its own fill would not show. */
+.on-raised .btn-secondary:not(:hover, .btn-danger),
+.pop-surface .btn-secondary:not(:hover, .btn-danger) {
+	background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.btn-ghost,
+.btn-icon {
+	color: var(--quiet);
+	background: transparent;
+}
+.btn-ghost:hover:not(:disabled),
+.btn-icon:hover:not(:disabled),
+.btn-ghost[aria-expanded='true'],
+.btn-icon[aria-expanded='true'] {
+	color: var(--text);
+	background: var(--hover);
+}
+.btn-icon {
+	width: 2rem;
+	padding: 0;
+}
+.btn-sm {
+	min-height: 1.6rem;
+	padding: 0.1rem 0.55rem;
+	font-size: 0.8rem;
+}
+.btn-icon.btn-sm {
+	width: 1.6rem;
+	padding: 0;
+}
+.btn-danger,
+.btn-danger:hover:not(:disabled) {
+	color: color-mix(in srgb, var(--danger) 70%, var(--text));
+}
+.btn-secondary.btn-danger {
+	background: color-mix(in srgb, var(--danger) 10%, transparent);
+	border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+.btn-secondary.btn-danger:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.btn-link {
+	padding: 0;
+	font-size: inherit;
+	color: var(--accent-text);
+	background: none;
+	border: none;
+}
+.btn-link:hover:not(:disabled) {
+	text-decoration: underline;
+}
+
+.filter-pills {
+	display: flex;
+	flex-shrink: 0;
+	gap: 0.15rem;
+}
+.filter-pills button {
+	padding: 0.25rem 0.75rem;
+	font-size: 0.875rem;
+	white-space: nowrap;
+	color: var(--quiet);
+	background: transparent;
+	border: none;
+	border-radius: var(--radius-pill);
+	transition:
+		background-color 0.12s,
+		color 0.12s;
+}
+.filter-pills button:hover:not(:disabled) {
+	color: var(--text);
+	background: var(--hover);
+}
+.filter-pills button[aria-pressed='true'] {
+	font-weight: 600;
+	color: var(--text);
+	background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.search-field {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 7rem;
+	height: 2rem;
+	padding: 0 0.3rem 0 0.7rem;
+	color: var(--quiet);
+	background: var(--bg-deep);
+	border-radius: var(--radius-soft);
+}
+.search-field:focus-within {
+	outline: 2px solid var(--accent);
+	outline-offset: -1px;
+}
+.search-field input {
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	font-size: 0.875rem;
+	background: none;
+	border: none;
+	outline: none;
+}
+.search-field input::placeholder {
+	color: var(--quiet);
+	opacity: 1;
+}
+.search-field input::-webkit-search-cancel-button {
+	display: none;
+}
+
+.pop-surface {
+	padding: 0.35rem;
+	color: var(--text);
+	white-space: normal;
+	background: var(--bg-raised);
+	border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+	border-radius: 10px;
+	box-shadow:
+		0 1px 2px rgba(0, 0, 0, 0.12),
+		0 10px 30px rgba(0, 0, 0, 0.28);
+}
+.pop-item {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	width: 100%;
+	min-height: 2rem;
+	padding: 0.25rem 0.6rem;
+	font-size: 0.875rem;
+	text-align: left;
+	white-space: nowrap;
+	background: transparent;
+	border: none;
+	border-radius: var(--radius);
+}
+.pop-item:hover:not(:disabled),
+.pop-item:focus-visible {
+	background: var(--hover);
+}
+.pop-mark {
+	flex-shrink: 0;
+	width: 14px;
+	color: var(--accent-text);
+}
+.pop-label {
+	font-size: 0.75rem;
+	color: var(--quiet);
+}
+.pop-sep {
+	height: 1px;
+	margin: 0.35rem 0.5rem;
+	background: var(--hairline);
+}
+
+.callout {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	min-height: 2.6rem;
+	padding: 0.25rem 0.4rem 0.25rem 0.9rem;
+	font-size: 0.875rem;
+	background: color-mix(in srgb, var(--bg-raised) 60%, transparent);
+	border-radius: var(--radius-soft);
+}
+
+.badge-soft {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.3rem;
+	padding: 0.05rem 0.5rem;
+	font-size: 0.75rem;
+	white-space: nowrap;
+	color: var(--tone, var(--quiet));
+	background: color-mix(in srgb, var(--tone, var(--text-muted)) 14%, transparent);
+	border-radius: var(--radius-pill);
+	font-variant-numeric: tabular-nums;
+}
+button.badge-soft {
+	border: none;
+}
+button.badge-soft:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--tone, var(--text-muted)) 26%, transparent);
+}
+
+.toggle-switch {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.5rem;
+	font-size: 0.875rem;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.toggle-switch input {
+	position: relative;
+	flex-shrink: 0;
+	width: 1.85rem;
+	height: 1.05rem;
+	margin: 0;
+	appearance: none;
+	-webkit-appearance: none;
+	background: color-mix(in srgb, var(--text-muted) 55%, var(--bg-deep));
+	border: none;
+	border-radius: var(--radius-pill);
+	cursor: inherit;
+	transition: background-color 0.15s;
+}
+.toggle-switch input::after {
+	content: '';
+	position: absolute;
+	top: 0.15rem;
+	left: 0.15rem;
+	width: 0.75rem;
+	height: 0.75rem;
+	background: #fff;
+	border-radius: 50%;
+	clip-path: none;
+	transition: transform 0.15s;
+}
+.toggle-switch input:checked {
+	background: var(--accent-fill);
+}
+.toggle-switch input:checked::after {
+	background: var(--on-accent);
+	transform: translateX(0.8rem);
+}
+
+:where(input[type='checkbox']) {
+	flex-shrink: 0;
+	width: 1.1rem;
+	height: 1.1rem;
+	margin: 0;
+	appearance: none;
+	-webkit-appearance: none;
+	background: color-mix(in srgb, var(--bg-deep) 60%, transparent);
+	border: 1.5px solid var(--border-control);
+	border-radius: 5px;
+	cursor: pointer;
+}
+:where(input[type='checkbox']:hover:not(:disabled)) {
+	border-color: var(--accent);
+}
+:where(input[type='checkbox']:checked),
+:where(input[type='checkbox']:indeterminate) {
+	background: var(--accent-fill);
+	border-color: var(--accent-fill);
+}
+:where(input[type='checkbox']:checked)::after,
+:where(input[type='checkbox']:indeterminate)::after {
+	content: '';
+	display: block;
+	width: 100%;
+	height: 100%;
+	background: var(--on-accent);
+	clip-path: polygon(14% 51%, 25% 40%, 42% 57%, 75% 22%, 86% 33%, 42% 79%);
+}
+:where(input[type='checkbox']:indeterminate)::after {
+	clip-path: inset(43% 18%);
+}
+:where(input[type='checkbox']:disabled) {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.status-dot {
+	flex-shrink: 0;
+	width: 0.5rem;
+	height: 0.5rem;
+	background: currentColor;
+	border-radius: 50%;
+}
+
+.truncate {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dialog-footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.75rem 1rem 0;
+	border-top: 1px solid var(--border);
+}
+.push-right {
+	margin-left: auto;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		transition: none !important;
+		animation: none !important;
+	}
 }
 
 /* App shell: fixed top bar over the main region. 100% (not 100vh): vh ignores

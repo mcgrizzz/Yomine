@@ -51,10 +51,4 @@
 			opacity: 1;
 		}
 	}
-	@media (prefers-reduced-motion: reduce) {
-		.pulse,
-		.dots span {
-			animation: none;
-		}
-	}
 </style>

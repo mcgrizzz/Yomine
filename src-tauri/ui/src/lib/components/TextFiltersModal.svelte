@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
 	import {
 		getTextFilterPresets,
@@ -123,13 +124,15 @@
 					bind:value={filter.replacement}
 				/>
 				<button
-					class="icon remove"
+					class="btn-icon btn-sm"
 					aria-label="Remove this filter"
-					onclick={() => draft.filters.splice(i, 1)}>✕</button
+					onclick={() => draft.filters.splice(i, 1)}><Icon name="x" /></button
 				>
 			</div>
 		{/each}
-		<button class="add" onclick={addFilter}>+ Add filter</button>
+		<button class="btn-ghost btn-sm add" onclick={addFilter}
+			><Icon name="plus" size={13} />Add filter</button
+		>
 	</section>
 
 	<section>
@@ -173,13 +176,10 @@
 	section h3 {
 		margin: 0;
 		font-size: 0.85rem;
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
-		color: var(--text-muted);
+		font-weight: 600;
 	}
 	.dim {
-		text-transform: none;
-		letter-spacing: normal;
+		color: var(--text-muted);
 		font-weight: 400;
 	}
 	.preset {
@@ -202,24 +202,12 @@
 		align-items: center;
 		gap: 0.4rem;
 	}
-	.icon {
-		padding: 0.1rem 0.4rem;
-		background: none;
-		border: none;
-		color: var(--text);
-		cursor: pointer;
-	}
-	.icon.remove {
-		color: var(--danger);
-	}
 	.mono {
 		font-family: monospace;
 		font-size: 0.85rem;
 	}
 	.add {
 		align-self: flex-start;
-		padding: 0.2rem 0.6rem;
-		font-size: 0.85rem;
 	}
 	.test-out {
 		margin: 0;

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { open as openDialog } from '@tauri-apps/plugin-dialog';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
+	import Segmented from './Segmented.svelte';
 	import * as ipc from '$lib/ipc';
 	import { analyzerModalOpen } from '$lib/stores';
 	import { buildFileTree, collectChecked, type TreeNode } from '$lib/fileTree';
@@ -159,9 +161,11 @@
 		{#if phase === 'selecting'}
 			<h3>Step 1 · Select files</h3>
 			<div class="row">
-				<button onclick={addFiles}>Add Files…</button>
-				<button onclick={addFolder}>Add Folder…</button>
-				<button onclick={clearAll} disabled={selectedPaths.length === 0}>Clear all</button>
+				<button class="btn-secondary" onclick={addFiles}>Add Files…</button>
+				<button class="btn-secondary" onclick={addFolder}>Add Folder…</button>
+				<button class="btn-ghost" onclick={clearAll} disabled={selectedPaths.length === 0}
+					>Clear all</button
+				>
 				<span class="count">{checkedCount} of {selectedPaths.length} files selected</span>
 			</div>
 			<label
@@ -194,7 +198,8 @@
 		{:else if phase === 'results'}
 			<div class="results-head">
 				<h3>Step 3 · Results &amp; export</h3>
-				<button class="ghost" onclick={() => (phase = 'selecting')}>← Back to file selection</button
+				<button class="btn-ghost btn-sm" onclick={() => (phase = 'selecting')}
+					><Icon name="left" size={13} />Back to file selection</button
 				>
 			</div>
 			<p class="hint">
@@ -204,26 +209,15 @@
 
 			<div class="results-grid">
 				<div class="results-table-col">
-					<div class="show-toggle">
-						<span>Show:</span>
-						<label class="cb"
-							><input
-								type="radio"
-								name="show-slice"
-								checked={showTop}
-								onchange={() => (showTop = true)}
-							/>
-							Top 250</label
-						>
-						<label class="cb"
-							><input
-								type="radio"
-								name="show-slice"
-								checked={!showTop}
-								onchange={() => (showTop = false)}
-							/> Bottom 250</label
-						>
-					</div>
+					<Segmented
+						label="Terms to show"
+						options={[
+							{ value: 'top', label: 'Top 250' },
+							{ value: 'bottom', label: 'Bottom 250' }
+						]}
+						value={showTop ? 'top' : 'bottom'}
+						onchange={(slice) => (showTop = slice === 'top')}
+					/>
 					<div class="results-table-wrap">
 						<table class="results-table">
 							<thead>
@@ -284,25 +278,28 @@
 	</div>
 
 	{#snippet footer()}
-		<div class="modal-footer">
-			<button class="ghost" onclick={close}>Close</button>
-			<span class="spacer"></span>
+		<div class="dialog-footer">
+			<button class="btn-ghost start" onclick={close}>Close</button>
 			{#if phase === 'selecting'}
 				{#if preview}
-					<button onclick={() => (phase = 'results')}>Back to results</button>
+					<button class="btn-secondary" onclick={() => (phase = 'results')}>Back to results</button>
 				{/if}
-				<button class="primary" onclick={analyze} disabled={checkedCount === 0}
+				<button class="btn-primary" onclick={analyze} disabled={checkedCount === 0}
 					>Analyze files</button
 				>
 			{:else if phase === 'analyzing'}
-				<button onclick={cancel}>Cancel Analysis</button>
+				<button class="btn-secondary" onclick={cancel}>Cancel analysis</button>
 			{:else if phase === 'results'}
-				<button class="primary" onclick={doExport} disabled={!canExport}>Export…</button>
+				<button class="btn-primary" onclick={doExport} disabled={!canExport}>Export…</button>
 			{:else if phase === 'complete'}
-				<button onclick={() => (phase = 'results')}>← Back to Results</button>
-				<button onclick={newAnalysis}>New Analysis</button>
+				<button class="btn-ghost" onclick={() => (phase = 'results')}
+					><Icon name="left" size={13} />Back to results</button
+				>
+				<button class="btn-secondary" onclick={newAnalysis}>New analysis</button>
 			{:else if phase === 'error'}
-				<button onclick={() => (phase = 'selecting')}>← Back to file selection</button>
+				<button class="btn-secondary" onclick={() => (phase = 'selecting')}
+					><Icon name="left" size={13} />Back to file selection</button
+				>
 			{/if}
 		</div>
 	{/snippet}
@@ -321,10 +318,10 @@
 			</label>
 		{:else}
 			<button
-				class="twisty"
+				class="btn-icon btn-sm"
 				aria-label={collapsed[node.id] ? 'Expand' : 'Collapse'}
 				onclick={() => (collapsed = { ...collapsed, [node.id]: !collapsed[node.id] })}
-				>{collapsed[node.id] ? '▸' : '▾'}</button
+				><Icon name={collapsed[node.id] ? 'right' : 'down'} size={13} /></button
 			>
 			<label class="cb">
 				<input
@@ -396,19 +393,6 @@
 		gap: 0.25rem;
 		padding: 0.05rem 0;
 	}
-	.twisty {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 1.5rem;
-		min-height: 1.5rem;
-		padding: 0;
-		font-size: 0.7rem;
-		background: none;
-		border: none;
-		color: var(--text-muted);
-		cursor: pointer;
-	}
 	.cb {
 		display: flex;
 		align-items: center;
@@ -432,7 +416,7 @@
 	}
 	.progress-fill {
 		height: 100%;
-		background: var(--accent);
+		background: var(--accent-fill);
 		transition: width 0.2s ease;
 	}
 	.progress-text {
@@ -460,13 +444,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.35rem;
-	}
-	.show-toggle {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		font-size: 0.85rem;
-		color: var(--text-muted);
 	}
 	.results-table-wrap {
 		max-height: 340px;
@@ -521,11 +498,6 @@
 	}
 	.export-form input,
 	.export-form textarea {
-		padding: 0.3rem 0.4rem;
-		background: var(--bg-raised);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
 		font: inherit;
 	}
 	.export-form .checks {
@@ -548,21 +520,10 @@
 		color: var(--danger);
 		font-size: 0.95rem;
 	}
-	.modal-footer {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.6rem 1rem;
-		border-top: 1px solid var(--border);
+	.dialog-footer {
+		padding-bottom: 0.75rem;
 	}
-	.spacer {
-		flex: 1;
-	}
-	.ghost {
-		background: none;
-	}
-	button:disabled {
-		opacity: 0.5;
-		cursor: default;
+	.start {
+		margin-right: auto;
 	}
 </style>

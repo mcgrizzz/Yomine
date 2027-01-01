@@ -167,7 +167,7 @@
 		{#if unmined}
 			{@const target = unmined}
 			<button
-				class="next"
+				class="btn-secondary btn-sm"
 				title={target.files?.[0].file_path ?? target.found?.path}
 				onclick={() => onopenepisode(target)}
 				>First unmined: {episodeLabel(target.season, target.number)} →</button
@@ -272,11 +272,6 @@
 		flex: none;
 		margin-left: auto;
 		font-size: 0.7rem;
-	}
-	.next {
-		flex: none;
-		padding: 0.2rem 0.6rem;
-		font-size: 0.75rem;
 	}
 	.season {
 		display: flex;

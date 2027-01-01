@@ -4,7 +4,7 @@
 
 {#if $showSetupBanner}
 	<button class="banner" onclick={openSetupModal}>
-		⚠ Setup Incomplete - Click to view setup checklist
+		Setup incomplete. Click to view the setup checklist
 	</button>
 {/if}
 

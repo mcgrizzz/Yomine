@@ -17,6 +17,7 @@
 	} from '$lib/stores';
 	import { JLPT_CHIPS, type JlptChip } from '$lib/table';
 	import DualSlider from './DualSlider.svelte';
+	import Icon from './Icon.svelte';
 
 	const posTotal = $derived($posCatalog.length);
 	const posOn = $derived($posCatalog.filter((p) => $posEnabled[p.key] !== false).length);
@@ -81,28 +82,29 @@
 </script>
 
 {#snippet toggle(label: string, title: string, on: boolean, set: (on: boolean) => unknown)}
-	<button
-		class="switch"
-		role="switch"
-		aria-label={label}
-		aria-checked={on}
-		{title}
-		onclick={() => void set(!on)}
-	>
-		<span class="switch-track" class:on aria-hidden="true"><span class="switch-thumb"></span></span>
+	<label class="toggle-switch" {title}>
+		<input
+			type="checkbox"
+			role="switch"
+			checked={on}
+			onchange={(e) => void set(e.currentTarget.checked)}
+		/>
 		{label}
-	</button>
+	</label>
 {/snippet}
 
 <div class="controls">
-	<input
-		class="search"
-		type="search"
-		bind:value={$tableSearch}
-		placeholder="Search terms or sentences..."
-	/>
+	<label class="search-field search">
+		<Icon name="search" />
+		<input
+			type="search"
+			aria-label="Search terms or sentences"
+			bind:value={$tableSearch}
+			placeholder="Search terms or sentences…"
+		/>
+	</label>
 
-	<button class="pos" onclick={openPosModal} title="Edit part-of-speech filters">
+	<button class="btn-secondary" onclick={openPosModal} title="Edit part-of-speech filters">
 		POS ({posOn}/{posTotal})
 	</button>
 
@@ -124,17 +126,17 @@
 		{#if hasJlpt}
 			<div class="group">
 				<span class="lbl">JLPT</span>
-				{#each jlptChips as key (key)}
-					<button
-						class="jlpt"
-						class:off={$jlptEnabled[key] === false}
-						aria-pressed={$jlptEnabled[key] !== false}
-						title={`Show only ${jlptLabel(key)} — Ctrl+Click to combine, Shift+Click for a range`}
-						onclick={(e) => jlptClick(e, key)}
-					>
-						{jlptLabel(key)}
-					</button>
-				{/each}
+				<div class="filter-pills">
+					{#each jlptChips as key (key)}
+						<button
+							aria-pressed={$jlptEnabled[key] !== false}
+							title={`Show only ${jlptLabel(key)} — Ctrl+Click to combine, Shift+Click for a range`}
+							onclick={(e) => jlptClick(e, key)}
+						>
+							{jlptLabel(key)}
+						</button>
+					{/each}
+				</div>
 			</div>
 		{/if}
 
@@ -195,9 +197,7 @@
 		font-size: 0.85rem;
 	}
 	.search {
-		flex: 1 1 14rem;
 		min-width: 12rem;
-		padding: 0.35rem 0.55rem;
 	}
 	.group {
 		display: flex;
@@ -210,30 +210,6 @@
 		font-size: 0.7rem;
 		letter-spacing: 0.03em;
 	}
-	.pos {
-		cursor: pointer;
-		padding: 0.3rem 0.6rem;
-		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		color: var(--text);
-	}
-	.jlpt {
-		cursor: pointer;
-		padding: 0.2rem 0.45rem;
-		background: var(--selection);
-		border: 1px solid var(--accent);
-		box-shadow: inset 0 -2px var(--accent);
-		border-radius: var(--radius);
-		color: var(--text);
-		font-size: 0.75rem;
-	}
-	.jlpt.off {
-		background: var(--bg-raised);
-		border-color: var(--border);
-		box-shadow: none;
-		color: var(--text-muted);
-	}
 	.bound {
 		width: 5.5rem;
 		padding: 0.2rem 0.35rem;
@@ -245,7 +221,7 @@
 	.unknown {
 		display: flex;
 		align-items: center;
-		gap: 0.2rem;
+		gap: 0.4rem;
 		color: var(--text-muted);
 		cursor: pointer;
 	}
@@ -263,54 +239,7 @@
 	.switches {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0 0.9rem;
-	}
-	.switch {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.35rem 0;
-		border: 0;
-		background: transparent;
-		color: var(--text);
-		font-size: 0.8rem;
-		white-space: nowrap;
-		cursor: pointer;
-	}
-	.switch-track {
-		width: 2rem;
-		height: 1.15rem;
-		padding: 0.125rem;
-		box-sizing: border-box;
-		border-radius: 999px;
-		background: var(--text-muted);
-		transition: background 120ms ease;
-	}
-	.switch-track.on {
-		background: var(--accent);
-	}
-	.switch-thumb {
-		display: block;
-		width: 0.9rem;
-		height: 0.9rem;
-		border-radius: 50%;
-		background: var(--bg);
-		box-shadow: 0 1px 2px #0004;
-		transition: transform 120ms ease;
-	}
-	.switch-track.on .switch-thumb {
-		transform: translateX(0.85rem);
-	}
-	.switch:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 3px;
-		border-radius: var(--radius);
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.switch-track,
-		.switch-thumb {
-			transition: none;
-		}
+		gap: 0.4rem 1.1rem;
 	}
 	@media (max-width: 720px) {
 		.controls {
@@ -330,5 +259,12 @@
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+	.toggle-switch {
+		font-size: 0.8rem;
+	}
+	.filter-pills button {
+		padding: 0.15rem 0.6rem;
+		font-size: 0.8rem;
 	}
 </style>

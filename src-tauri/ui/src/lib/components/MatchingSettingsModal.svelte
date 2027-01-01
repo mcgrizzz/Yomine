@@ -92,7 +92,7 @@
 						<p>
 							<button
 								type="button"
-								class="link"
+								class="btn-link"
 								onclick={() => openExternal('https://www.themoviedb.org/settings/api')}
 								>Get a key on TMDB ↗</button
 							>. Use the API Key, not the Read Access Token.
@@ -156,17 +156,6 @@
 		display: grid;
 		gap: 0.2rem;
 		grid-column: 2;
-	}
-	.link {
-		padding: 0;
-		border: none;
-		background: transparent;
-		color: var(--link);
-		font-size: inherit;
-	}
-	.link:hover:not(:disabled) {
-		background: transparent;
-		text-decoration: underline;
 	}
 	@media (max-width: 640px) {
 		.own-key {

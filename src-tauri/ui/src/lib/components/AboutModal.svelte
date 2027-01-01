@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { getVersion } from '@tauri-apps/api/app';
 	import Modal from './Modal.svelte';
+	import ConfirmButton from './ConfirmButton.svelte';
 	import {
 		aboutModalOpen,
 		checkForUpdate,
@@ -16,13 +17,11 @@
 	let version = $state('…');
 	let checking = $state(false);
 	let checkResult = $state<UpdateCheckResult | null>(null);
-	let installArmed = $state(false);
 
 	$effect(() => {
 		if ($aboutModalOpen)
 			untrack(() => {
 				checkResult = null;
-				installArmed = false;
 				void getVersion().then((v) => (version = v));
 			});
 	});
@@ -85,18 +84,20 @@
 			{#if $updateInfo}
 				{@const u = $updateInfo}
 				{#if u.installable}
-					<button
-						class="primary"
+					<ConfirmButton
+						class="btn-primary"
+						armedClass="btn-primary"
+						confirm="Restart & install now?"
 						title="Yomine restarts to finish installing; the loaded file and any queued mining are lost."
-						onclick={() => (installArmed ? installUpdate() : (installArmed = true))}
+						onconfirm={installUpdate}>Download &amp; install</ConfirmButton
 					>
-						{installArmed ? 'Restart & install now?' : 'Download & install'}
-					</button>
 				{:else}
-					<button onclick={() => openExternal(u.url)}>Open release page</button>
+					<button class="btn-secondary" onclick={() => openExternal(u.url)}
+						>Open release page</button
+					>
 				{/if}
 			{:else}
-				<button disabled={checking} onclick={runCheck}>
+				<button class="btn-secondary" disabled={checking} onclick={runCheck}>
 					{checking ? 'Checking…' : 'Check for updates'}
 				</button>
 			{/if}
@@ -139,7 +140,7 @@
 		text-decoration-thickness: 1px;
 	}
 	a:hover {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.identity {
 		display: flex;
@@ -200,10 +201,6 @@
 		font-size: 0.78rem;
 		line-height: 1.5;
 		overflow-wrap: anywhere;
-	}
-	.update-row button {
-		max-width: 100%;
-		font-size: 0.8rem;
 	}
 	.update-found,
 	.up-to-date {

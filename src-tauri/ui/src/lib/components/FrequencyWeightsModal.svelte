@@ -2,6 +2,8 @@
 	import { untrack } from 'svelte';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import Modal from './Modal.svelte';
+	import ConfirmButton from './ConfirmButton.svelte';
+	import Icon from './Icon.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
 	import {
 		settings,
@@ -24,12 +26,10 @@
 	let opError = $state<string | null>(null);
 	let busyTitle = $state<string | null>(null);
 	let busyMsg = $state<string | null>(null);
-	let confirmRemove = $state<string | null>(null);
 
 	$effect(() => {
 		if ($frequencyModalOpen)
 			untrack(() => {
-				confirmRemove = null;
 				opError = null;
 				hiddenCollapsed = true;
 				void hydrate();
@@ -88,7 +88,6 @@
 	}
 
 	async function removeDict(name: string) {
-		confirmRemove = null;
 		busyTitle = name;
 		opError = null;
 		try {
@@ -165,7 +164,6 @@
 	function setHidden(entry: DictionaryRow, on: boolean) {
 		entry.hidden = on;
 		if (on) entry.enabled = false;
-		confirmRemove = null;
 	}
 
 	async function save() {
@@ -186,19 +184,15 @@
 </script>
 
 {#snippet delCell(entry: DictionaryRow)}
-	{#if confirmRemove === entry.name}
-		<button class="danger" disabled={busyTitle !== null} onclick={() => removeDict(entry.name)}
-			>Delete for all profiles?</button
-		>
-		<button aria-label="Keep dictionary" onclick={() => (confirmRemove = null)}>✕</button>
-	{:else}
-		<button
-			class="ghost"
-			title={`Remove ${entry.name}`}
-			disabled={busyTitle !== null}
-			onclick={() => (confirmRemove = entry.name)}>🗑</button
-		>
-	{/if}
+	<ConfirmButton
+		class="btn-icon btn-sm"
+		armedClass="btn-secondary btn-danger btn-sm"
+		confirm="Delete for all profiles?"
+		aria-label={`Remove ${entry.name}`}
+		title={`Remove ${entry.name}`}
+		disabled={busyTitle !== null}
+		onconfirm={() => removeDict(entry.name)}><Icon name="trash" /></ConfirmButton
+	>
 {/snippet}
 
 <Modal
@@ -211,8 +205,12 @@
 	<section class="recommended">
 		<div class="rec-head">
 			<h3>Recommended</h3>
-			<button disabled={checking || busyTitle !== null} onclick={checkUpdates}>
-				{checking ? 'Checking…' : '⟳ Check for updates'}
+			<button
+				class="btn-ghost btn-sm"
+				disabled={checking || busyTitle !== null}
+				onclick={checkUpdates}
+			>
+				<Icon name="refresh" size={13} />{checking ? 'Checking…' : 'Check for updates'}
 			</button>
 		</div>
 		{#if $recommendedDicts === null}
@@ -231,9 +229,13 @@
 						</span>
 						<span class="rec-desc">{r.description}</span>
 					</div>
-					<span class="badge {r.status}">{badgeText[r.status]}</span>
+					<span class="badge-soft {r.status}">{badgeText[r.status]}</span>
 					{#if r.status === 'not-installed' || r.status === 'update-available'}
-						<button disabled={busyTitle !== null} onclick={() => install(r.title)}>
+						<button
+							class="btn-secondary btn-sm"
+							disabled={busyTitle !== null}
+							onclick={() => install(r.title)}
+						>
 							{busyTitle === r.title
 								? 'Working…'
 								: r.status === 'not-installed'
@@ -291,14 +293,13 @@
 						/>
 					</span>
 					<span class="del">
-						{#if confirmRemove !== entry.name}
-							<button
-								class="ghost"
-								title={`Hide ${entry.name}`}
-								disabled={busyTitle !== null}
-								onclick={() => setHidden(entry, true)}>👁</button
-							>
-						{/if}
+						<button
+							class="btn-icon btn-sm"
+							aria-label={`Hide ${entry.name}`}
+							title={`Hide ${entry.name}`}
+							disabled={busyTitle !== null}
+							onclick={() => setHidden(entry, true)}><Icon name="eye" /></button
+						>
 						{@render delCell(entry)}
 					</span>
 				</div>
@@ -310,18 +311,23 @@
 
 		{#if hiddenRows.length > 0}
 			<div class="hidden-section">
-				<button class="hidden-head" onclick={() => (hiddenCollapsed = !hiddenCollapsed)}>
-					<span class="twisty">{hiddenCollapsed ? '▸' : '▾'}</span>
+				<button
+					class="hidden-head"
+					aria-expanded={!hiddenCollapsed}
+					onclick={() => (hiddenCollapsed = !hiddenCollapsed)}
+				>
+					<Icon name={hiddenCollapsed ? 'right' : 'down'} size={13} />
 					Hidden ({hiddenRows.length})
 				</button>
 				{#if !hiddenCollapsed}
 					{#each hiddenRows as entry (entry.name)}
 						<div class="hidden-row">
 							<button
-								class="ghost"
+								class="btn-icon btn-sm"
+								aria-label={`Show ${entry.name}`}
 								title={`Show ${entry.name}`}
 								disabled={busyTitle !== null}
-								onclick={() => setHidden(entry, false)}>👁</button
+								onclick={() => setHidden(entry, false)}><Icon name="eye-off" /></button
 							>
 							<span class="name off">{entry.name}</span>
 							<span class="del">{@render delCell(entry)}</span>
@@ -344,7 +350,7 @@
 				run: restoreDefault
 			}}
 		>
-			<button disabled={busyTitle !== null} onclick={importFromFile}>
+			<button class="btn-secondary" disabled={busyTitle !== null} onclick={importFromFile}>
 				{busyTitle === '(import)' ? 'Importing…' : 'Import from file…'}
 			</button>
 		</SettingsFooter>
@@ -368,16 +374,10 @@
 		align-items: center;
 		justify-content: space-between;
 	}
-	.rec-head button {
-		font-size: 0.75rem;
-		padding: 0.2rem 0.5rem;
-	}
 	.recommended h3 {
 		margin: 0;
 		font-size: 0.85rem;
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
-		color: var(--text-muted);
+		font-weight: 600;
 	}
 	.rec-row {
 		display: flex;
@@ -405,25 +405,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.badge {
-		font-size: 0.75rem;
-		padding: 0.15rem 0.5rem;
-		border-radius: var(--radius-pill);
-		border: 1px solid var(--border);
-		white-space: nowrap;
-	}
-	.badge.up-to-date {
-		color: var(--success);
-		border-color: var(--success);
-	}
-	.badge.update-available {
-		color: var(--warning);
-		border-color: var(--warning);
-	}
-	.badge.not-installed,
-	.badge.installed {
-		color: var(--text-muted);
-	}
 	.hint {
 		margin: 0;
 		font-size: 0.8rem;
@@ -438,23 +419,6 @@
 		display: inline-flex;
 		justify-content: flex-end;
 		gap: 0.25rem;
-	}
-	.del .ghost {
-		padding: 0.1rem 0.3rem;
-		background: transparent;
-		border: none;
-		opacity: 0.6;
-	}
-	.del .ghost:hover:not(:disabled) {
-		opacity: 1;
-	}
-	.del .danger {
-		padding: 0.3rem 0.5rem;
-		font-size: 0.75rem;
-		color: var(--bg);
-		background: var(--danger);
-		border: none;
-		border-radius: var(--radius-sm);
 	}
 	.table {
 		display: flex;
@@ -502,14 +466,9 @@
 		border: none;
 		color: var(--text-muted);
 		font-size: 0.85rem;
-		cursor: pointer;
 	}
 	.hidden-head:hover {
 		color: var(--text);
-		background: none;
-	}
-	.twisty {
-		font-size: 0.7rem;
 	}
 	.hidden-row {
 		display: flex;
@@ -519,15 +478,6 @@
 	}
 	.hidden-row .name {
 		flex: 1;
-	}
-	.hidden-row .ghost {
-		padding: 0.1rem 0.3rem;
-		background: transparent;
-		border: none;
-		opacity: 0.6;
-	}
-	.hidden-row .ghost:hover:not(:disabled) {
-		opacity: 1;
 	}
 	.row input[type='range'] {
 		width: 100%;
@@ -540,11 +490,6 @@
 	}
 	.value input {
 		width: 4.4rem;
-		padding: 0.2rem 0.35rem;
-		background: var(--bg-raised);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
 	}
 	input:disabled {
 		opacity: 0.5;
@@ -553,5 +498,11 @@
 		border: none;
 		border-top: 1px solid var(--border);
 		margin: 0 1rem;
+	}
+	.up-to-date {
+		--tone: var(--success);
+	}
+	.update-available {
+		--tone: var(--warning);
 	}
 </style>

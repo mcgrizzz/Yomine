@@ -190,12 +190,13 @@
 				<div class="actions">
 					{#if ffmpeg && !ffmpeg.path && ffmpeg.downloadable}<button
 							type="button"
+							class="btn-secondary btn-sm"
 							disabled={progress !== null}
 							onclick={downloadFfmpeg}>Download</button
 						>{/if}
 					<button
 						type="button"
-						class="quiet"
+						class="btn-ghost btn-sm"
 						aria-expanded={configuring}
 						aria-controls="ffmpeg-panel"
 						onclick={() => (configuring = !configuring)}
@@ -214,7 +215,7 @@
 								placeholder="Detect automatically"
 								spellcheck="false"
 								autocomplete="off"
-							/><button type="button" onclick={browse}>Browse…</button>
+							/><button type="button" class="btn-secondary" onclick={browse}>Browse…</button>
 						</div>
 					</div>
 					<p class="hint path">{detectedText}</p>
@@ -314,7 +315,7 @@
 	}
 	.card {
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-soft);
 	}
 	.card-row {
 		display: grid;
@@ -397,18 +398,13 @@
 	select {
 		min-width: 0;
 		padding: 0.4rem 0.5rem;
-		background: var(--bg-raised);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		font: inherit;
 	}
 	.unit {
 		display: inline-flex;
 		align-items: center;
 		background: var(--bg-raised);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
+		border: 1px solid var(--border-control);
+		border-radius: var(--radius);
 	}
 	.unit:focus-within {
 		border-color: var(--accent);
@@ -432,10 +428,6 @@
 		padding: 0 0.6rem 0 0.1rem;
 		color: var(--text-muted);
 		font-size: 0.8rem;
-	}
-	.quiet {
-		background: transparent;
-		border-color: transparent;
 	}
 	.error {
 		color: var(--danger);

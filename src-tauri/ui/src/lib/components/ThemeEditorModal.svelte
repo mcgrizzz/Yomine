@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { emit } from '@tauri-apps/api/event';
 	import Modal from './Modal.svelte';
+	import ConfirmButton from './ConfirmButton.svelte';
 	import { dirtyGuard } from '$lib/dirtyGuard.svelte';
 	import { exportThemeFile, importThemeFile, type UserTheme } from '$lib/ipc';
 	import { saveUserThemes, setThemeSlots, settings, userThemes } from '$lib/stores';
@@ -31,7 +32,6 @@
 	let colors = $state<ThemeColors>({ ...BUILTIN_THEMES[0].colors });
 	let originalName = $state<string | null>(null);
 	let seedId = $state('dracula');
-	let deleteArmed = $state(false);
 	let fileError = $state<string | null>(null);
 
 	const library = $derived($userThemes ?? []);
@@ -44,7 +44,6 @@
 	});
 
 	function hydrate() {
-		deleteArmed = false;
 		fileError = null;
 		const existing = initial ? library.find((t) => t.name === initial) : undefined;
 		if (existing) {
@@ -155,10 +154,6 @@
 	}
 
 	async function remove() {
-		if (!deleteArmed) {
-			deleteArmed = true;
-			return;
-		}
 		const s = $settings;
 		if (!s || !originalName) return;
 		if (!(await saveUserThemes(library.filter((t) => t.name !== originalName)))) return;
@@ -205,8 +200,8 @@
 	</label>
 
 	<div class="row file-row">
-		<button onclick={saveToFile}>Save to File…</button>
-		<button onclick={loadFromFile}>Load from File…</button>
+		<button class="btn-secondary btn-sm" onclick={saveToFile}>Save to File…</button>
+		<button class="btn-secondary btn-sm" onclick={loadFromFile}>Load from File…</button>
 	</div>
 	{#if fileError}
 		<p class="error">{fileError}</p>
@@ -229,23 +224,26 @@
 	</div>
 
 	{#snippet footer()}
-		<footer>
-			<button class="primary" disabled={invalid} onclick={save}>Save Theme</button>
+		<div class="dialog-footer">
+			<button class="btn-primary" disabled={invalid} onclick={save}>Save Theme</button>
 			<button
+				class="btn-ghost"
 				onclick={(e) => {
 					e.stopPropagation();
 					guard.request();
 				}}>Cancel</button
 			>
 			{#if guard.armed}
-				<span class="armed" role="status">⚠ Unsaved changes — dismiss again to discard</span>
+				<span class="armed" role="status">Unsaved changes — dismiss again to discard</span>
 			{/if}
 			{#if originalName}
-				<button class="right danger" onclick={remove}>
-					{deleteArmed ? 'Really delete?' : 'Delete'}
-				</button>
+				<span class="push-right">
+					<ConfirmButton class="btn-ghost btn-danger" confirm="Really delete?" onconfirm={remove}
+						>Delete</ConfirmButton
+					>
+				</span>
 			{/if}
-		</footer>
+		</div>
 	{/snippet}
 </Modal>
 
@@ -307,15 +305,6 @@
 		border-radius: var(--radius-sm);
 		background: none;
 		cursor: pointer;
-	}
-	footer {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0 1rem;
-	}
-	footer .right {
-		margin-left: auto;
 	}
 	.armed {
 		font-size: 0.8rem;

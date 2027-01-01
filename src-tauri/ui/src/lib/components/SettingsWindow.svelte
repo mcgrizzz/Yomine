@@ -78,19 +78,21 @@
 		height: 0.6rem;
 	}
 	.item {
-		padding: 0.3rem 0.6rem;
+		padding: 0.35rem 0.7rem;
 		text-align: left;
-		color: var(--text);
+		color: var(--quiet);
 		background: transparent;
 		border: none;
-		border-radius: var(--radius-sm);
+		border-radius: var(--radius-soft);
 	}
 	.item:hover:not(.on) {
-		background: var(--bg-hover);
+		color: var(--text);
+		background: var(--hover);
 	}
 	.item.on {
-		background: color-mix(in srgb, var(--accent) 16%, var(--bg-panel));
-		box-shadow: inset 2px 0 0 var(--accent);
+		font-weight: 600;
+		color: var(--text);
+		background: color-mix(in srgb, var(--accent) 18%, transparent);
 	}
 	.pages {
 		display: flex;

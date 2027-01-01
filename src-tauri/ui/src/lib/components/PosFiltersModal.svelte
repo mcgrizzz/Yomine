@@ -125,9 +125,9 @@
 		padding: 0.25rem 0.7rem;
 		text-align: left;
 		font-size: 0.85rem;
+		color: var(--quiet);
 		background: var(--bg-raised);
-		color: var(--text);
-		border: 1px solid var(--border);
+		border: 1px solid transparent;
 		border-radius: var(--radius-pill);
 		break-inside: avoid;
 	}
@@ -135,17 +135,11 @@
 		font-weight: 700;
 	}
 	.chip.on {
-		background: color-mix(in srgb, var(--accent) 22%, var(--bg-raised));
-		border-color: var(--accent);
-		color: var(--accent);
+		color: var(--text);
+		background: color-mix(in srgb, var(--accent) 18%, transparent);
+		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 	}
 	.chip:hover:not(:disabled) {
-		outline: 1px solid color-mix(in srgb, var(--text) 40%, transparent);
-		outline-offset: 2px;
-	}
-	.chip:disabled {
-		opacity: 0.55;
-		color: var(--text-muted);
-		cursor: default;
+		border-color: var(--accent);
 	}
 </style>

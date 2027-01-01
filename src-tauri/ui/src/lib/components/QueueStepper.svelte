@@ -93,7 +93,7 @@
 	}
 	.stepper button:hover:not(:disabled) {
 		color: var(--text);
-		background: var(--bg-hover);
+		background: var(--hover);
 	}
 	.step {
 		padding: 0 0.35rem;
@@ -119,7 +119,7 @@
 		padding: 0.3rem;
 		background: var(--bg-raised);
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: 10px;
 		box-shadow: var(--shadow-overlay);
 	}
 	.show {
@@ -145,7 +145,7 @@
 		color: var(--text);
 	}
 	.stepper .item.current {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.n {
 		min-width: 2.2rem;
@@ -154,7 +154,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.current .n {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.name {
 		overflow: hidden;

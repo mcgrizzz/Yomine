@@ -3,6 +3,7 @@
 	import { DEFAULT_HORIZON, frequencyPoints, pickPoints, POS_ALIASES } from '$lib/autopick';
 	import type { AutoMine } from '$lib/ipc';
 	import Modal from './Modal.svelte';
+	import Icon from './Icon.svelte';
 	import SettingsFooter from './SettingsFooter.svelte';
 	import {
 		autoModalOpen,
@@ -225,10 +226,10 @@
 									bind:value={draft.pos_points[key]}
 								/>
 								<button
-									class="remove"
+									class="btn-icon btn-sm"
 									title="Remove {posName(key)}"
 									aria-label="Remove {posName(key)}"
-									onclick={() => removePos(key)}>✕</button
+									onclick={() => removePos(key)}><Icon name="x" size={13} /></button
 								>
 							</div>
 						{/each}
@@ -241,7 +242,7 @@
 									<option value={p.key}>{p.display_name}</option>
 								{/each}
 							</select>
-							<button disabled={!adding} onclick={addPos}>Add</button>
+							<button class="btn-secondary" disabled={!adding} onclick={addPos}>Add</button>
 						</div>
 					{/if}
 				</div>
@@ -419,7 +420,7 @@
 		gap: 0.45rem;
 		padding: 0.6rem 0.75rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-soft);
 		cursor: pointer;
 	}
 	.choice:hover:not(.selected) {
@@ -457,7 +458,7 @@
 	}
 	.skip {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		gap: 0.4rem;
 		cursor: pointer;
 	}
@@ -471,10 +472,6 @@
 	input[type='number'] {
 		width: 4.25rem;
 		padding: 0.2rem 0.45rem;
-		background: var(--bg-raised);
-		color: var(--text);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
 		font-variant-numeric: tabular-nums;
 		cursor: text;
 	}
@@ -514,15 +511,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-	.remove {
-		padding: 0.1rem 0.35rem;
-		color: var(--text-muted);
-		background: transparent;
-		border: none;
-	}
-	.remove:hover {
-		color: var(--danger);
 	}
 	.add {
 		display: flex;

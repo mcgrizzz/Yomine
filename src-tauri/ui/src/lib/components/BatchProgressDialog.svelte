@@ -149,14 +149,14 @@
 		{/if}
 	</div>
 	{#snippet footer()}
-		<footer>
-			<span class="muted">
+		<div class="dialog-footer">
+			<span class="muted note">
 				{stopping
 					? 'Stopping after the current card…'
 					: 'Stopping finishes the current card first.'}
 			</span>
-			<button disabled={stopping} onclick={stop}>Stop</button>
-		</footer>
+			<button class="btn-secondary push-right" disabled={stopping} onclick={stop}>Stop</button>
+		</div>
 	{/snippet}
 </Modal>
 
@@ -242,15 +242,6 @@
 			opacity: 0.3;
 		}
 	}
-	@media (prefers-reduced-motion: reduce) {
-		.pulse {
-			animation: none;
-		}
-		.fill,
-		.shot {
-			transition: none;
-		}
-	}
 	.shots {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
@@ -323,12 +314,7 @@
 	.counts {
 		margin-top: 0.75rem;
 	}
-	footer {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-		padding: 0.75rem 1rem 0;
-		border-top: 1px solid var(--border);
+	.note {
+		flex: 1;
 	}
 </style>
