@@ -26,13 +26,18 @@ use yomine::{
     },
     catalog::{
         self,
-        posters,
+        posters::{
+            self,
+            Artwork,
+        },
         signature::Signature,
         store,
         tmdb::{
             self,
+            ArtworkKind,
             Candidate,
             Episode,
+            Image,
             Tmdb,
         },
         Kind,
@@ -228,6 +233,66 @@ pub async fn get_work_poster(
         }
     };
     Ok(image.map(image_uri))
+}
+
+#[derive(Serialize)]
+pub struct ArtworkChoice {
+    #[serde(flatten)]
+    artwork: Artwork,
+    aspect_ratio: f64,
+    preview: String,
+    chosen: bool,
+}
+
+#[tauri::command]
+pub async fn list_work_artwork(
+    app: AppHandle,
+    kind: Kind,
+    tmdb_id: i64,
+) -> Result<Vec<ArtworkChoice>, String> {
+    let images = tmdb_client(&app)?.images(kind, tmdb_id).await.map_err(|e| artwork_problem(&e))?;
+    let chosen = posters::chosen(&posters_dir(), kind, tmdb_id);
+    let of = |kind: ArtworkKind, images: Vec<Image>| {
+        let chosen = chosen.clone();
+        images.into_iter().map(move |image| {
+            let artwork = Artwork { file_path: image.file_path, kind };
+            ArtworkChoice {
+                aspect_ratio: image.aspect_ratio,
+                preview: tmdb::preview_url(kind, &artwork.file_path),
+                chosen: chosen.as_ref() == Some(&artwork),
+                artwork,
+            }
+        })
+    };
+    Ok(of(ArtworkKind::Poster, images.posters)
+        .chain(of(ArtworkKind::Backdrop, images.backdrops))
+        .collect())
+}
+
+#[tauri::command]
+pub async fn set_work_artwork(
+    app: AppHandle,
+    kind: Kind,
+    tmdb_id: i64,
+    artwork: Option<Artwork>,
+) -> Result<Option<String>, String> {
+    let tmdb = tmdb_client(&app)?;
+    posters::choose(&tmdb, &posters_dir(), kind, tmdb_id, artwork)
+        .await
+        .map(|image| image.map(image_uri))
+        .map_err(|e| artwork_problem(&e))
+}
+
+fn artwork_problem(e: &YomineError) -> String {
+    match e {
+        YomineError::Reqwest(r) if r.is_connect() || r.is_timeout() => {
+            "Couldn't reach TMDB. The artwork you have stays as it is.".to_string()
+        }
+        YomineError::Reqwest(r) if r.status().is_some_and(|s| s.as_u16() == 401) => {
+            request_problem(e)
+        }
+        _ => format!("The artwork request failed: {e}"),
+    }
 }
 
 #[derive(Serialize)]

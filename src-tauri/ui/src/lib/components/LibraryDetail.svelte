@@ -27,6 +27,7 @@
 		posterOf,
 		titleLanguage
 	} from '$lib/stores';
+	import ArtworkPicker from './ArtworkPicker.svelte';
 	import Icon from './Icon.svelte';
 	import MediaMatchChip from './MediaMatchChip.svelte';
 	import Tick from './Tick.svelte';
@@ -90,8 +91,11 @@
 
 	const workId = $derived(item.work && JSON.stringify(item.work));
 	let art = $state<string | null>(null);
+	let wide = $state(false);
+	let choosing = $state(false);
 	$effect(() => {
 		art = null;
+		choosing = false;
 		if (!workId) return;
 		let current = true;
 		void posterOf(JSON.parse(workId)).then((image) => current && (art = image));
@@ -123,8 +127,17 @@
 <header>
 	<div class="banner" class:pictured={art}>
 		{#if art}
-			<img class="behind" src={art} alt="" />
-			<img class="beside" src={art} alt="" />
+			<img class="behind" class:wide src={art} alt="" />
+			<img
+				class="beside"
+				class:wide
+				src={art}
+				alt=""
+				onload={(e) => {
+					const { naturalWidth, naturalHeight } = e.currentTarget as HTMLImageElement;
+					wide = naturalWidth > naturalHeight;
+				}}
+			/>
 		{/if}
 		<div class="about">
 			<div class="detail-top">
@@ -134,6 +147,9 @@
 				</div>
 				<span class="right">
 					{#if item.work}
+						<button class="btn-ghost btn-sm" onclick={() => (choosing = true)}
+							><Icon name="image" />Change artwork</button
+						>
 						<MediaMatchChip fileTitle={item.title} work={item.work} />
 					{/if}
 				</span>
@@ -172,6 +188,17 @@
 		</div>
 	</div>
 </header>
+
+{#if choosing && item.work}
+	<ArtworkPicker
+		work={item.work}
+		title={item.title}
+		onchange={(image, of) => {
+			if (JSON.stringify(of) === workId) art = image;
+		}}
+		onclose={() => (choosing = false)}
+	/>
+{/if}
 
 <div class="scroll">
 	{#each item.sections as section (section.key)}
@@ -276,6 +303,11 @@
 		filter: blur(14px);
 		clip-path: inset(0 round 12px);
 	}
+	.behind.wide {
+		opacity: 0.4;
+		filter: blur(3px);
+		mask-image: linear-gradient(to right, transparent, black 70%);
+	}
 	.beside {
 		position: relative;
 		flex-shrink: 0;
@@ -285,6 +317,9 @@
 		object-fit: cover;
 		border-radius: var(--radius-soft);
 		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+	}
+	.beside.wide {
+		aspect-ratio: 16 / 9;
 	}
 	.about {
 		position: relative;
@@ -308,6 +343,11 @@
 	.detail-names {
 		flex: 1;
 		min-width: 0;
+	}
+	.right {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
 	}
 	h1 {
 		margin: 0;

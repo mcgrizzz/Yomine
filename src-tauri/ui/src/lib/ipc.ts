@@ -1079,6 +1079,30 @@ export function getWorkPoster(kind: Work['kind'], tmdbId: number): Promise<strin
 	return invoke('get_work_poster', { kind, tmdbId });
 }
 
+export interface Artwork {
+	file_path: string;
+	kind: 'poster' | 'backdrop';
+}
+
+export interface ArtworkChoice extends Artwork {
+	aspect_ratio: number;
+	preview: string;
+	chosen: boolean;
+}
+
+export function listWorkArtwork(kind: Work['kind'], tmdbId: number): Promise<ArtworkChoice[]> {
+	return invoke('list_work_artwork', { kind, tmdbId });
+}
+
+/** Without `artwork`, goes back to TMDB's default poster. Returns what `getWorkPoster` now would. */
+export function setWorkArtwork(
+	kind: Work['kind'],
+	tmdbId: number,
+	artwork: Artwork | null
+): Promise<string | null> {
+	return invoke('set_work_artwork', { kind, tmdbId, artwork });
+}
+
 export interface MatchProgress {
 	done: number;
 	total: number;
