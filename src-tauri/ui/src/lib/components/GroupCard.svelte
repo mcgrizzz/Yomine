@@ -47,8 +47,7 @@
 	let open = $state(false);
 	let renaming = $state(false);
 
-	/** Saving can move this card, filter it out or remove it, which drops the focus. */
-	async function save(change: Promise<unknown>) {
+	async function saveAndRefocus(change: Promise<unknown>) {
 		const card = root;
 		const entry = card?.closest('li');
 		const neighbor = entry?.nextElementSibling ?? entry?.previousElementSibling;
@@ -99,7 +98,7 @@
 							value={group.name}
 							action="Save"
 							autofocus
-							onsave={(name) => (close(), void save(renameGroup(group.id, name)))}
+							onsave={(name) => (close(), void saveAndRefocus(renameGroup(group.id, name)))}
 							oncancel={close}
 						/>
 					</div>
@@ -108,7 +107,7 @@
 					<DeleteGroupButton
 						class="pop-item"
 						armedClass="pop-item btn-danger"
-						onconfirm={() => (close(), void save(deleteGroup(group.id)))}
+						onconfirm={() => (close(), void saveAndRefocus(deleteGroup(group.id)))}
 					/>
 				{/if}
 			{/snippet}

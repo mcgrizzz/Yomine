@@ -40,20 +40,19 @@
 
 	let card = $state<HTMLElement | null>(null);
 	let clickedHere = false;
-	let before: HarvestVideo[] = [];
+	let picksBeforeClick: HarvestVideo[] = [];
 	function onclick(e: MouseEvent) {
 		if ((e.target as HTMLElement).closest('button, input')) return;
 		if (e.detail > 1 || !action) return;
 		if (action === 'open') return onopen();
-		before = videos.filter((v) => $pickedVideos.has(v.path));
+		picksBeforeClick = videos.filter((v) => $pickedVideos.has(v.path));
 		pickVideos(videos, action === 'select');
 	}
-	/** The first click of the two changed the selection, unless it closed a menu over this card. */
 	function ondblclick(e: MouseEvent) {
 		if (!clickedHere || (e.target as HTMLElement).closest('button, input')) return;
 		if (action && action !== 'open') {
 			pickVideos(videos, false);
-			pickVideos(before, true);
+			pickVideos(picksBeforeClick, true);
 		}
 		onopen();
 	}
