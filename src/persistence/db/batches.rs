@@ -16,6 +16,9 @@ pub struct StoredBatch {
     pub run_ms: Option<i64>,
     pub auto: bool,
     pub collection: Option<String>,
+    /// The harvest it was mined in, which has a batch for each video.
+    pub session_id: Option<String>,
+    pub session_label: Option<String>,
     pub items: Vec<String>,
 }
 
@@ -42,7 +45,7 @@ pub fn read(conn: &Connection, id: &str) -> rusqlite::Result<Option<StoredBatch>
     let Some(mut batch) = conn
         .query_row(
             "SELECT b.started_at, b.finished_at, b.auto, b.path, s.fingerprint, coalesce(s.title, ''),
-                 b.collection, b.run_ms
+                 b.collection, b.run_ms, b.session_id, b.session_label
              FROM batches b JOIN sources s ON s.id = b.source_id WHERE b.id = ?1",
             params![id],
             |r| {
@@ -56,6 +59,8 @@ pub fn read(conn: &Connection, id: &str) -> rusqlite::Result<Option<StoredBatch>
                     fingerprint: r.get(4)?,
                     title: r.get(5)?,
                     collection: r.get(6)?,
+                    session_id: r.get(8)?,
+                    session_label: r.get(9)?,
                     items: Vec::new(),
                 })
             },
@@ -74,8 +79,9 @@ pub fn read(conn: &Connection, id: &str) -> rusqlite::Result<Option<StoredBatch>
 pub(super) fn put(conn: &Connection, batch: &StoredBatch) -> rusqlite::Result<i64> {
     let source = sources::id(conn, &batch.fingerprint)?;
     conn.execute(
-        "INSERT INTO batches (id, source_id, path, started_at, finished_at, auto, collection, run_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO batches (id, source_id, path, started_at, finished_at, auto, collection, run_ms,
+             session_id, session_label)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (id) DO UPDATE SET finished_at = excluded.finished_at, run_ms = excluded.run_ms",
         params![
             batch.id,
@@ -85,7 +91,9 @@ pub(super) fn put(conn: &Connection, batch: &StoredBatch) -> rusqlite::Result<i6
             batch.finished_at,
             batch.auto,
             batch.collection,
-            batch.run_ms
+            batch.run_ms,
+            batch.session_id,
+            batch.session_label
         ],
     )?;
     conn.execute("DELETE FROM batch_items WHERE batch_id = ?1", params![batch.id])?;
@@ -105,13 +113,6 @@ pub fn write(conn: &mut Connection, batch: &StoredBatch) -> rusqlite::Result<()>
     tx.commit()
 }
 
-pub fn save_latest(conn: &mut Connection, batch: &StoredBatch) -> rusqlite::Result<bool> {
-    if latest_id(conn, batch.collection.as_deref())?.as_deref() != Some(batch.id.as_str()) {
-        return Ok(false);
-    }
-    write(conn, batch).map(|_| true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,12 +128,14 @@ mod tests {
             run_ms: None,
             auto: false,
             collection: collection.map(Into::into),
+            session_id: None,
+            session_label: None,
             items: vec![r#"{"note":42}"#.into()],
         }
     }
 
     #[test]
-    fn each_profile_resumes_only_its_newest_batch() {
+    fn each_profile_has_its_own_newest_batch() {
         let (dir, mut conn) = super::super::tests::scratch("batches");
         write(&mut conn, &batch("legacy", 1, None)).unwrap();
         write(&mut conn, &batch("main", 2, Some("Main"))).unwrap();
@@ -144,8 +147,6 @@ mod tests {
         write(&mut conn, &batch("other", 3, Some("Other"))).unwrap();
 
         assert_eq!(latest_id(&conn, Some("Main")).unwrap().as_deref(), Some("main"));
-        assert!(save_latest(&mut conn, &batch("main", 2, Some("Main"))).unwrap());
-        assert!(!save_latest(&mut conn, &batch("legacy", 1, None)).unwrap());
         assert_eq!(latest_id(&conn, None).unwrap().as_deref(), Some("other"));
         drop(conn);
         std::fs::remove_dir_all(dir).unwrap();

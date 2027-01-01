@@ -125,5 +125,3 @@ export const openAutoModal = (): void => openSettings('scoring');
 export const reviewDialogOpen = writable(false);
 
 export const batchSummaryOpen = writable(false);
-export const batchHistoryOpen = writable(false);
-export const openBatchHistory = (): void => batchHistoryOpen.set(true);

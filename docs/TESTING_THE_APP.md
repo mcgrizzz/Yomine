@@ -107,9 +107,8 @@ After mining a word:
 
 ```bash
 $A click History
-$A click "css:.list .card"
 $A click "Undo batch"
-$A click "Delete notes"
+$A click "Delete 1 note from Anki?"
 $A wait "1 undone"
 $A sql "select term, deleted_at from notes"
 $A anki findNotes '{"query":"deck:*"}'

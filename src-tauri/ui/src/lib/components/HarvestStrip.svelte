@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { countBuckets } from '$lib/harvest';
+	import { countBuckets } from '$lib/batch';
 	import { groupedBy } from '$lib/library';
 	import {
 		harvestFilter,
@@ -69,15 +69,16 @@
 		const all = sum(planned);
 		const paths = new Set(entries.map((e) => e.video.path));
 		const cards = $poolFeed.filter((c) => paths.has(c.path));
-		const { created, incomplete, duplicate, failed, unconfirmed } = countBuckets(
-			cards,
+		const { created, incomplete, duplicate, failed, unconfirmed, deleted } = countBuckets(
+			cards.map((c) => c.item),
 			$poolRunning
 		);
 		const inAnki = created + incomplete + duplicate;
 		const toCheck = failed + incomplete + unconfirmed;
 		return {
 			fill: all > 0 ? cards.length / all : 0,
-			tone: all === 0 ? 'out' : toCheck === 0 ? 'done' : failed === cards.length ? 'bad' : 'warn',
+			tone:
+				deleted === all ? 'out' : toCheck === 0 ? 'done' : failed === cards.length ? 'bad' : 'warn',
 			text: all > 0 ? `${inAnki}/${all}` : '–',
 			tip: `${inAnki} of ${all} cards in Anki${toCheck ? `, ${toCheck} to check` : ''}`
 		};

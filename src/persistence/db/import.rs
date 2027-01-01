@@ -130,6 +130,8 @@ fn import_batch(conn: &Connection, batch: &Value, now: i64) -> rusqlite::Result<
         run_ms: None,
         auto: batch["auto"].as_bool().unwrap_or(false),
         collection: None,
+        session_id: None,
+        session_label: None,
         items: items.iter().map(Value::to_string).collect(),
     };
     let source = batches::put(conn, &stored)?;

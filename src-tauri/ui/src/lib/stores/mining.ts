@@ -131,3 +131,11 @@ export async function openInAnki(noteId: number): Promise<void> {
 		lastError.set({ title: 'Failed to open Anki', message: String(err), detail: null });
 	}
 }
+
+export async function openAllInAnki(noteIds: number[]): Promise<void> {
+	try {
+		await ipc.openNotesInAnki(noteIds);
+	} catch (err) {
+		lastError.set({ title: 'Open in Anki', message: String(err), detail: null });
+	}
+}

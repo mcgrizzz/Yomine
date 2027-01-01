@@ -24,6 +24,7 @@
 		localVideo,
 		miningMode,
 		ignoredLemmas,
+		lastBatch,
 		missingMedia,
 		mineSelection,
 		mineQueueState,
@@ -43,7 +44,7 @@
 		queuedMineOptions,
 		queueAdhoc,
 		queueWithEntry,
-		retryItemMedia,
+		retryItems,
 		selectedTerms,
 		setSelected,
 		setTableColumns,
@@ -703,7 +704,7 @@
 									disabled={$miningTerm !== null || $playerBusy}
 									title={busyReason ??
 										'Card is in Anki without audio or a screenshot — click to add them'}
-									onclick={() => void retryItemMedia(missing)}
+									onclick={() => $lastBatch && void retryItems($lastBatch, [missing], true)}
 								>
 									{$miningTerm === term.lemma_form ? '…' : '⚠'}
 								</button>

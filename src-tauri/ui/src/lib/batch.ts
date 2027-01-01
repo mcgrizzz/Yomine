@@ -16,6 +16,10 @@ export function sameSource(batch: BatchRecord, file: FileLoadResult | null): boo
 	);
 }
 
+/** A harvest's batch names its video; another is retried from its open file. */
+export const canRetry = (batch: BatchRecord, file: FileLoadResult | null): boolean =>
+	Boolean(batch.video) || sameSource(batch, file);
+
 export type BatchStatus = 'Interrupted' | 'Stopped early' | 'Undone' | 'Partly undone' | 'Complete';
 
 export function batchStatus(batch: BatchRecord): BatchStatus {
@@ -44,12 +48,88 @@ export function recordsNow(outcome: BatchOutcome): boolean {
 	return mediaParts(outcome).some((p) => p === 'pending' || p === 'failed');
 }
 
+/** What became of a card. `unconfirmed` may or may not be in Anki. */
+export type Bucket = keyof typeof BUCKETS;
+export const BUCKETS = {
+	created: 'Created',
+	incomplete: 'Created, media missing',
+	duplicate: 'Already in Anki',
+	failed: 'Failed',
+	unconfirmed: 'Check in Anki',
+	unattempted: 'Not mined',
+	deleted: 'Undone'
+};
+export const bucketCount = (bucket: Bucket): string =>
+	BUCKETS[bucket][0].toLowerCase() + BUCKETS[bucket].slice(1);
+export const BUCKET_ORDER = Object.keys(BUCKETS) as Bucket[];
+
+const TONES: Partial<Record<Bucket, string>> = {
+	created: 'success',
+	incomplete: 'warning',
+	failed: 'danger',
+	unconfirmed: 'warning'
+};
+export const toneOf = (bucket: Bucket): string => `var(--${TONES[bucket] ?? 'text-muted'})`;
+
+export function bucketOf(outcome: BatchOutcome, running = false): Bucket {
+	switch (outcome.status) {
+		case 'created':
+			if (running && mediaParts(outcome).includes('pending')) return 'created';
+			return lacksMedia(outcome) ? 'incomplete' : 'created';
+		case 'attempting':
+			return 'unconfirmed';
+		default:
+			return outcome.status;
+	}
+}
+
+export function countBuckets(items: BatchItem[], running = false): Record<Bucket, number> {
+	const counts = Object.fromEntries(BUCKET_ORDER.map((b) => [b, 0])) as Record<Bucket, number>;
+	for (const item of items) counts[bucketOf(item.outcome, running)]++;
+	return counts;
+}
+
+export function outcomeText(outcome: BatchOutcome, running = false): string {
+	const bucket = bucketOf(outcome, running);
+	if (outcome.status === 'failed') return outcome.error.message;
+	if (bucket === 'incomplete' && outcome.status === 'created' && outcome.error)
+		return `${BUCKETS.incomplete}: ${outcome.error.message}`;
+	if (bucket === 'unconfirmed')
+		return 'Check in Anki: it never confirmed this card, so it may or may not be there';
+	if (running && mediaParts(outcome).includes('pending')) return 'Created, media next';
+	return BUCKETS[bucket];
+}
+
+/** Certainly not in Anki, so making it can't add it twice. */
+export const isNotMade = ({ status }: BatchOutcome): boolean =>
+	status === 'failed' || status === 'unattempted';
+
 export function retryIndices(batch: BatchRecord, media = false): number[] {
 	return batch.items.flatMap((item, index) => {
 		const o = item.outcome;
-		const retry = media ? lacksMedia(o) : o.status === 'failed' || o.status === 'unattempted';
+		const retry = media ? lacksMedia(o) : isNotMade(o);
 		return retry ? [index] : [];
 	});
+}
+
+export const createdIds = (items: BatchItem[]): number[] =>
+	items.flatMap(({ outcome }) => (outcome.status === 'created' ? [outcome.note_id] : []));
+
+/** A harvest, or a batch mined on its own. */
+export interface HistoryEntry {
+	id: string;
+	/** Oldest first. */
+	batches: BatchRecord[];
+}
+
+/** `batches` is newest first, and so are the entries. */
+export function historyEntries(batches: BatchRecord[]): HistoryEntry[] {
+	const entries = new Map<string, BatchRecord[]>();
+	for (const batch of batches) {
+		const id = batch.session_id ?? batch.id;
+		entries.set(id, [batch, ...(entries.get(id) ?? [])]);
+	}
+	return [...entries].map(([id, batches]) => ({ id, batches }));
 }
 
 export function needsReview(batch: BatchRecord): boolean {

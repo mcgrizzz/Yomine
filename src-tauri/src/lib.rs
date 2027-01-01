@@ -154,7 +154,7 @@ pub fn run() {
             batches::is_media_processed,
             batches::mark_media_processed,
             batches::finish_batch,
-            batches::undo_batch,
+            batches::undo_batches,
             commands::mining::get_mined_state,
             commands::mining::get_yomitan_status,
             commands::mining::render_definition,

@@ -2,7 +2,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { writable } from 'svelte/store';
 import type * as ipc from '$lib/ipc';
 
-export type View = 'library' | 'file' | 'harvest';
+export type View = 'library' | 'file' | 'harvest' | 'history';
 /** The view asked for; `shownView` falls back to the Library when it has nothing to show. */
 export const activeView = writable<View>('library');
 

@@ -1,15 +1,24 @@
 <script lang="ts">
-	import { BUCKETS, bucketOf, countBuckets, type Bucket, type FeedCard } from '$lib/harvest';
-	import { openNotesInAnki, type BatchItem } from '$lib/ipc';
-	import { mediaParts } from '$lib/batch';
+	import {
+		BUCKET_ORDER,
+		bucketCount,
+		BUCKETS,
+		bucketOf,
+		countBuckets,
+		createdIds,
+		outcomeText,
+		toneOf,
+		type Bucket
+	} from '$lib/batch';
+	import type { FeedCard } from '$lib/harvest';
 	import { plural } from '$lib/plural';
 	import { termIn } from '$lib/pool';
 	import {
 		activeView,
 		harvestFilter,
-		lastError,
 		mineQueueState,
-		openBatchHistory,
+		openAllInAnki,
+		openHistory,
 		openInAnki,
 		poolEntries,
 		poolFeed,
@@ -26,15 +35,18 @@
 	import Icon from './Icon.svelte';
 	import LinePreview from './LinePreview.svelte';
 
-	const ORDER = Object.keys(BUCKETS) as Bucket[];
-
 	let tab = $state<Bucket | null>(null);
 	let openId = $state<string | null>(null);
 
 	const run = $derived($poolRun);
 	const planned = $derived(run?.picks.length ?? 0);
 	const done = $derived($poolFeed.length);
-	const counts = $derived(countBuckets($poolFeed, $poolRunning));
+	const counts = $derived(
+		countBuckets(
+			$poolFeed.map((c) => c.item),
+			$poolRunning
+		)
+	);
 	const made = $derived(counts.created + counts.incomplete);
 	const kindOf = (card: FeedCard) => bucketOf(card.item.outcome, $poolRunning);
 
@@ -75,37 +87,11 @@
 			title: videos.get([...row.videos][0])?.showTitle ?? key,
 			videos: row.videos.size,
 			picked: row.picked,
-			counts: countBuckets(row.cards, false),
+			counts: countBuckets(row.cards.map((c) => c.item)),
 			untouched: row.picked - row.cards.length
 		}));
 	});
-	const used = $derived(ORDER.filter((b) => b === 'created' || counts[b] > 0));
-
-	function outcomeText({ outcome }: BatchItem): string {
-		switch (outcome.status) {
-			case 'created':
-				if ($poolRunning && mediaParts(outcome).includes('pending')) return 'Created, media next';
-				if (bucketOf(outcome, false) === 'created') return 'Created';
-				return `${BUCKETS.incomplete}${outcome.error ? `: ${outcome.error.message}` : ''}`;
-			case 'failed':
-				return outcome.error.message;
-			case 'duplicate':
-				return BUCKETS.duplicate;
-			default:
-				return 'Check in Anki: it never confirmed this card, so it may or may not be there';
-		}
-	}
-
-	async function openCreated() {
-		const ids = $poolFeed.flatMap(({ item: { outcome } }) =>
-			outcome.status === 'created' ? [outcome.note_id] : []
-		);
-		try {
-			await openNotesInAnki(ids);
-		} catch (err) {
-			lastError.set({ title: 'Open in Anki', message: String(err), detail: null });
-		}
-	}
+	const used = $derived(BUCKET_ORDER.filter((b) => b === 'created' || counts[b] > 0));
 
 	const clock = (at: number) => new Date(at).toLocaleTimeString();
 </script>
@@ -119,17 +105,17 @@
 		aria-valuemax={planned}
 		aria-valuenow={done}
 	>
-		{#each ORDER as bucket (bucket)}
-			<span class={bucket} style:flex-grow={counts[bucket]}></span>
+		{#each BUCKET_ORDER as bucket (bucket)}
+			<span style:--tone={toneOf(bucket)} style:flex-grow={counts[bucket]}></span>
 		{/each}
 		<span style:flex-grow={planned - done}></span>
 	</div>
 	<div class="stats">
 		<span><strong>{done} / {planned}</strong> {$poolRunning ? 'done' : 'finished'}</span>
 		{#each used as bucket (bucket)}
-			<span class="toned {bucket}"
+			<span class="toned" style:--tone={toneOf(bucket)}
 				><strong>{counts[bucket]}</strong>
-				{BUCKETS[bucket][0].toLowerCase() + BUCKETS[bucket].slice(1)}</span
+				{bucketCount(bucket)}</span
 			>
 		{/each}
 		{#if !$poolRunning && $poolUntouched.length > 0}
@@ -156,7 +142,10 @@
 	</p>
 {:else}
 	<div class="after">
-		<button class="btn-primary" disabled={made === 0} onclick={() => void openCreated()}
+		<button
+			class="btn-primary"
+			disabled={made === 0}
+			onclick={() => void openAllInAnki(createdIds($poolFeed.map((c) => c.item)))}
 			>Open created in Anki ({made})</button
 		>
 		{#if $poolUntouched.length > 0}
@@ -164,7 +153,11 @@
 				>Review untouched ({$poolUntouched.length})</button
 			>
 		{/if}
-		<button class="btn-ghost" onclick={openBatchHistory}>Batch history…</button>
+		{#if run}
+			<button class="btn-ghost" onclick={() => openHistory(run.session.id)}
+				>Retry or undo in History</button
+			>
+		{/if}
 		<button class="btn-ghost" onclick={() => activeView.set('library')}>Back to Library</button>
 	</div>
 	<HarvestFailures />
@@ -218,10 +211,11 @@
 			{@const pick = picks.get(card.item.key)}
 			{@const file = files.get(card.path)}
 			{@const video = videos.get(card.path)}
-			{@const kind = kindOf(card)}
+			{@const outcome = card.item.outcome}
 			<li>
 				<button
-					class="card {kind}"
+					class="card"
+					style:--tone={toneOf(kindOf(card))}
 					aria-pressed={openId === card.id}
 					onclick={() => (openId = openId === card.id ? null : card.id)}
 				>
@@ -234,8 +228,8 @@
 						>{#if pick && file}<HarvestSentence {file} {pick} />{:else}{card.item
 								.sentence}{/if}</span
 					>
-					<span class="outcome truncate" title={outcomeText(card.item)}
-						>{outcomeText(card.item)}</span
+					<span class="outcome truncate" title={outcomeText(outcome, $poolRunning)}
+						>{outcomeText(outcome, $poolRunning)}</span
 					>
 					<span class="episode truncate" title="{video?.showTitle} {video?.label}"
 						>{shows.length > 1 ? `${video?.showTitle} ` : ''}{video?.label}</span
@@ -260,7 +254,7 @@
 		{@const term = file && termIn(file, card.item.key)}
 		{@const pick = picks.get(card.item.key)}
 		{@const outcome = card.item.outcome}
-		<aside class={kindOf(card)} aria-label="Card">
+		<aside style:--tone={toneOf(kindOf(card))} aria-label="Card">
 			<header>
 				<span class="big" lang="ja"
 					><Furigana surface={card.item.lemma} reading={term?.lemma_reading ?? ''} /></span
@@ -269,7 +263,7 @@
 					><Icon name="x" /></button
 				>
 			</header>
-			<p class="outcome">{outcomeText(card.item)}</p>
+			<p class="outcome">{outcomeText(outcome, $poolRunning)}</p>
 			{#if file && !$poolRunning}
 				<LinePreview video={file.path} cue={card.item.timestamp} />
 			{:else if card.preview}
@@ -319,19 +313,6 @@
 	.track span {
 		flex-basis: 0;
 		transition: flex-grow 0.3s;
-	}
-	.created {
-		--tone: var(--success);
-	}
-	.incomplete,
-	.unconfirmed {
-		--tone: var(--warning);
-	}
-	.duplicate {
-		--tone: var(--text-muted);
-	}
-	.failed {
-		--tone: var(--danger);
 	}
 	.track span,
 	.dot {

@@ -2,7 +2,6 @@
 	import { fade } from 'svelte/transition';
 	import Modal from './Modal.svelte';
 	import { mediaParts } from '$lib/batch';
-	import type { BatchRecord } from '$lib/ipc';
 	import {
 		cancelQueue,
 		PREVIEW_SLOTS,
@@ -13,11 +12,10 @@
 
 	interface Props {
 		progress: BatchProgress;
-		batch: BatchRecord | null;
 		previews: (BatchPreview | null)[];
 	}
 
-	let { progress, batch, previews }: Props = $props();
+	let { progress, previews }: Props = $props();
 
 	const slots = $derived(Array.from({ length: PREVIEW_SLOTS }, (_, i) => previews[i] ?? null));
 	const latest = $derived(
@@ -46,7 +44,7 @@
 		return `About ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} left`;
 	});
 	const counts = $derived.by(() => {
-		const outcomes = batch?.items.map((i) => i.outcome) ?? [];
+		const outcomes = progress.batch.items.map((i) => i.outcome);
 		const parts = creating
 			? [
 					[outcomes.filter((o) => o.status === 'duplicate').length, 'already in Anki'],

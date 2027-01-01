@@ -11,7 +11,6 @@
 		harvestStage,
 		harvestUnmined,
 		languageToolsStatus,
-		lastBatch,
 		lastError,
 		library,
 		mediaMatch,
@@ -20,7 +19,6 @@
 		openAnalyzerModal,
 		openAndProcessFile,
 		openAsbplayerModal,
-		openBatchHistory,
 		openDataFolder,
 		openedGroup,
 		openedItem,
@@ -172,9 +170,8 @@
 		>
 		<button
 			class="tab"
-			title="The cards of past batches"
-			disabled={!$lastBatch}
-			onclick={openBatchHistory}>History</button
+			aria-current={$shownView === 'history' ? 'page' : undefined}
+			onclick={() => activeView.set('history')}>History</button
 		>
 		{#if $fileResult || (harvest && $shownView !== 'harvest')}
 			<span class="nav-sep" aria-hidden="true"></span>

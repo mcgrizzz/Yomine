@@ -16,7 +16,7 @@ pub mod sources;
 pub mod works;
 
 pub const DB_FILE: &str = "yomine.db";
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 const SCHEMA: &str = "
 CREATE TABLE works (
@@ -196,6 +196,10 @@ pub fn open(path: &Path, json_dir: &Path) -> rusqlite::Result<Connection> {
                  ON episodes(work_id, season, number);",
         )?;
     }
+    if version < 6 {
+        add_column(&tx, "batches", "session_id", "TEXT")?;
+        add_column(&tx, "batches", "session_label", "TEXT")?;
+    }
     if version < 1 {
         import::import_json(&tx, json_dir)?;
         import::import_anki_caches(&tx, json_dir)?;
@@ -286,6 +290,27 @@ pub(crate) mod tests {
         assert_eq!(count(&upgraded, "SELECT count(*) FROM batch_items"), 6);
         assert_eq!(count(&upgraded, "SELECT count(*) FROM notes WHERE batch_id = 'first'"), 1);
         drop((new, upgraded));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn batches_from_before_sessions_stay_on_their_own() {
+        let (dir, conn) = scratch("sessions");
+        conn.execute_batch(
+            "ALTER TABLE batches DROP COLUMN session_id;
+             ALTER TABLE batches DROP COLUMN session_label;
+             INSERT INTO sources (id, fingerprint) VALUES (1, 'ep1');
+             INSERT INTO batches (id, source_id, path, started_at, auto) VALUES ('old', 1, '', 1, 1);
+             INSERT INTO batch_items VALUES ('old', 0, '{}');
+             PRAGMA user_version = 5;",
+        )
+        .unwrap();
+        drop(conn);
+
+        let conn = open(&dir.join(DB_FILE), &dir).unwrap();
+        let old = batches::read(&conn, "old").unwrap().unwrap();
+        assert_eq!((old.session_id, old.session_label, old.items.len()), (None, None, 1));
+        drop(conn);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

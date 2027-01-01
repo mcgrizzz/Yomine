@@ -3,7 +3,6 @@
 	import BatchPauseDialog from './BatchPauseDialog.svelte';
 	import BatchProgressDialog from './BatchProgressDialog.svelte';
 	import BatchSummary from './BatchSummary.svelte';
-	import BatchHistory from './BatchHistory.svelte';
 	import {
 		batchPause,
 		batchPreviews,
@@ -16,15 +15,12 @@
 		resumeBatch,
 		selectBatchTarget
 	} from '$lib/stores/batches';
-	import { batchHistoryOpen, batchSummaryOpen } from '$lib/stores/modals';
+	import { batchSummaryOpen } from '$lib/stores/modals';
 	import { poolRunning } from '$lib/stores/mining';
-	import type { BatchRecord } from '$lib/ipc';
+	import { countBuckets } from '$lib/batch';
+	import { plural } from '$lib/plural';
 
 	const NARROW = 'min(30rem, calc(100vw - 2rem))';
-
-	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-	const count = (batch: BatchRecord, statuses: string[]) =>
-		batch.items.filter((i) => statuses.includes(i.outcome.status)).length;
 </script>
 
 {#if $batchTarget}
@@ -74,8 +70,8 @@
 	</Modal>
 {:else if $batchReplace}
 	{@const previous = $batchReplace}
-	{@const unchecked = count(previous, ['attempting'])}
-	{@const notCreated = count(previous, ['unattempted', 'failed'])}
+	{@const counts = countBuckets(previous.items)}
+	{@const notCreated = counts.failed + counts.unattempted}
 	<Modal
 		title="Start a new batch?"
 		width={NARROW}
@@ -87,13 +83,15 @@
 			<ul>
 				{#if previous.finished_at === null}<li>It stopped before finishing.</li>{/if}
 				{#if notCreated > 0}<li>{plural(notCreated, 'card')} weren't created.</li>{/if}
-				{#if unchecked > 0}
-					<li>{plural(unchecked, 'card')} may or may not be in Anki; check before mining again.</li>
+				{#if counts.unconfirmed > 0}
+					<li>
+						{plural(counts.unconfirmed, 'card')} may or may not be in Anki; check before mining again.
+					</li>
 				{/if}
 			</ul>
 			<p>
-				After you start a new one, the last batch can't be retried or undone. It stays listed under
-				History in the top bar.
+				After you start a new one, you can still retry or undo the last batch under History in the
+				top bar.
 			</p>
 		</div>
 		{#snippet footer()}
@@ -114,11 +112,9 @@
 		onchoose={resumeBatch}
 	/>
 {:else if $mineQueueState && !$poolRunning}
-	<BatchProgressDialog progress={$mineQueueState} batch={$lastBatch} previews={$batchPreviews} />
+	<BatchProgressDialog progress={$mineQueueState} previews={$batchPreviews} />
 {:else if $batchSummaryOpen && $lastBatch}
 	<BatchSummary batch={$lastBatch} onclose={() => batchSummaryOpen.set(false)} />
-{:else if $batchHistoryOpen}
-	<BatchHistory />
 {/if}
 
 <style>
