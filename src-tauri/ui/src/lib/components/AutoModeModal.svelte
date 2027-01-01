@@ -2,17 +2,9 @@
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
 	import { DEFAULT_HORIZON, frequencyPoints, pickPoints, POS_ALIASES } from '$lib/autopick';
 	import type { AutoMine } from '$lib/ipc';
-	import Modal from './Modal.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import Icon from './Icon.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
-	import {
-		autoModalOpen,
-		defaultSettings,
-		knowledge,
-		posCatalog,
-		setAutoMine,
-		settings
-	} from '$lib/stores';
+	import { defaultSettings, knowledge, posCatalog, setAutoMine, settings } from '$lib/stores';
 
 	const JLPT_LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'];
 	const SKIP_REASONS: { key: keyof AutoMine['skip']; label: string; example: string }[] = [
@@ -44,7 +36,7 @@
 	});
 
 	const form = settingsDraft<AutoMine>({
-		open: autoModalOpen,
+		page: 'scoring',
 		initial: {
 			stop: 'count',
 			limit: 1,
@@ -113,7 +105,7 @@
 	);
 
 	async function save() {
-		if (await setAutoMine(draft)) autoModalOpen.set(false);
+		if (await setAutoMine(draft)) form.close();
 	}
 
 	function restoreDefault() {
@@ -121,13 +113,16 @@
 	}
 </script>
 
-<Modal
-	open={$autoModalOpen}
+<SettingsPage
 	title="Scoring & Skip"
-	width="min(680px, 94%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	invalid={!valid}
+	onsave={save}
+	restore={{
+		label: 'Reset Scoring & Skip',
+		title: 'Restore cards per video, scoring and skipping to their defaults.',
+		run: restoreDefault
+	}}
 >
 	<div class="body">
 		<p class="intro">
@@ -356,21 +351,7 @@
 			</p>
 		{/if}
 	</div>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			invalid={!valid}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset Scoring & Skip',
-				title: 'Restore cards per video, scoring and skipping to their defaults.',
-				run: restoreDefault
-			}}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.body {

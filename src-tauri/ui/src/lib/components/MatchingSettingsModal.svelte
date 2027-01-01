@@ -1,23 +1,16 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import { hasBuiltinTmdbKey } from '$lib/ipc';
-	import {
-		defaultSettings,
-		matchingModalOpen,
-		openExternal,
-		saveShowMatching,
-		settings
-	} from '$lib/stores';
+	import { defaultSettings, openExternal, saveShowMatching, settings } from '$lib/stores';
 
 	let builtin = $state(true);
 	void hasBuiltinTmdbKey().then((has) => (builtin = has));
 
 	const form = settingsDraft({
-		open: matchingModalOpen,
+		page: 'matching',
 		initial: { key: '', matching: true },
 		load: () =>
 			$settings ? { key: $settings.tmdb_api_key, matching: $settings.tmdb_matching } : undefined
@@ -26,12 +19,12 @@
 
 	let ownKey = $state(false);
 	$effect(() => {
-		if ($matchingModalOpen) untrack(() => (ownKey = !!$settings?.tmdb_api_key));
+		if (form.open) untrack(() => (ownKey = !!$settings?.tmdb_api_key));
 	});
 
 	async function save() {
 		if (!(await saveShowMatching(draft.key, draft.matching))) return;
-		matchingModalOpen.set(false);
+		form.close();
 	}
 
 	function restoreDefault() {
@@ -40,13 +33,15 @@
 	}
 </script>
 
-<Modal
-	open={$matchingModalOpen}
+<SettingsPage
 	title="Show matching"
-	width="min(460px, 92%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	onsave={save}
+	restore={{
+		label: 'Reset Show Matching Settings',
+		title: 'Turn automatic matching back on and clear your own API key.',
+		run: restoreDefault
+	}}
 >
 	<div class="body">
 		<SettingsSection title="Automatic matching">
@@ -105,20 +100,7 @@
 			</details>
 		</SettingsSection>
 	</div>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset Show Matching Settings',
-				title: 'Turn automatic matching back on and clear your own API key.',
-				run: restoreDefault
-			}}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.body {

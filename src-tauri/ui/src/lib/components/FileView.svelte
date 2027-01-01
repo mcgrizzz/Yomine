@@ -19,7 +19,7 @@
 		mediaMatch,
 		miningMode,
 		mpvLocatePrompt,
-		openPosModal,
+		openSettings,
 		pairVideo,
 		playerStatus,
 		posCatalog,
@@ -276,7 +276,9 @@
 				<div class="landing-actions">
 					<button class="btn-primary" onclick={clearTableFilters}>Clear filters</button>
 					{#if posNarrowed}
-						<button class="btn-secondary" onclick={openPosModal}> Part of Speech Filters… </button>
+						<button class="btn-secondary" onclick={() => openSettings('pos')}>
+							Part of Speech Filters…
+						</button>
 					{/if}
 					{#if $autoSkippedCount > 0 && !$showAutoSkipped}
 						<button class="btn-secondary" onclick={() => setShowAutoSkipped(true)}>
