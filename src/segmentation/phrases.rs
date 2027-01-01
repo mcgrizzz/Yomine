@@ -3,7 +3,6 @@ use super::{
     tokenizer::{
         phrase_candidate,
         phrase_endpoint_ok,
-        PhraseMode,
     },
     unidic_tags::UnidicTag,
     word::{
@@ -101,7 +100,7 @@ pub(super) fn judge(ctx: &Context, start: usize, end: usize) -> Result<Phrase, R
     if ctx.facts[start].appearance_sou {
         return Err(Rejected::AppearanceSou);
     }
-    let (mut phrase, frequency) = phrase_candidate(subrange, ctx.manager, PhraseMode::Production);
+    let (mut phrase, frequency) = phrase_candidate(subrange, ctx.manager);
     if frequency.is_none() {
         return Err(Rejected::Unranked);
     }

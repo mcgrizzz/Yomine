@@ -37,6 +37,17 @@ impl<'a> SortedIndex<'a> {
             self.data.get(value..value.checked_add(value_len)?)?,
         ))
     }
+    pub(super) fn has_prefix(&self, prefix: &[u8]) -> bool {
+        let (mut low, mut high) = (0, self.count);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            match self.record(mid) {
+                Some((key, _)) if key < prefix => low = mid + 1,
+                _ => high = mid,
+            }
+        }
+        self.record(low).is_some_and(|(key, _)| key.starts_with(prefix))
+    }
     pub(super) fn lookup(&self, key: &[u8]) -> Option<&'a [u8]> {
         let (mut low, mut high) = (0, self.count);
         while low < high {

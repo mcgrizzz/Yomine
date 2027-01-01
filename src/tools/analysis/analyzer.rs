@@ -12,12 +12,15 @@ use std::{
     sync::{
         atomic::{
             AtomicBool,
+            AtomicUsize,
             Ordering,
         },
         Arc,
+        Mutex,
     },
 };
 
+use vibrato::Tokenizer;
 use wana_kana::{
     ConvertJapanese,
     IsJapaneseStr,
@@ -29,10 +32,10 @@ use zip::{
 
 use crate::{
     core::{
+        models::SourceFileType,
         utils::NormalizeLongVowel,
-        LanguageTools,
+        Sentence,
         SourceFile,
-        Term,
         YomineError,
     },
     dictionary::{
@@ -41,10 +44,7 @@ use crate::{
         JsonFrequencyData,
     },
     parser,
-    segmentation::tokenizer::{
-        batch_deinflect_terms,
-        extract_words_for_frequency,
-    },
+    tools::analysis::word_counter::WordCounter,
 };
 
 #[derive(Debug, Clone)]
@@ -55,170 +55,80 @@ pub struct FrequencyAnalysisResult {
     pub skipped_files: Vec<(String, String)>,
 }
 
-fn should_exclude_token(lemma_form: &str) -> bool {
-    if lemma_form.trim().is_empty() {
-        return true;
-    }
-
-    if !lemma_form.is_japanese() {
-        return true;
-    }
-
-    const EXCLUDED_TOKENS: &[&str] = &[
-        "。", "｡", "、", "！", "？", "‼", "⁉", "・", "･", "…", "～", "〜", "ー", "「", "」", "『",
-        "』", "【", "】", "（", "）", "｟", "｠", "《", "》", "(", ")", "[", "]", "{", "}", ",",
-        ".", "!", "?", ";", ":", "\"", "'", "`", "´", "“", "”", "-", "–", "—", "―", "_", "＿", "/",
-        "\\", "|", "｜", "*", "＊", "※", "☆", "★", "♪", "♬", "♫", "♩", "→", "←", "↑", "↓", "➡",
-        "⇒", "○", "●", "◯", "◎", "□", "■", "◆", "◇", "△", "▲", "▽", "▼", "　", "＃", "#", "&",
-        "＆", "@", "＠", "+", "＋", "=", "＝", "<", ">", "＜", "＞", "≪", "≫", "%", "％", "$",
-        "￥", "¥", "°", "℃", "℉", "〒", "§",
-    ];
-
-    EXCLUDED_TOKENS.contains(&lemma_form)
-}
-
 pub fn analyze_files(
     file_paths: Vec<PathBuf>,
-    language_tools: &LanguageTools,
+    tokenizer: &Tokenizer,
     progress_callback: Option<Box<dyn Fn(usize, String, u64) + Send + Sync>>,
     cancel_flag: Option<Arc<AtomicBool>>,
 ) -> Result<FrequencyAnalysisResult, YomineError> {
-    let total_files = file_paths.len();
-    let mut global_surface_frequencies: HashMap<(String, String), u32> = HashMap::new();
-    let mut unique_terms: HashMap<(String, String), Term> = HashMap::new();
-    let mut total_terms = 0;
-    let mut skipped_files: Vec<(String, String)> = Vec::new();
+    let cancelled = || cancel_flag.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed));
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(0);
+    let skipped = Mutex::new(Vec::new());
 
-    for (idx, file_path) in file_paths.iter().enumerate() {
-        if let Some(ref flag) = cancel_flag {
-            if flag.load(Ordering::Relaxed) {
-                return Err(YomineError::Custom("Analysis cancelled by user".to_string()));
-            }
-        }
-
-        let file_path_str = file_path.to_string_lossy().to_string();
-        let file_name =
-            file_path.file_name().and_then(|n| n.to_str()).unwrap_or("Unknown").to_string();
-
-        let file_size = std::fs::metadata(file_path).ok().map(|m| m.len()).unwrap_or(0);
-
-        if let Some(ref callback) = progress_callback {
-            callback(idx + 1, file_name.clone(), file_size);
-        }
-
-        let source_file = SourceFile {
-            id: idx as u32,
-            source: None,
-            file_type: crate::core::models::SourceFileType::from_extension(&file_path_str),
-            title: file_name.clone(),
-            creator: None,
-            original_file: file_path_str,
-            epub_chapters: None,
-            epub_label: None,
-        };
-
-        let mut sentences = match parser::read(&source_file) {
-            Ok(s) => s,
-            Err(e) => {
-                skipped_files.push((file_name.clone(), e.to_string()));
-                if let Some(ref callback) = progress_callback {
-                    callback(idx + 1, format!("⚠ Skipped {}: {}", file_name, e), 0);
+    // One counter per thread, because what it learns about a word serves every later file.
+    let counted = rayon::broadcast(|_| {
+        let mut worker = tokenizer.new_worker();
+        let mut counter = WordCounter::default();
+        while !cancelled() {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(path) = file_paths.get(index) else { break };
+            let mut message =
+                path.file_name().and_then(|n| n.to_str()).unwrap_or("Unknown").to_string();
+            match read_sentences(index, path) {
+                Ok(sentences) => {
+                    for sentence in &sentences {
+                        counter.add(&mut worker, &sentence.text);
+                    }
                 }
-                continue;
+                Err(e) => {
+                    skipped.lock().unwrap().push((index, message.clone(), e.to_string()));
+                    message = format!("⚠ Skipped {message}: {e}");
+                }
             }
-        };
-
-        if sentences.is_empty() {
-            continue;
-        }
-
-        let file_terms = extract_words_for_frequency(
-            &language_tools.tokenizer,
-            &mut sentences,
-            &language_tools.frequency_manager,
-            None,
-        );
-
-        let mut file_surface_frequencies: HashMap<(String, String), u32> = HashMap::new();
-
-        for term in file_terms {
-            if should_exclude_token(&term.surface_form) {
-                continue;
-            }
-
-            use crate::segmentation::word::POS;
-            if matches!(term.part_of_speech, POS::Onomatopoeia | POS::Number) {
-                continue;
-            }
-
-            total_terms += 1;
-
-            let main_key = (term.surface_form.clone(), term.surface_reading.clone());
-            *file_surface_frequencies.entry(main_key.clone()).or_insert(0) += 1;
-            unique_terms.entry(main_key).or_insert(term.clone());
-
-            if !term.full_segment.is_empty() && term.full_segment != term.surface_form {
-                let full_key = (term.full_segment.clone(), term.full_segment_reading.clone());
-                *file_surface_frequencies.entry(full_key.clone()).or_insert(0) += 1;
-
-                let mut full_term = term.clone();
-                full_term.surface_form = term.full_segment.clone();
-                full_term.surface_reading = term.full_segment_reading.clone();
-                unique_terms.entry(full_key).or_insert(full_term);
+            if let Some(callback) = &progress_callback {
+                let size = std::fs::metadata(path).map_or(0, |m| m.len());
+                let mut done = done.lock().unwrap();
+                *done += 1;
+                callback(*done, message, size);
             }
         }
-
-        for (key, count) in file_surface_frequencies {
-            *global_surface_frequencies.entry(key).or_insert(0) += count;
-        }
-    }
-
-    if global_surface_frequencies.is_empty() {
-        return Err(YomineError::Custom("No terms found in any of the files".to_string()));
-    }
-
-    if let Some(ref flag) = cancel_flag {
-        if flag.load(Ordering::Relaxed) {
-            return Err(YomineError::Custom("Analysis cancelled by user".to_string()));
-        }
-    }
-
-    if let Some(ref callback) = progress_callback {
-        callback(
-            total_files,
-            format!("Deinflecting {} unique surface forms...", unique_terms.len()),
-            0,
-        );
-    }
-
-    let terms_vec: Vec<Term> = unique_terms.into_values().collect();
-    let deinflection_map = batch_deinflect_terms(&terms_vec, &language_tools.frequency_manager);
-
-    if let Some(ref callback) = progress_callback {
-        callback(total_files, "Merging counts by deinflected forms...".to_string(), 0);
+        counter.finish()
+    });
+    if cancelled() {
+        return Err(YomineError::Custom("Analysis cancelled by user".to_string()));
     }
 
     let mut frequencies: HashMap<(String, Option<String>), u32> = HashMap::new();
-
-    for ((surface_form, surface_reading), count) in global_surface_frequencies {
-        let (lemma_form, lemma_reading) = deinflection_map
-            .get(&(surface_form.clone(), surface_reading.clone()))
-            .cloned()
-            .unwrap_or((surface_form, surface_reading));
-
-        let reading = if lemma_form.as_str().is_kana() { None } else { Some(lemma_reading) };
-
-        let key = (lemma_form, reading);
-        *frequencies.entry(key).or_insert(0) += count;
+    for ((form, reading), count) in counted.into_iter().flatten() {
+        let reading = (!form.as_str().is_kana()).then_some(reading);
+        *frequencies.entry((form, reading)).or_default() += count;
+    }
+    if frequencies.is_empty() {
+        return Err(YomineError::Custom("No terms found in any of the files".to_string()));
     }
 
-    let unique_terms_count = frequencies.len();
-
+    let mut skipped = skipped.into_inner().unwrap();
+    skipped.sort();
     Ok(FrequencyAnalysisResult {
+        total_terms: frequencies.values().map(|&count| count as usize).sum(),
+        unique_terms: frequencies.len(),
         frequencies,
-        total_terms,
-        unique_terms: unique_terms_count,
-        skipped_files,
+        skipped_files: skipped.into_iter().map(|(_, name, error)| (name, error)).collect(),
+    })
+}
+
+fn read_sentences(index: usize, path: &Path) -> Result<Vec<Sentence>, YomineError> {
+    let path = path.to_string_lossy().to_string();
+    parser::read(&SourceFile {
+        id: index as u32,
+        source: None,
+        file_type: SourceFileType::from_extension(&path),
+        title: path.clone(),
+        creator: None,
+        original_file: path,
+        epub_chapters: None,
+        epub_label: None,
     })
 }
 

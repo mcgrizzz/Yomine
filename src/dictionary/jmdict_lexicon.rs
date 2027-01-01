@@ -20,6 +20,18 @@ fn lookup(key: String) -> Option<&'static [u8]> {
     bundled().lookup(key.as_bytes())
 }
 
+pub(crate) fn starts_any(form: &str) -> bool {
+    let index = bundled();
+    let hit = |kind: &str, form: &str| {
+        let normal = form.normalize_long_vowel();
+        index.has_prefix(format!("{kind}\t{form}").as_bytes())
+            || (normal != form && index.has_prefix(format!("{kind}\t{normal}").as_bytes()))
+    };
+    let width = ascii_width(form);
+    let folded = fold_katakana(&width);
+    hit("p", form) || hit("w", &width) || (folded != width && hit("w", &folded))
+}
+
 pub(crate) fn is_phrase(form: &str) -> bool {
     lookup(format!("p\t{}", form.normalize_long_vowel())).is_some()
 }
