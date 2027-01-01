@@ -46,23 +46,6 @@
 		}
 	}
 
-	async function importFromFile() {
-		busyTitle = '(import)';
-		opError = null;
-		try {
-			const copied = await ipc.loadFrequencyDictionaries((m) => (busyMsg = m.message));
-			if (copied > 0) {
-				await hydrate(true);
-				await checkUpdates();
-			}
-		} catch (err) {
-			opError = String(err);
-		} finally {
-			busyTitle = null;
-			busyMsg = null;
-		}
-	}
-
 	const badgeText: Record<ipc.RecommendedDictionary['status'], string> = {
 		'not-installed': 'Not installed',
 		installed: 'Installed',
@@ -70,11 +53,15 @@
 		'update-available': 'Update available'
 	};
 
-	async function install(title: string) {
+	async function change(
+		title: string,
+		work: (onProgress: (m: ipc.LoadingMessage) => void) => Promise<number | void>
+	) {
 		busyTitle = title;
 		opError = null;
 		try {
-			await ipc.installRecommendedDictionary(title, (m) => (busyMsg = m.message));
+			const copied = await work((m) => (busyMsg = m.message));
+			if (copied === 0) return;
 			await hydrate(true);
 			await checkUpdates();
 		} catch (err) {
@@ -85,25 +72,20 @@
 		}
 	}
 
-	async function removeDict(name: string) {
-		busyTitle = name;
-		opError = null;
-		try {
-			await ipc.removeDictionary(name, (m) => (busyMsg = m.message));
+	const importFromFile = () => change('(import)', ipc.loadFrequencyDictionaries);
+
+	const install = (title: string) =>
+		change(title, (onProgress) => ipc.installRecommendedDictionary(title, onProgress));
+
+	const removeDict = (name: string) =>
+		change(name, async (onProgress) => {
+			await ipc.removeDictionary(name, onProgress);
 			settings.update((s) => {
 				if (!s) return s;
 				const { [name]: _, ...frequency_weights } = s.frequency_weights;
 				return { ...s, frequency_weights };
 			});
-			await hydrate(true);
-			await checkUpdates();
-		} catch (err) {
-			opError = String(err);
-		} finally {
-			busyTitle = null;
-			busyMsg = null;
-		}
-	}
+		});
 
 	async function hydrate(keepEdits = false) {
 		const staged = new Map(keepEdits ? form.value.map((row) => [row.name, row]) : []);

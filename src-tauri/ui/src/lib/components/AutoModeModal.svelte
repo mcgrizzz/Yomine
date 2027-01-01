@@ -1,10 +1,17 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import { DEFAULT_HORIZON, frequencyPoints, pickPoints, POS_ALIASES } from '$lib/autopick';
+	import { frequencyPoints, pickPoints, POS_ALIASES } from '$lib/autopick';
 	import type { AutoMine } from '$lib/ipc';
 	import SettingsPage from './SettingsPage.svelte';
 	import Icon from './Icon.svelte';
-	import { defaultSettings, knowledge, posCatalog, setAutoMine, settings } from '$lib/stores';
+	import {
+		defaultSettings,
+		horizon,
+		posCatalog,
+		posName,
+		setAutoMine,
+		settings
+	} from '$lib/stores';
 
 	const JLPT_LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'];
 	const SKIP_REASONS: { key: keyof AutoMine['skip']; label: string; example: string }[] = [
@@ -75,7 +82,6 @@
 			[...Object.values(draft.pos_points), ...Object.values(draft.jlpt_points)].every(pointsValid)
 	);
 
-	const posName = (key: string) => $posCatalog.find((p) => p.key === key)?.display_name ?? key;
 	const editablePos = $derived($posCatalog.filter((p) => !(p.key in POS_ALIASES)));
 	const posRows = $derived(editablePos.map((p) => p.key).filter((key) => key in draft.pos_points));
 	const choose = (stop: AutoMine['stop']) => () => (draft.stop = stop);
@@ -91,16 +97,15 @@
 		delete draft.pos_points[key];
 	}
 
-	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 	const examples = $derived(
 		[
-			{ rank: Math.round(horizon / 2), pos: 'Verb', jlpt: 'N3' },
-			{ rank: horizon * 10, pos: 'Noun', jlpt: null }
+			{ rank: Math.round($horizon / 2), pos: 'Verb', jlpt: 'N3' },
+			{ rank: $horizon * 10, pos: 'Noun', jlpt: null }
 		].map((e) => ({
 			...e,
-			label: `${posName(e.pos)}${e.jlpt ? `, ${e.jlpt}` : ''}, rank ${e.rank.toLocaleString()}`,
-			freq: Math.round(frequencyPoints(e.rank, horizon)),
-			total: Math.round(pickPoints(e.rank, e.pos, e.jlpt, horizon, draft))
+			label: `${$posName(e.pos)}${e.jlpt ? `, ${e.jlpt}` : ''}, rank ${e.rank.toLocaleString()}`,
+			freq: Math.round(frequencyPoints(e.rank, $horizon)),
+			total: Math.round(pickPoints(e.rank, e.pos, e.jlpt, $horizon, draft))
 		}))
 	);
 
@@ -211,18 +216,18 @@
 					>
 						{#each posRows as key (key)}
 							<div class="point-row">
-								<span class="name" title={posName(key)}>{posName(key)}</span>
+								<span class="name" title={$posName(key)}>{$posName(key)}</span>
 								<input
 									type="number"
 									min="-50"
 									max="50"
-									aria-label="{posName(key)} points"
+									aria-label="{$posName(key)} points"
 									bind:value={draft.pos_points[key]}
 								/>
 								<button
 									class="btn-icon btn-sm"
-									title="Remove {posName(key)}"
-									aria-label="Remove {posName(key)}"
+									title="Remove {$posName(key)}"
+									aria-label="Remove {$posName(key)}"
 									onclick={() => removePos(key)}><Icon name="x" size={13} /></button
 								>
 							</div>
@@ -263,7 +268,7 @@
 				<div class="how-body">
 					<p>
 						Frequency is 40 points up to your horizon, <strong
-							>rank {horizon.toLocaleString()}</strong
+							>rank {$horizon.toLocaleString()}</strong
 						>, and 20 fewer per tenfold step past it. The horizon grows with your Anki cards. Word
 						types without a row score 0, and a video gets fewer cards when your filters leave fewer
 						terms.

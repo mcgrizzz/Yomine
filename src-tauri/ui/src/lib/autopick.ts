@@ -32,6 +32,9 @@ export function scoreParts(
 	};
 }
 
+export const shownPoints = (score: ScoreParts | null): number =>
+	score ? Math.floor(score.frequency + score.wordType + score.jlpt) : -Infinity;
+
 export function pickPoints(
 	rank: number,
 	pos: string,

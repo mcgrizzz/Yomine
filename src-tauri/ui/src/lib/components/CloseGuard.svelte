@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import Modal from './Modal.svelte';
+	import { plural } from '$lib/plural';
 	import { harvestUnmined, queuedCount } from '$lib/stores';
 
 	let asking = $state(false);
 	const lost = $derived(
 		[
-			$queuedCount > 0 && `${$queuedCount} selected term${$queuedCount === 1 ? '' : 's'}`,
-			$harvestUnmined > 0 &&
-				`${$harvestUnmined} unmined harvest pick${$harvestUnmined === 1 ? '' : 's'}`
+			$queuedCount > 0 && plural($queuedCount, 'selected term'),
+			$harvestUnmined > 0 && plural($harvestUnmined, 'unmined harvest pick')
 		].filter(Boolean)
 	);
 

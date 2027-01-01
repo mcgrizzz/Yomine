@@ -87,7 +87,6 @@ export const openAnalyzerModal = (): void => analyzerModalOpen.set(true);
 export const openSetupModal = (): void => setupModalOpen.set(true);
 export const openAsbplayerModal = (): void => asbplayerModalOpen.set(true);
 export const openAboutModal = (): void => aboutModalOpen.set(true);
-export const openEpubChapterModal = (): void => epubChapterModalOpen.set(true);
 export const openProfilesModal = (): void => profilesModalOpen.set(true);
 
 export const reviewDialogOpen = writable(false);

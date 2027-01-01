@@ -1,4 +1,5 @@
 import type { MiningMode, RecentFileEntry } from './ipc';
+import { plural } from './plural';
 
 export const recentKey = (entry: RecentFileEntry): string =>
 	`${entry.mode ?? 'book'}:${entry.file_path}`;
@@ -15,8 +16,6 @@ export function withoutCopies(entries: RecentFileEntry[]): RecentFileEntry[] {
 }
 
 export const modeLabel = (mode: MiningMode): string => (mode === 'local' ? 'Local' : 'asbplayer');
-
-export const filename = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
 export function fileIcon(path: string): string {
 	switch (path.split('.').pop()?.toLowerCase()) {
@@ -40,7 +39,7 @@ export function fileIcon(path: string): string {
 
 export function formatTermCount(n: number | null): string {
 	if (n === null) return 'Unknown terms';
-	return n === 1 ? '1 term' : `${n} terms`;
+	return plural(n, 'term');
 }
 
 export function formatFileSize(bytes: number | null): string {

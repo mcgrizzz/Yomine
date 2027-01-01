@@ -196,7 +196,7 @@
 	{@const { fingerprint } = entry}
 	{@const guess = guessFor(entry)}
 	<li>
-		<RecentCard {entry} showBadge onopen={() => void openRecentFile(entry)} />
+		<RecentCard {entry} onopen={() => void openRecentFile(entry)} />
 		{#if fingerprint}
 			<span class="match">
 				<MediaMatchChip

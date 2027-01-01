@@ -18,9 +18,6 @@ pub mod names {
     pub const MEDIA_UNMATCHED: &str = "media-unmatched";
     pub const THEMES_CLOSED: &str = "themes-closed";
     pub const PAST_MEDIA_MATCHED: &str = "past-media-matched";
-    pub const ANALYSIS_COMPLETE: &str = "analysis-complete";
-    pub const ANALYSIS_CANCELLED: &str = "analysis-cancelled";
-    pub const EXPORT_COMPLETE: &str = "export-complete";
     pub const SETTINGS_CHANGED: &str = "settings-changed";
     pub const USER_THEMES_CHANGED: &str = "user-themes-changed";
     pub const ERROR: &str = "error";
@@ -78,12 +75,6 @@ pub struct AsbplayerContext {
     /// Whether asbplayer has subtitles loaded on the bound media — without
     /// them `mine-subtitle` drops the target and enrichment is impossible.
     pub loaded_has_subtitles: bool,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-pub struct ExportComplete {
-    pub ok: bool,
-    pub message: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

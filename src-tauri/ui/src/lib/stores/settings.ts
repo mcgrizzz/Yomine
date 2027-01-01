@@ -221,16 +221,7 @@ export const saveTextFilters = (
 	});
 
 export async function savePosFilters(filters: Record<string, boolean>): Promise<boolean> {
-	try {
-		if (!(await patchSettings({ pos_filters: { ...filters } }))) return false;
-		posEnabled.set({ ...filters });
-		return true;
-	} catch (err) {
-		lastError.set({
-			title: 'POS Filters',
-			message: 'Failed to save settings',
-			detail: String(err)
-		});
-		return false;
-	}
+	if (!(await patchSettings({ pos_filters: { ...filters } }))) return false;
+	posEnabled.set({ ...filters });
+	return true;
 }

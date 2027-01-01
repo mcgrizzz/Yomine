@@ -29,7 +29,7 @@
 
 <script lang="ts">
 	import { tick as settled, untrack } from 'svelte';
-	import { DEFAULT_HORIZON, MISSED, POS_ALIASES, scoreParts } from '$lib/autopick';
+	import { MISSED, shownPoints } from '$lib/autopick';
 	import { cachedEntries, entryLabel, fetchEntries, glossarySummary } from '$lib/definitions';
 	import { termCoversSegment, termHighlightText } from '$lib/highlight';
 	import { getLineMedia, prepareMedia, type DefinitionEntry, type TimeStampDto } from '$lib/ipc';
@@ -42,15 +42,15 @@
 		dropAdhoc,
 		fileResult,
 		defaultEntry,
-		knowledge,
 		localVideo,
 		miningMode,
 		pinOccurrence,
 		playerConnected,
-		posCatalog,
+		posName,
 		queueAdhoc,
 		queuedCount,
 		queuedMineOptions,
+		scoreOf,
 		selectedTerms,
 		setAdhocEntry,
 		setAdhocFormat,
@@ -61,7 +61,8 @@
 		settings,
 		skipReview
 	} from '$lib/stores';
-	import { harmonic, occurrencesOf, termKey } from '$lib/table';
+	import { plural } from '$lib/plural';
+	import { occurrencesOf, termKey } from '$lib/table';
 	import DefinitionPopover from './DefinitionPopover.svelte';
 	import Furigana from './Furigana.svelte';
 	import Glossary from './Glossary.svelte';
@@ -80,17 +81,7 @@
 	}
 
 	const review = $derived($autoReview);
-	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 	const prefs = $derived($settings?.auto_mine);
-	const posLabel = (pos: string) =>
-		$posCatalog.find((p) => p.key === (POS_ALIASES[pos] ?? pos))?.display_name ?? pos;
-	const total = (s: ScoreParts) => Math.floor(s.frequency + s.wordType + s.jlpt);
-
-	function scoreOf(t: Term): ScoreParts | null {
-		const rank = harmonic(t);
-		if (!prefs || rank === Infinity) return null;
-		return scoreParts(rank, t.part_of_speech, t.jlpt_level, horizon, prefs);
-	}
 
 	function termRow(t: Term, ticked: boolean): Row {
 		const key = termKey(t);
@@ -111,7 +102,7 @@
 			entryIndex: option?.entryIndex,
 			scanText: option?.scanText,
 			formatName: option?.formatName,
-			score: scoreOf(t),
+			score: $scoreOf(t),
 			ticked
 		};
 	}
@@ -141,9 +132,7 @@
 			.map((d) => ({ ...d.row, ticked: false }));
 		const all = [...live, ...adhoc, ...unticked];
 		return review
-			? all.sort(
-					(a, b) => (b.score ? total(b.score) : -Infinity) - (a.score ? total(a.score) : -Infinity)
-				)
+			? all.sort((a, b) => shownPoints(b.score) - shownPoints(a.score))
 			: all.sort(
 					(a, b) =>
 						(a.sentence?.timestamp?.start_secs ?? Infinity) -
@@ -428,7 +417,8 @@
 								</span>
 							</span>
 							<span class="aside">
-								{#if row.score}<span class="points" title="Auto mode score">{total(row.score)}</span
+								{#if row.score}<span class="points" title="Auto mode score"
+										>{shownPoints(row.score)}</span
 									>{/if}
 								{#if row.formatName && row.formatName !== formatNames[0]}
 									<span class="badge-soft format-tag">{row.formatName}</span>
@@ -445,13 +435,13 @@
 					<p>Ranked just below the picks. Add one to mine it too.</p>
 					<ul>
 						{#each next as n (termKey(n.term))}
-							{@const score = scoreOf(n.term)}
+							{@const score = $scoreOf(n.term)}
 							<li>
 								<span class="term" lang="ja"
 									><Furigana surface={n.term.lemma_form} reading={n.term.lemma_reading} /></span
 								>
 								<span class="why">{MISSED[n.reason]}</span>
-								{#if score}<span class="points">{total(score)}</span>{/if}
+								{#if score}<span class="points">{shownPoints(score)}</span>{/if}
 								<button class="btn-secondary btn-sm" onclick={() => addNext(n.term)}>Add</button>
 							</li>
 						{/each}
@@ -496,7 +486,7 @@
 							>
 							<span class="kind">
 								{row.term
-									? [posLabel(row.term.part_of_speech), row.term.jlpt_level]
+									? [$posName(row.term.part_of_speech), row.term.jlpt_level]
 											.filter(Boolean)
 											.join(', ')
 									: 'Not in the table'}
@@ -565,12 +555,12 @@
 					{/if}
 					{#if row.score && row.term}
 						<Popover
-							label={`Why score ${total(row.score)}`}
+							label={`Why score ${shownPoints(row.score)}`}
 							kind="btn-ghost btn-sm"
 							align="left"
 							bind:open={scoreOpen}
 						>
-							<ScoreBreakdown term={row.term} score={row.score} {horizon} />
+							<ScoreBreakdown term={row.term} score={row.score} />
 						</Popover>
 					{/if}
 				</div>
@@ -627,10 +617,7 @@
 					dropped = new Map();
 					onclose();
 					onmine();
-				}}
-				>{$queuedCount === 0
-					? 'Nothing to mine'
-					: `Mine ${$queuedCount} card${$queuedCount === 1 ? '' : 's'}`}</button
+				}}>{$queuedCount === 0 ? 'Nothing to mine' : `Mine ${plural($queuedCount, 'card')}`}</button
 			>
 			<span class="count push">{$queuedCount} of {rows.length} ticked</span>
 			{#if review}

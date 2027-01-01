@@ -410,11 +410,6 @@ export interface ErrorPayload {
 	detail: string | null;
 }
 
-export interface ExportCompletePayload {
-	ok: boolean;
-	message: string;
-}
-
 export async function loadLanguageTools(onProgress: (msg: LoadingMessage) => void): Promise<void> {
 	const channel = new Channel<LoadingMessage>();
 	channel.onmessage = onProgress;
@@ -1323,15 +1318,6 @@ export function listDictionaries(): Promise<DictionaryState[]> {
 	return invoke('list_dictionaries');
 }
 
-export function setDictionaryState(
-	name: string,
-	weight: number,
-	enabled: boolean,
-	hidden: boolean
-): Promise<void> {
-	return invoke('set_dictionary_state', { name, weight, enabled, hidden });
-}
-
 export interface RecommendedDictionary {
 	name: string;
 	title: string;
@@ -1460,13 +1446,6 @@ export interface AsbplayerContext {
 export const onAsbplayerContext = (cb: (c: AsbplayerContext) => void) =>
 	listenTo('asbplayer-context', cb);
 export const onError = (cb: (e: ErrorPayload) => void) => listenTo('error', cb);
-
-export const onAnalysisComplete = (cb: (p: AnalysisPreview) => void) =>
-	listenTo('analysis-complete', cb);
-export const onAnalysisCancelled = (cb: () => void) =>
-	listenTo<null>('analysis-cancelled', () => cb());
-export const onExportComplete = (cb: (p: ExportCompletePayload) => void) =>
-	listenTo('export-complete', cb);
 
 function listenTo<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
 	return listen<T>(event, (e) => cb(e.payload));
