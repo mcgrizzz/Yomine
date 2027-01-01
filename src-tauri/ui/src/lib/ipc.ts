@@ -865,6 +865,9 @@ export interface BatchRecord {
 	collection: string | null;
 	/** The video a harvest read these from, which every retry uses; null for an opened file. */
 	video: string | null;
+	/** The harvest it was mined in, which has a batch for each video. */
+	session_id: string | null;
+	session_label: string | null;
 }
 
 export interface BatchStep {
@@ -876,11 +879,12 @@ export interface BatchStep {
 }
 
 export interface BatchUndoResult {
-	batch: BatchRecord;
+	batches: BatchRecord[];
 	deleted: number;
 	already_gone: number;
 	remaining: number;
-	reopened: boolean;
+	/** The batches whose videos auto mode can mine again. */
+	reopened: string[];
 }
 
 export interface MineOptions {
@@ -972,17 +976,28 @@ export function createBatch(
 	auto: boolean,
 	video: string | null = null,
 	mediaId: string | null = null,
-	collection: string | null = null
+	collection: string | null = null,
+	sessionId: string | null = null,
+	sessionLabel: string | null = null
 ): Promise<BatchRecord> {
-	return invoke('create_batch', { source, items, auto, video, mediaId, collection });
+	return invoke('create_batch', {
+		source,
+		items,
+		auto,
+		video,
+		mediaId,
+		collection,
+		sessionId,
+		sessionLabel
+	});
 }
 
 export function finishBatch(batchId: string, runMs: number): Promise<BatchRecord> {
 	return invoke('finish_batch', { batchId, runMs });
 }
 
-export function undoBatch(batchId: string): Promise<BatchUndoResult> {
-	return invoke('undo_batch', { batchId });
+export function undoBatches(batchIds: string[]): Promise<BatchUndoResult> {
+	return invoke('undo_batches', { batchIds });
 }
 
 export function getMediaPreview(filename: string): Promise<string | null> {

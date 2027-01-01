@@ -3,6 +3,7 @@ import * as ipc from '$lib/ipc';
 import { DEFAULT_HORIZON } from '$lib/autopick';
 import {
 	choicesFrom,
+	harvestLabel,
 	rulesFrom,
 	savedChoices,
 	untouched,
@@ -26,14 +27,20 @@ import {
 	type PreparedPool
 } from '$lib/pool';
 import { applyControls, termKey } from '$lib/table';
-import { cancelQueue, lastBatch, mayReplaceLastBatch, mineQueue, type PoolBatch } from './batches';
+import {
+	batchHistory,
+	cancelQueue,
+	lastBatch,
+	mayReplaceLastBatch,
+	mineQueue,
+	type PoolBatch
+} from './batches';
 import { jlptEnabled, posEnabled } from './controls';
 import { showPossibleKnownMatches } from './knowledgeView';
 import { keepReadCards, library, pickedVideos, refreshLibrary } from './library';
 import {
 	collectionGeneration,
 	defaultEntry,
-	keepMined,
 	minedSentences,
 	miningTerm,
 	normalizeSentence,
@@ -100,6 +107,7 @@ export const poolRemainder = writable(false);
 export interface PoolRun {
 	files: ipc.PoolFile[];
 	picks: PoolPick[];
+	session: { id: string; label: string };
 	startedAt: number;
 	finishedAt: number | null;
 	problems: Map<string, string>;
@@ -119,6 +127,16 @@ function feed(file: ipc.PoolFile, item: ipc.BatchItem): void {
 			: [{ id, path: file.path, item, at: Date.now(), preview: null }, ...cards]
 	);
 }
+
+// Retrying or undoing a finished run's cards from History changes what the run shows of them.
+batchHistory.subscribe((batches) => {
+	const run = get(poolRun);
+	if (!run || !batches || get(poolRunning)) return;
+	for (const batch of batches.filter((b) => b.session_id === run.session.id)) {
+		const file = run.files.find((f) => f.path === batch.video);
+		if (file) for (const item of batch.items) feed(file, item);
+	}
+});
 
 export type HarvestStage = 'idle' | 'read' | 'review' | 'mine' | 'done';
 export const harvestStage = derived(
@@ -546,10 +564,14 @@ async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void>
 		.map((file, f) => ({ file, picks: picks.filter((p) => p.file === f) }))
 		.filter((g) => g.picks.length > 0);
 	if (get(playerBusy)) return;
+	const mined = new Set(byFile.map(({ file }) => file.path));
+	const videosOf = get(poolEntries).flatMap((e) => (mined.has(e.video.path) ? [e.video] : []));
+	const startedAt = Date.now();
 	const run: PoolRun = {
 		files,
 		picks,
-		startedAt: Date.now(),
+		session: { id: `harvest-${startedAt}`, label: harvestLabel(videosOf) },
+		startedAt,
 		finishedAt: null,
 		problems: new Map()
 	};
@@ -584,6 +606,7 @@ async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void>
 				source: file.batch_source,
 				video: file.path,
 				collection,
+				session: run.session,
 				onStep: (phase, item, ms, steps) => {
 					timings.items.push({ lemma: item.lemma, phase, ms: Math.round(ms), steps });
 					feed(file, item);
@@ -606,13 +629,7 @@ async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void>
 			const batch = get(lastBatch);
 			const ran = batch && batch !== before ? batch : null;
 			collection ??= ran?.collection ?? null;
-			const outcomes = (ran?.items ?? []).filter((i) => i.outcome.status !== 'unattempted');
-			for (const item of outcomes) {
-				feed(file, item);
-				if (item.outcome.status !== 'failed') keepMined(item.key, ran!.collection);
-			}
-			if (ran && outcomes.some((i) => i.outcome.status === 'created'))
-				await ipc.markMediaProcessed(file.batch_source.fingerprint, ran.collection);
+			for (const item of ran?.items ?? []) feed(file, item);
 			if (!ran) run.problems.set(file.path, 'Mining didn’t start');
 			if (!finished) break;
 		}

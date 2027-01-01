@@ -119,6 +119,7 @@ Card audio and screenshots come from whatever you open: a local file uses its ow
 <summary><strong>Harvesting, auto mode, dictionaries & ignore lists</strong></summary>
 
 - **Library:** tick shows, films or episodes, then choose **Review picks** or **Mine without review** to harvest the best words from all of them.
+- **History:** retry the cards that failed, or undo a whole harvest or batch.
 - **Auto mode:** for asbplayer videos, choose Review or Mine beside the file title, or in the Library while one is playing.
 - **Settings → Scoring & Skip:** configure which words both of them pick.
 - **Settings → Frequency dictionaries:** manage dictionaries and weights. You can also import the [AniList Top 500 dictionary](https://github.com/user-attachments/files/31227863/Anilist.Top.500.zip).

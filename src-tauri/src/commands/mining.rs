@@ -114,10 +114,12 @@ pub async fn mine_batch_item(
     let (url, source, local_mappings, lexeme) = {
         let state = state.lock().unwrap();
         let read = batch.video.as_deref().and_then(pool::read_video);
-        let lexeme = if let Some(read) = read.filter(|r| r.source.matches(&batch.source)) {
+        let lexeme = if let Some(read) = read.as_ref().filter(|r| r.source.matches(&batch.source)) {
             read.lexemes.get(&item.key).cloned()
         } else if BatchSource::from_file(&state.file).is_ok_and(|s| batch.source.matches(&s)) {
             (!item.adhoc).then(|| row_lexeme(&state.file, &item.key)).flatten()
+        } else if batch.video.is_some() && read.is_none() {
+            None
         } else {
             return Err("Load the original source before retrying this batch".into());
         };
@@ -191,15 +193,10 @@ pub async fn mine_batch_item(
             }
             Outcome::Attempting { ref key } => {
                 let anki = anki::current();
-                match key.as_deref().and_then(unconfirmed) {
-                    Some(request) if anki.can_resend_create() => {
-                        let preview =
-                            create(&anki, request, &item, &mut batch, item_index, &mut steps)
-                                .await?;
-                        show(preview);
-                    }
-                    _ => return Err(unconfirmed_stop(None)),
-                }
+                let request = held_request(&anki, key.as_deref())?;
+                let preview =
+                    create(&anki, request, &item, &mut batch, item_index, &mut steps).await?;
+                show(preview);
             }
             _ => {
                 return Err(Failure::new(
@@ -624,6 +621,13 @@ fn unconfirmed(key: &str) -> Option<CreateRequest> {
     (request.first_sent.elapsed() < RESEND_WINDOW).then_some(request)
 }
 
+/// The request of a card Anki never confirmed, if sending it again can't add the card twice.
+fn held_request(anki: &anki::Anki, key: Option<&str>) -> Result<CreateRequest, Failure> {
+    key.and_then(unconfirmed)
+        .filter(|_| anki.can_resend_create())
+        .ok_or_else(|| unconfirmed_stop(None))
+}
+
 fn unconfirmed_stop(error: Option<AnkiError>) -> Failure {
     let check = format!("{NOT_CONFIRMED} Check Anki before mining it again.");
     let message = match error {
@@ -820,11 +824,19 @@ mod tests {
             Write,
         },
         path::Path,
+        sync::Arc,
     };
 
-    use yomine::core::settings::{
-        AnkiConnectionSettings,
-        SettingsData,
+    use serde_json::{
+        json,
+        Value,
+    };
+    use yomine::{
+        core::settings::{
+            AnkiConnectionSettings,
+            SettingsData,
+        },
+        persistence::db,
     };
 
     use super::*;
@@ -833,42 +845,86 @@ mod tests {
         state::FileData,
     };
 
-    /// AnkiConnect with the profile "Other" open, and each request it answers.
-    fn other_profile() -> (anki::Anki, std::sync::mpsc::Receiver<String>) {
+    struct FakeAnki {
+        profile: &'static str,
+        switches_on_delete: bool,
+        undeletable: u64,
+        notes: Vec<u64>,
+        asked: Vec<String>,
+    }
+
+    impl FakeAnki {
+        fn answer(&mut self, request: &Value) -> Value {
+            let action = request["action"].as_str().unwrap();
+            self.asked.push(action.into());
+            match action {
+                "getActiveProfile" => json!(self.profile),
+                "findNotes" => {
+                    let query = request["params"]["query"].as_str().unwrap();
+                    let ids = query.strip_prefix("nid:").unwrap().split(',');
+                    let ids: Vec<u64> = ids.map(|id| id.parse().unwrap()).collect();
+                    json!(self.notes.iter().filter(|id| ids.contains(id)).collect::<Vec<_>>())
+                }
+                "deleteNotes" => {
+                    let ids = request["params"]["notes"].as_array().unwrap();
+                    let kept = self.undeletable;
+                    self.notes.retain(|id| *id == kept || !ids.contains(&json!(id)));
+                    if self.switches_on_delete {
+                        self.profile = "Other";
+                    }
+                    Value::Null
+                }
+                "addNote" => {
+                    self.notes.push(77);
+                    json!(77)
+                }
+                _ => panic!("{action}"),
+            }
+        }
+    }
+
+    fn fake_anki(profile: &'static str, notes: &[u64]) -> (anki::Anki, Arc<Mutex<FakeAnki>>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let connection = AnkiConnectionSettings {
             host: "127.0.0.1".into(),
             port: std::num::NonZeroU16::new(listener.local_addr().unwrap().port()).unwrap(),
             api_key: String::new(),
         };
-        let (asked, requests) = std::sync::mpsc::channel();
+        let fake = Arc::new(Mutex::new(FakeAnki {
+            profile,
+            switches_on_delete: false,
+            undeletable: 0,
+            notes: notes.to_vec(),
+            asked: Vec::new(),
+        }));
+        let served = fake.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
-                let mut request = String::new();
-                while !request.contains("}") {
+                let mut text = String::new();
+                let request: Value = loop {
                     let mut part = [0; 4096];
                     let n = stream.read(&mut part).unwrap();
-                    request += std::str::from_utf8(&part[..n]).unwrap();
-                }
-                let body = r#"{"result":"Other","error":null}"#;
-                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
-                stream.write_all((head + body).as_bytes()).unwrap();
-                if asked.send(request).is_err() {
-                    return;
-                }
+                    text += std::str::from_utf8(&part[..n]).unwrap();
+                    let body = text.split_once("\r\n\r\n").map(|(_, body)| body);
+                    if let Some(request) = body.and_then(|b| serde_json::from_str(b).ok()) {
+                        break request;
+                    }
+                    assert!(n > 0, "{text}");
+                };
+                let result = served.lock().unwrap().answer(&request);
+                let body = json!({ "result": result, "error": null }).to_string();
+                let length = body.len();
+                let head =
+                    format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {length}");
+                stream.write_all(format!("{head}\r\n\r\n{body}").as_bytes()).unwrap();
             }
         });
-        (anki::probe(connection), requests)
+        (anki::probe(connection), fake)
     }
 
-    #[tokio::test]
-    async fn no_note_is_made_while_anki_has_another_profile_open() {
-        let (anki, asked) = other_profile();
-        let mut batch = BatchRecord { collection: Some("Main".into()), ..batch() };
-        batch.items[0].outcome = Outcome::Unattempted;
-        let item = batch.items[0].clone();
-        let request = CreateRequest {
+    fn request() -> CreateRequest {
+        CreateRequest {
             key: "key".into(),
             note: NewNote {
                 deck: String::new(),
@@ -881,12 +937,101 @@ mod tests {
             media_error: None,
             preview: None,
             first_sent: Instant::now(),
-        };
-        let made = create(&anki, request, &item, &mut batch, 0, &mut Steps::default()).await;
+        }
+    }
+
+    fn main_batch(id: &str, outcomes: Vec<Outcome>) -> BatchRecord {
+        let item = batch().items.remove(0);
+        BatchRecord {
+            id: id.into(),
+            collection: Some("Main".into()),
+            items: outcomes
+                .into_iter()
+                .map(|outcome| BatchItem { outcome, ..item.clone() })
+                .collect(),
+            ..batch()
+        }
+    }
+
+    #[tokio::test]
+    async fn no_note_is_made_while_anki_has_another_profile_open() {
+        let (anki, fake) = fake_anki("Other", &[]);
+        let mut batch = main_batch("1", vec![Outcome::Unattempted]);
+        let item = batch.items[0].clone();
+        let made = create(&anki, request(), &item, &mut batch, 0, &mut Steps::default()).await;
         assert_eq!(made.err().unwrap().scope, FailureScope::Stop);
         assert!(matches!(batch.items[0].outcome, Outcome::Unattempted));
-        let asked: Vec<_> = asked.try_iter().collect();
-        assert!(asked.len() == 1 && asked[0].contains("getActiveProfile"), "{asked:?}");
+        assert_eq!(fake.lock().unwrap().asked, ["getActiveProfile"]);
+    }
+
+    #[test]
+    fn a_card_anki_never_confirmed_is_not_sent_again() {
+        let (anki, _) = fake_anki("Main", &[]);
+        *UNCONFIRMED.lock().unwrap() = Some(request());
+        for key in [Some("key"), Some("from before a restart"), None] {
+            assert_eq!(held_request(&anki, key).err().unwrap().scope, FailureScope::Stop);
+        }
+    }
+
+    /// Runs `test` again in a process with its own data folder and returns false, or true if this
+    /// is that process. The database is opened once per process, so a test can't move it.
+    fn has_own_data_dir(test: &str) -> bool {
+        const OWN: &str = "YOMINE_TEST_OWN_DATA_DIR";
+        if std::env::var_os(OWN).is_some() {
+            return true;
+        }
+        let dir = std::env::temp_dir().join(format!("yomine-{test}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([&format!("{module}::{test}"), "--exact"])
+            .envs([("YOMINE_DATA_DIR", dir.as_os_str()), (OWN, "1".as_ref())])
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let shown = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && shown.contains("1 passed"), "{shown}");
+        false
+    }
+
+    #[tokio::test]
+    async fn undoing_a_harvest_covers_every_video_and_records_only_what_is_gone() {
+        if !has_own_data_dir("undoing_a_harvest_covers_every_video_and_records_only_what_is_gone") {
+            return;
+        }
+        let made =
+            |note_id| Outcome::Created { note_id, media: Media::both(Part::Done), error: None };
+        let error = Failure::new("Rendering card", FailureScope::Item, "");
+        let mut first = main_batch("1", vec![Outcome::Failed { error }, made(1)]);
+        let second = main_batch("2", vec![made(2), made(3)]);
+        for batch in [&first, &second, &main_batch("3", vec![made(4)])] {
+            batches::save(batch).ok().unwrap();
+        }
+        let (anki, fake) = fake_anki("Main", &[1, 2, 3, 4]);
+        let item = first.items[0].clone();
+        let retried = create(&anki, request(), &item, &mut first, 0, &mut Steps::default()).await;
+        assert!(retried.is_ok(), "an earlier video's card, after two more were mined");
+
+        let harvest = ["1", "2"].map(String::from);
+        fake.lock().unwrap().profile = "Other";
+        assert!(batches::undo(&anki, &harvest).await.is_err());
+        assert_eq!(fake.lock().unwrap().notes, [1, 2, 3, 4, 77]);
+
+        (fake.lock().unwrap().profile, fake.lock().unwrap().undeletable) = ("Main", 3);
+        let undone = batches::undo(&anki, &harvest).await.unwrap();
+        assert_eq!((undone.deleted, undone.remaining), (3, 1));
+        assert_eq!(fake.lock().unwrap().notes, [3, 4]);
+
+        let third_is_made = || {
+            let stored = db::with(|conn| db::batches::read(conn, "2")).unwrap().unwrap();
+            stored.items[1].contains(r#""status":"created""#)
+        };
+        (fake.lock().unwrap().undeletable, fake.lock().unwrap().switches_on_delete) = (0, true);
+        assert!(batches::undo(&anki, &harvest).await.is_err());
+        assert!(third_is_made(), "no answer about it is from its own profile");
+        fake.lock().unwrap().profile = "Main";
+        assert_eq!(batches::undo(&anki, &harvest).await.unwrap().already_gone, 1);
+        assert!(!third_is_made());
     }
 
     #[test]

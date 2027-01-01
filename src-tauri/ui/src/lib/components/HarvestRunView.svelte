@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { harvestLabel } from '$lib/harvest';
 	import { plural } from '$lib/plural';
 	import {
 		activeView,
@@ -28,13 +29,7 @@
 	import PickRules from './PickRules.svelte';
 	import Popover from './Popover.svelte';
 
-	const title = $derived.by(() => {
-		const videos = $poolEntries.map((e) => e.video);
-		const shows = new Set(videos.map((v) => v.show));
-		if (videos.length === 1) return `${videos[0].showTitle} · ${videos[0].label}`;
-		if (shows.size === 1) return `${videos[0].showTitle} · ${videos.length} videos`;
-		return `${shows.size} shows · ${videos.length} videos`;
-	});
+	const title = $derived(harvestLabel($poolEntries.map((e) => e.video)));
 	const read = $derived($poolEntries.filter((e) => e.status === 'read').length);
 	const finished = $derived($poolEntries.filter((e) => e.status !== 'waiting').length);
 	const status = $derived.by(() => {

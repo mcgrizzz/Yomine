@@ -26,6 +26,7 @@
 	import FrequencyAnalyzerModal from '$lib/components/FrequencyAnalyzerModal.svelte';
 	import FrequencyWeightsModal from '$lib/components/FrequencyWeightsModal.svelte';
 	import HarvestRunView from '$lib/components/HarvestRunView.svelte';
+	import HistoryView from '$lib/components/HistoryView.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import IgnoreListModal from '$lib/components/IgnoreListModal.svelte';
 	import LibraryView from '$lib/components/LibraryView.svelte';
@@ -71,6 +72,8 @@
 			<FileView file={$fileResult} />
 		{:else if $shownView === 'harvest'}
 			<HarvestRunView />
+		{:else if $shownView === 'history'}
+			<HistoryView />
 		{:else}
 			<LibraryView />
 		{/if}

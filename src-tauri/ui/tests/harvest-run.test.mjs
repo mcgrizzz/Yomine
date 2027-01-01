@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { bucketOf } from '$lib/harvest';
+import { bucketOf } from '$lib/batch';
 import * as ipc from '$lib/ipc';
 import { rowsOf } from '$lib/library';
 import * as app from '$lib/stores';
@@ -179,32 +179,55 @@ test('a harvest stops when Anki switches profile, and its rest stays in the firs
 	expect(new Set(batchProfiles())).toEqual(new Set(['main']));
 });
 
-test('undone cards leave the count and can be harvested again, and only those', async () => {
+test('undoing a harvest takes its gone cards off every count, and only those', async () => {
 	vi.mocked(ipc.scanPoolFolders).mockImplementation(async (_, __, onEvent) => {
-		const videos = [{ path: '/a/1', show: null, episode: null, subtitles_beside: true }];
-		onEvent({ kind: 'folder', path: '/a', videos });
+		const videos = ['/a/1', '/b/1'].map((path) => ({
+			path,
+			show: null,
+			episode: null,
+			subtitles_beside: true
+		}));
+		onEvent({ kind: 'folder', path: '/', videos });
 		onEvent({ kind: 'listed' });
 	});
-	await app.openTemporary(['/a'], []);
-	const cards = () => get(app.library).items.flatMap(rowsOf)[0].cards;
-	await harvest('/a/1');
+	await app.openTemporary(['/'], []);
+	const cards = () =>
+		get(app.library)
+			.items.flatMap(rowsOf)
+			.map((row) => row.cards);
+	app.batchHistory.set([]);
+	await harvest('/a/1', '/b/1');
 	await app.mineHarvest();
-	expect(cards()).toBe(2);
+	expect(cards()).toEqual([2, 1]);
 
-	const gone = saved.items.findIndex((i) => i.lemma === '犬');
-	saved = withOutcome(gone, { ...saved.items[gone].outcome, status: 'deleted' });
-	vi.mocked(ipc.undoBatch).mockResolvedValue({
-		batch: saved,
-		deleted: 1,
+	const session = get(app.batchHistory);
+	expect(session).toHaveLength(2);
+	const undone = (item) =>
+		item.lemma === '猫' ? item : { ...item, outcome: { ...item.outcome, status: 'deleted' } };
+	vi.mocked(ipc.undoBatches).mockResolvedValue({
+		batches: session.map((batch) => ({ ...batch, items: batch.items.map(undone) })),
+		deleted: 2,
 		already_gone: 0,
 		remaining: 1,
-		reopened: false
+		reopened: []
 	});
-	await app.undoLastBatch();
-	expect(cards()).toBe(1);
+	await app.undoBatches(session);
+	expect(cards()).toEqual([1, 0]);
 	await app.setPoolMine((pool) => ({ ...pool, skip_mined_cards: null }));
-	await harvest('/a/1');
-	expect(picked()).toEqual(['犬']);
+	await harvest('/a/1', '/b/1');
+	expect(picked()).toEqual(['犬', '鳥']);
+});
+
+test('a retry makes the failed cards of any batch, never one Anki may already have', async () => {
+	const source = files['/a/1'].batch_source;
+	const outcomes = [{ status: 'failed', error: {} }, { status: 'attempting' }];
+	const items = outcomes.map((outcome, i) => ({ key: `${i}`, lemma: `${i}`, outcome }));
+	saved = { id: 'old', source, video: '/a/1', collection: 'main', items, finished_at: 1 };
+	await app.retryItems(saved, [1]);
+	await app.retryBatches([saved]);
+	expect(vi.mocked(ipc.mineBatchItem).mock.calls.map(([id, index]) => [id, index])).toEqual([
+		['old', 0]
+	]);
 });
 
 test('a sentence mined with its readings in is not mined again from any video', async () => {

@@ -1,6 +1,8 @@
 import { derived, get, writable, type Writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import {
+	canRetry,
+	createdIds,
 	cueSecs,
 	estimateProgress,
 	findOccurrence,
@@ -18,6 +20,7 @@ import { miningMode } from './settings';
 import { asbContext, backgroundTab, playerStatus } from './player';
 import { adhocQueue, dropAdhoc, queuedMineOptions, queueAdhoc, setSelected } from './selection';
 import {
+	keepMined,
 	minedNoteIds,
 	markPartOnly,
 	minedTerms,
@@ -29,8 +32,8 @@ import {
 	sessionMinedSentences,
 	type QueueItem
 } from './mining';
-import { batchHistoryOpen, batchSummaryOpen } from './modals';
-import { lastError, showNotice } from './ui';
+import { batchSummaryOpen } from './modals';
+import { activeView, lastError, showNotice } from './ui';
 
 export type PauseChoice = 'retry' | 'without_dictionary_media' | 'skip' | 'stop';
 
@@ -40,6 +43,7 @@ export interface BatchPauseState {
 }
 
 export interface BatchProgress {
+	batch: ipc.BatchRecord;
 	phase: BatchPhase;
 	position: number;
 	count: number;
@@ -88,6 +92,24 @@ export const batchTarget = targetPrompt.shown;
 export const batchReplace = replacePrompt.shown;
 export const batchSaveError = writable<string | null>(null);
 export const lastBatch = writable<ipc.BatchRecord | null>(null);
+
+/** Newest first; null until History is first shown. */
+export const batchHistory = writable<ipc.BatchRecord[] | null>(null);
+/** The harvest or batch History has open. */
+export const openedHistory = writable<string | null>(null);
+
+export function openHistory(id: string): void {
+	openedHistory.set(id);
+	activeView.set('history');
+}
+
+function keep(batch: ipc.BatchRecord): void {
+	lastBatch.update((last) => (last?.id === batch.id ? batch : last));
+	batchHistory.update((all) => {
+		if (!all?.some((b) => b.id === batch.id)) return all && [batch, ...all];
+		return all.map((b) => (b.id === batch.id ? batch : b));
+	});
+}
 
 export interface AutoLedgerEntry {
 	title: string;
@@ -159,6 +181,14 @@ export async function loadLastBatch(): Promise<void> {
 	try {
 		const saved = await ipc.getLastBatch();
 		if (get(lastBatch) === current && !get(playerBusy)) lastBatch.set(saved);
+	} catch (error) {
+		report(error);
+	}
+}
+
+export async function loadHistory(): Promise<void> {
+	try {
+		batchHistory.set(await ipc.listBatches());
 	} catch (error) {
 		report(error);
 	}
@@ -259,12 +289,18 @@ export interface PoolBatch {
 	source: ipc.BatchSource;
 	video: string;
 	collection: string | null;
+	session: { id: string; label: string };
 	onStep: OnStep;
 	onPreview: (item: ipc.BatchItem, src: string) => void;
 }
 
-const createdIn = (batch: ipc.BatchRecord | null): number =>
-	batch?.items.filter((i) => i.outcome.status === 'created').length ?? 0;
+/** The words of a harvest aren't picked again, nor is its video mined by auto mode. */
+async function keepHarvested({ items, source, collection }: ipc.BatchRecord): Promise<void> {
+	for (const { key, outcome } of items)
+		if (['created', 'duplicate', 'attempting'].includes(outcome.status)) keepMined(key, collection);
+	if (items.some((i) => i.outcome.status === 'created'))
+		await ipc.markMediaProcessed(source.fingerprint, collection).catch(report);
+}
 
 /** The batch after the reply for its item at `index` was lost. Without the saved record, that card
  * may be in Anki, whatever the batch last said of it. */
@@ -287,17 +323,18 @@ async function recover(batch: ipc.BatchRecord, index: number | null): Promise<ip
 /** `ready` runs right before the batch is created, which it stops by returning false. */
 async function run(
 	items: QueueItem[] | null,
-	retry: { indices: number[]; media: boolean } | null = null,
+	retry: { batch: ipc.BatchRecord; indices: number[]; media: boolean } | null = null,
 	auto = false,
 	pool: PoolBatch | null = null,
 	ready: (() => Promise<boolean>) | null = null
 ): Promise<ipc.BatchRecord | null> {
 	if ((get(playerBusy) && !pool) || get(miningTerm) !== null) return null;
 	const file = get(fileResult);
-	const source = pool?.source ?? file?.batch_source;
+	let batch = retry?.batch ?? null;
+	const source = pool?.source ?? batch?.source ?? file?.batch_source;
 	if (!source) return null;
 	const previous = get(lastBatch);
-	if (!items && (!previous || !sameSource(previous, file))) {
+	if (batch && !canRetry(batch, file)) {
 		report('Load the original source before retrying this batch');
 		return null;
 	}
@@ -307,9 +344,7 @@ async function run(
 	cancelled = false;
 	batchPreviews.set([]);
 	batchSummaryOpen.set(false);
-	batchHistoryOpen.set(false);
-	let batch = items ? null : previous;
-	const createdBefore = createdIn(batch);
+	const createdBefore = createdIds(batch?.items ?? []).length;
 	let sent: number | null = null;
 	let fatal = false;
 	let started = false;
@@ -329,6 +364,7 @@ async function run(
 	function publish(phase: BatchPhase, item: ipc.BatchItem): void {
 		if (!batch) return;
 		mineQueueState.set({
+			batch,
 			phase,
 			position: plan[phase].done + 1,
 			count: plan[phase].indices.length,
@@ -358,7 +394,7 @@ async function run(
 				sent = null;
 				const secs = (performance.now() - startedAt) / 1000;
 				batch = step.batch;
-				lastBatch.set(batch);
+				keep(batch);
 				const current = batch.items[index];
 				pool?.onStep(phase, current, secs * 1000, step.steps);
 				recordSuccess(current);
@@ -405,7 +441,7 @@ async function run(
 			if (!cancelled) batchSummaryOpen.set(true);
 			return null;
 		}
-		const snapshot = items ? toBatchItems(items, pool !== null) : previous!.items;
+		const snapshot = items ? toBatchItems(items, pool !== null) : batch!.items;
 		const selected = retry?.indices ?? snapshot.map((_, i) => i);
 		const records = selected.some((i) => snapshot[i].mine_media);
 		if (records && !local && !get(asbContext).loaded_from_asbplayer) {
@@ -429,12 +465,15 @@ async function run(
 				auto,
 				video,
 				pool ? null : file?.asbplayer_media_id,
-				pool?.collection
+				pool?.collection,
+				pool?.session.id,
+				pool?.session.label
 			);
 			batchSaveError.set(null);
+			lastBatch.set(batch);
+			keep(batch);
 		}
 		if (!batch) return null;
-		lastBatch.set(batch);
 		started = true;
 		startedAt = performance.now();
 		if (mediaRun) {
@@ -456,7 +495,7 @@ async function run(
 		report(error);
 		if (batch && started) {
 			batch = await recover(batch, sent);
-			lastBatch.set(batch);
+			keep(batch);
 			if (sent !== null) recordSuccess(batch.items[sent]);
 		}
 	} finally {
@@ -464,22 +503,26 @@ async function run(
 			try {
 				const runMs = Math.round(performance.now() - startedAt - pausedMs);
 				batch = await ipc.finishBatch(batch.id, runMs);
-				lastBatch.set(batch);
+				keep(batch);
 				if (!cancelled) finished = batch;
 			} catch (error) {
 				batchSaveError.set(String(error));
 				report(error);
 			}
 		}
-		if (batch && started)
-			changeReadCards(source.fingerprint, createdIn(batch) - createdBefore, batch.collection);
+		if (batch && started) {
+			const created = createdIds(batch.items).length - createdBefore;
+			changeReadCards(source.fingerprint, created, batch.collection);
+			if (video !== null) await keepHarvested(batch);
+		}
 		void ipc.setBatchRunning(false);
 		miningTerm.set(null);
 		if (!pool) playerBusy.set(false);
 		mineQueueState.set(null);
 		batchPreviews.set([]);
 		if (batch && !pool) {
-			batchSummaryOpen.set(true);
+			if (get(activeView) !== 'history') batchSummaryOpen.set(true);
+			if (retry) void refreshLibrary();
 			void refreshMinedState(true);
 		}
 	}
@@ -493,10 +536,22 @@ export const mineQueue = (
 	ready: (() => Promise<boolean>) | null = null
 ): Promise<ipc.BatchRecord | null> => run(items, null, auto, pool, ready);
 
-export function retryBatch(media = false): Promise<ipc.BatchRecord | null> {
-	const batch = get(lastBatch);
-	if (get(batchSaveError) || !batch) return Promise.resolve(null);
-	return run(null, { indices: retryIndices(batch, media), media });
+export async function retryItems(
+	batch: ipc.BatchRecord,
+	indices: number[],
+	media = false
+): Promise<ipc.BatchRecord | null> {
+	if (get(batchSaveError)) return null;
+	const allowed = retryIndices(batch, media);
+	return run(null, { batch, indices: indices.filter((i) => allowed.includes(i)), media });
+}
+
+/** Retries what failed in each batch, until a run is stopped. */
+export async function retryBatches(batches: ipc.BatchRecord[], media = false): Promise<void> {
+	for (const batch of batches) {
+		const indices = retryIndices(batch, media);
+		if (indices.length > 0 && !(await retryItems(batch, indices, media))) return;
+	}
 }
 
 export const missingMedia = derived([lastBatch, fileResult], ([batch, file]) => {
@@ -507,11 +562,6 @@ export const missingMedia = derived([lastBatch, fileResult], ([batch, file]) => 
 	});
 	return missing;
 });
-
-export function retryItemMedia(index: number): Promise<ipc.BatchRecord | null> {
-	if (get(batchSaveError)) return Promise.resolve(null);
-	return run(null, { indices: [index], media: true });
-}
 
 export function restoreBatchSelection(): void {
 	if (get(playerBusy)) return;
@@ -553,36 +603,38 @@ export function restoreBatchSelection(): void {
 	showNotice(`Restored ${restored} of ${batch.items.length} items${unavailable}`);
 }
 
-export async function undoLastBatch(): Promise<void> {
+export async function undoBatches(batches: ipc.BatchRecord[]): Promise<void> {
 	if (get(batchSaveError) || get(playerBusy) || get(miningTerm) !== null) return;
-	const batch = get(lastBatch);
-	if (!batch) return;
 	playerBusy.set(true);
 	try {
-		const result = await ipc.undoBatch(batch.id);
-		lastBatch.set(result.batch);
-		for (const item of result.batch.items) {
-			if (item.outcome.status === 'deleted') minedThisSession.delete(item.key);
+		const result = await ipc.undoBatches(batches.map((b) => b.id));
+		const had = new Set(createdIds(batches.flatMap((b) => b.items)));
+		const gone = new Set<number>();
+		for (const batch of result.batches) {
+			const undone = batch.items.flatMap(({ key, outcome }) =>
+				outcome.status === 'deleted' && had.has(outcome.note_id)
+					? [{ key, id: outcome.note_id }]
+					: []
+			);
+			for (const { key, id } of undone) {
+				minedThisSession.delete(key);
+				gone.add(id);
+			}
+			changeReadCards(batch.source.fingerprint, -undone.length, batch.collection);
+			keep(batch);
 		}
-		const deleted = new Set(
-			result.batch.items.flatMap((i) => (i.outcome.status === 'deleted' ? [i.outcome.note_id] : []))
-		);
-		const had = batch.items.flatMap((i) =>
-			i.outcome.status === 'created' ? [i.outcome.note_id] : []
-		);
-		const gone = had.filter((id) => deleted.has(id)).length;
-		changeReadCards(batch.source.fingerprint, -gone, batch.collection);
 		void refreshLibrary();
-		const ids = get(minedNoteIds);
-		minedNoteIds.set(Object.fromEntries(Object.entries(ids).filter(([, id]) => !deleted.has(id))));
+		minedNoteIds.update((ids) =>
+			Object.fromEntries(Object.entries(ids).filter(([, id]) => !gone.has(id)))
+		);
 		await refreshMinedState(true);
+		const reopened = new Set<string | null>(result.reopened);
+		autoLedger.update((l) => l.map((e) => (reopened.has(e.batchId) ? { ...e, undone: true } : e)));
 		const remaining = result.remaining ? ` · ${result.remaining} could not be deleted` : '';
-		if (result.reopened) {
-			autoLedger.update((l) => l.map((e) => (e.batchId === batch.id ? { ...e, undone: true } : e)));
-		}
-		const reopened = result.reopened ? ' · auto mode can mine this video again' : '';
+		const videos = reopened.size === 1 ? 'this video' : 'these videos';
+		const again = reopened.size > 0 ? ` · auto mode can mine ${videos} again` : '';
 		showNotice(
-			`Deleted ${result.deleted} notes · ${result.already_gone} already gone${remaining}${reopened}`
+			`Deleted ${result.deleted} notes · ${result.already_gone} already gone${remaining}${again}`
 		);
 	} catch (error) {
 		report(error);

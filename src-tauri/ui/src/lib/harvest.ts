@@ -1,5 +1,5 @@
-import { mediaParts, lacksMedia } from './batch';
-import type { AutoMine, BatchItem, BatchOutcome, PoolMine, PoolPickMode } from './ipc';
+import type { AutoMine, BatchItem, PoolMine, PoolPickMode } from './ipc';
+import type { HarvestVideo } from './library';
 import { plural } from './plural';
 import { poolCards, type PoolPick } from './pool';
 
@@ -78,15 +78,11 @@ export function describeRules(rules: HarvestRules, videos: number): string {
 export const mostCards = (videos: number, rules: HarvestRules): number =>
 	poolCards(videos, rules.perVideo, rules.max);
 
-/** What became of a card of the run. `unconfirmed` may or may not be in Anki. */
-export type Bucket = 'created' | 'incomplete' | 'duplicate' | 'failed' | 'unconfirmed';
-export const BUCKETS: Record<Bucket, string> = {
-	created: 'Created',
-	incomplete: 'Created, media missing',
-	duplicate: 'Already in Anki',
-	failed: 'Failed',
-	unconfirmed: 'Check in Anki'
-};
+export function harvestLabel(videos: HarvestVideo[]): string {
+	const shows = new Set(videos.map((v) => v.show)).size;
+	if (videos.length === 1) return `${videos[0].showTitle} · ${videos[0].label}`;
+	return `${shows === 1 ? videos[0].showTitle : `${shows} shows`} · ${videos.length} videos`;
+}
 
 export interface FeedCard {
 	id: string;
@@ -94,25 +90,6 @@ export interface FeedCard {
 	item: BatchItem;
 	at: number;
 	preview: string | null;
-}
-
-export function bucketOf(outcome: BatchOutcome, running: boolean): Bucket {
-	switch (outcome.status) {
-		case 'created':
-			if (running && mediaParts(outcome).includes('pending')) return 'created';
-			return lacksMedia(outcome) ? 'incomplete' : 'created';
-		case 'duplicate':
-		case 'failed':
-			return outcome.status;
-		default:
-			return 'unconfirmed';
-	}
-}
-
-export function countBuckets(cards: FeedCard[], running: boolean): Record<Bucket, number> {
-	const counts = { created: 0, incomplete: 0, duplicate: 0, failed: 0, unconfirmed: 0 };
-	for (const card of cards) counts[bucketOf(card.item.outcome, running)]++;
-	return counts;
 }
 
 export function untouched(picks: PoolPick[], feed: FeedCard[]): PoolPick[] {

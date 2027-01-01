@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     path::Path,
     sync::{
         atomic::{
@@ -249,6 +250,16 @@ pub struct BatchItem {
     pub outcome: Outcome,
 }
 
+fn created_ids<'a>(items: impl IntoIterator<Item = &'a BatchItem>) -> Vec<u64> {
+    items
+        .into_iter()
+        .filter_map(|item| match item.outcome {
+            Outcome::Created { note_id, .. } => Some(note_id),
+            _ => None,
+        })
+        .collect()
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BatchRecord {
     pub id: String,
@@ -266,6 +277,11 @@ pub struct BatchRecord {
     /// shares, so the source alone doesn't name it.
     #[serde(default)]
     pub video: Option<String>,
+    /// The harvest it was mined in, which has a batch for each video.
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub session_label: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -282,7 +298,7 @@ struct StoredVideo {
 }
 
 impl BatchRecord {
-    fn stored(&self) -> db::batches::StoredBatch {
+    pub(crate) fn stored(&self) -> db::batches::StoredBatch {
         db::batches::StoredBatch {
             id: self.id.clone(),
             fingerprint: self.source.fingerprint.clone(),
@@ -293,6 +309,8 @@ impl BatchRecord {
             run_ms: self.run_ms,
             auto: self.auto,
             collection: self.collection.clone(),
+            session_id: self.session_id.clone(),
+            session_label: self.session_label.clone(),
             items: self
                 .items
                 .iter()
@@ -308,7 +326,7 @@ impl BatchRecord {
             .iter()
             .map(|item| serde_json::from_str(item))
             .collect::<Result<_, _>>()
-            .map_err(|e| format!("The last batch record is unreadable: {e}"))?;
+            .map_err(|e| format!("A saved batch is unreadable: {e}"))?;
         let video = stored
             .items
             .first()
@@ -328,19 +346,22 @@ impl BatchRecord {
             auto: stored.auto,
             collection: stored.collection,
             video,
+            session_id: stored.session_id,
+            session_label: stored.session_label,
         })
     }
 }
 
 fn load(id: &str) -> Result<BatchRecord, String> {
-    db::with(|conn| {
-        let Some(batch) = db::batches::read(conn, id)? else { return Ok(None) };
-        let newest = db::batches::latest_id(conn, batch.collection.as_deref())?;
-        Ok((newest.as_deref() == Some(id)).then_some(batch))
-    })?
-    .map(BatchRecord::from_stored)
-    .transpose()?
-    .ok_or_else(|| "This batch is no longer available".into())
+    let (batch, newest) =
+        db::with(|conn| Ok((db::batches::read(conn, id)?, db::batches::latest_id(conn, None)?)))?;
+    let batch = batch.ok_or("This batch is no longer available")?;
+    if batch.collection.is_none() && newest.as_deref() != Some(id) {
+        return Err("This batch was saved without its Anki profile, so it can't be changed once \
+                    another has been mined"
+            .into());
+    }
+    BatchRecord::from_stored(batch)
 }
 
 /// The batch, if Anki has the profile open that it was mined into: Anki adds to and deletes
@@ -380,14 +401,7 @@ pub fn unrecorded_lemmas(collection: &str, fingerprint: &str) -> Vec<String> {
     if batch.source.fingerprint != fingerprint {
         return Vec::new();
     }
-    let created: Vec<u64> = batch
-        .items
-        .iter()
-        .filter_map(|i| match i.outcome {
-            Outcome::Created { note_id, .. } => Some(note_id),
-            _ => None,
-        })
-        .collect();
+    let created = created_ids(&batch.items);
     let recorded = db::with(|conn| db::notes::recorded(conn, &created)).unwrap_or_default();
     batch
         .items
@@ -419,11 +433,7 @@ async fn open_profile() -> Result<String, String> {
 }
 
 pub fn save(batch: &BatchRecord) -> Result<(), Failure> {
-    match db::with(|conn| db::batches::save_latest(conn, &batch.stored())) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(Failure::storage("This batch has been replaced by a newer batch")),
-        Err(e) => Err(Failure::storage(e)),
-    }
+    db::with(|conn| db::batches::write(conn, &batch.stored())).map_err(Failure::storage)
 }
 
 pub fn checkpoint(batch: &mut BatchRecord, index: usize, outcome: Outcome) -> Result<(), Failure> {
@@ -518,14 +528,7 @@ pub async fn list_batches() -> Result<Vec<BatchRecord>, String> {
 }
 
 fn mark_gone(batches: &mut [BatchRecord]) {
-    let created: Vec<u64> = batches
-        .iter()
-        .flat_map(|b| &b.items)
-        .filter_map(|i| match i.outcome {
-            Outcome::Created { note_id, .. } => Some(note_id),
-            _ => None,
-        })
-        .collect();
+    let created = created_ids(batches.iter().flat_map(|b| &b.items));
     let gone = db::with(|conn| db::notes::deleted(conn, &created)).unwrap_or_else(|e| {
         eprintln!("{e}");
         Vec::new()
@@ -572,6 +575,8 @@ pub async fn create_batch(
     video: Option<String>,
     media_id: Option<String>,
     collection: Option<String>,
+    session_id: Option<String>,
+    session_label: Option<String>,
 ) -> Result<BatchRecord, String> {
     let _operation = OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
     if items.is_empty() {
@@ -606,6 +611,8 @@ pub async fn create_batch(
         auto,
         collection: Some(profile),
         video: read.as_ref().map(|r| r.video.clone()),
+        session_id,
+        session_label,
     };
     db::with(|conn| db::batches::write(conn, &batch.stored()))?;
     if let Some(read) = read.filter(|_| !is_open) {
@@ -621,53 +628,65 @@ pub async fn finish_batch(batch_id: String, run_ms: i64) -> Result<BatchRecord, 
     batch.finished_at = Some(chrono::Utc::now().timestamp_millis());
     batch.run_ms = batch.run_ms.map(|ms| ms + run_ms);
     save(&batch).map_err(|e| e.message)?;
+    mark_gone(std::slice::from_mut(&mut batch));
     Ok(batch)
 }
 
 #[derive(Serialize)]
 pub struct UndoResult {
-    pub batch: BatchRecord,
+    pub batches: Vec<BatchRecord>,
     pub deleted: usize,
     pub already_gone: usize,
     pub remaining: usize,
-    pub reopened: bool,
+    /// The batches whose videos auto mode can mine again.
+    pub reopened: Vec<String>,
 }
 
+/// Undoes the batches as one: a harvest has one for each video.
 #[tauri::command]
-pub async fn undo_batch(batch_id: String) -> Result<UndoResult, String> {
+pub async fn undo_batches(batch_ids: Vec<String>) -> Result<UndoResult, String> {
     let _operation = OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
-    let mut batch = load_for_profile(&batch_id, "undo it").await?;
-    let ids: Vec<_> = batch
-        .items
-        .iter()
-        .filter_map(|i| match i.outcome {
-            Outcome::Created { note_id, .. } => Some(note_id),
-            _ => None,
-        })
-        .collect();
-    let anki = anki::current();
+    undo(&anki::current(), &batch_ids).await
+}
+
+pub(crate) async fn undo(anki: &anki::Anki, batch_ids: &[String]) -> Result<UndoResult, String> {
+    let mut batches =
+        batch_ids.iter().map(|id| load(id)).collect::<Result<Vec<BatchRecord>, String>>()?;
+    let profiles: HashSet<_> = batches.iter().map(|b| b.collection.clone()).collect();
+    for profile in &profiles {
+        check_profile(anki, profile.as_deref(), "undo it").await?;
+    }
+    let ids = created_ids(batches.iter().flat_map(|b| &b.items));
     let existing = anki.existing(&ids).await.map_err(|e| e.to_string())?;
     if !existing.is_empty() {
         anki.delete(&existing).await.map_err(|e| e.to_string())?;
     }
     let remaining = anki.existing(&existing).await.map_err(|e| e.to_string())?;
-    mark_deleted(&mut batch, &remaining);
-    save(&batch).map_err(|e| format!("Anki deletion was checked, but recovery history could not be saved: {}. Retry Undo to reconcile it.", e.message))?;
-    let gone: Vec<u64> = ids.iter().copied().filter(|id| !remaining.contains(id)).collect();
-    mined::mark_notes_deleted(batch.collection.as_deref(), &gone)?;
-    let reopened = batch.auto && remaining.is_empty();
-    if reopened {
-        let profile = batch.collection.as_deref().unwrap_or_default();
-        db::with(|conn| {
-            db::sources::set_auto_processed(conn, &batch.source.fingerprint, profile, None)
-        })?;
+    // In a profile opened meanwhile, notes that are still there look deleted.
+    for profile in &profiles {
+        check_profile(anki, profile.as_deref(), "undo it").await?;
+    }
+    let mut reopened = Vec::new();
+    for batch in &mut batches {
+        let (left, gone): (Vec<u64>, Vec<u64>) =
+            created_ids(&batch.items).into_iter().partition(|id| remaining.contains(id));
+        mark_deleted(batch, &remaining);
+        save(batch).map_err(|e| format!("Anki deletion was checked, but recovery history could not be saved: {}. Retry Undo to reconcile it.", e.message))?;
+        mined::mark_notes_deleted(batch.collection.as_deref(), &gone)?;
+        if batch.auto && left.is_empty() {
+            let profile = batch.collection.as_deref().unwrap_or_default();
+            db::with(|conn| {
+                db::sources::set_auto_processed(conn, &batch.source.fingerprint, profile, None)
+            })?;
+            reopened.push(batch.id.clone());
+        }
     }
     Ok(UndoResult {
         deleted: existing.len() - remaining.len(),
         already_gone: ids.len() - existing.len(),
         remaining: remaining.len(),
         reopened,
-        batch,
+        batches,
     })
 }
 
@@ -721,6 +740,8 @@ pub(crate) mod tests {
             auto: false,
             collection: None,
             video: None,
+            session_id: None,
+            session_label: None,
         }
     }
 
