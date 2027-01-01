@@ -5,7 +5,6 @@ import { lastError } from './ui';
 
 export const analyzerModalOpen = writable(false);
 export const setupModalOpen = writable(false);
-export const asbplayerModalOpen = writable(false);
 export const aboutModalOpen = writable(false);
 export const epubChapterModalOpen = writable(false);
 export const profilesModalOpen = writable(false);
@@ -85,10 +84,12 @@ export const openAnkiModalAt = (noteType: string): void => {
 };
 export const openAnalyzerModal = (): void => analyzerModalOpen.set(true);
 export const openSetupModal = (): void => setupModalOpen.set(true);
-export const openAsbplayerModal = (): void => asbplayerModalOpen.set(true);
 export const openAboutModal = (): void => aboutModalOpen.set(true);
 export const openEpubChapterModal = (): void => epubChapterModalOpen.set(true);
 export const openProfilesModal = (): void => profilesModalOpen.set(true);
+
+export const browserPanelAsked = writable(false);
+export const openBrowserPanel = (): void => browserPanelAsked.set(true);
 
 export const reviewDialogOpen = writable(false);
 

@@ -4,7 +4,7 @@ import { activeView, lastError } from './ui';
 import { ensureToolsReady } from './status';
 import { fileResult, openFile } from './file';
 import { refreshMinedState } from './mining';
-import { openAsbplayerModal } from './modals';
+import { openBrowserPanel } from './modals';
 
 export const playerStatus = writable<ipc.PlayerStatus>({
 	mpv_connected: false,
@@ -140,12 +140,16 @@ export async function loadFromAsbplayer(
 export const isPlaying = (media: ipc.BoundMedia): boolean =>
 	media.active && media.loaded_subtitles.length > 0;
 
-export async function openActiveTab(): Promise<void> {
+export async function openActiveTab(): Promise<boolean> {
 	const { active_media_id, loaded_from_asbplayer, loaded_is_active } = get(asbContext);
-	if (get(fileResult) && loaded_from_asbplayer && loaded_is_active) return activeView.set('file');
+	if (get(fileResult) && loaded_from_asbplayer && loaded_is_active) {
+		activeView.set('file');
+		return true;
+	}
 	const playing = (await ipc.getAsbplayerMedia().catch(() => [])).filter(isPlaying);
 	const shown = playing.find((m) => m.id === active_media_id);
 	const only = shown ?? (playing.length === 1 ? playing[0] : null);
-	if (only) await loadFromAsbplayer(only, null);
-	else openAsbplayerModal();
+	if (only) return loadFromAsbplayer(only, null);
+	openBrowserPanel();
+	return false;
 }

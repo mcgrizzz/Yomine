@@ -62,7 +62,7 @@
 		) ?? [])
 	];
 
-	async function openFocused() {
+	export async function openFocused(): Promise<void> {
 		open = true;
 		await tick();
 		controls()[0]?.focus();

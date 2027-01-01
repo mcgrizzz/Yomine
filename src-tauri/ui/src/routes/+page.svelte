@@ -17,7 +17,6 @@
 	import AboutModal from '$lib/components/AboutModal.svelte';
 	import AnkiSettingsModal from '$lib/components/AnkiSettingsModal.svelte';
 	import AppearanceModal from '$lib/components/AppearanceModal.svelte';
-	import AsbplayerModal from '$lib/components/AsbplayerModal.svelte';
 	import AutoModeModal from '$lib/components/AutoModeModal.svelte';
 	import BatchRecovery from '$lib/components/BatchRecovery.svelte';
 	import CloseGuard from '$lib/components/CloseGuard.svelte';
@@ -81,7 +80,6 @@
 
 	<SetupChecklistModal />
 	<ProfilesModal />
-	<AsbplayerModal />
 	<AboutModal />
 	<SettingsWindow>
 		<AppearanceModal />
