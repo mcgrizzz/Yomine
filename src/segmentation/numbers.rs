@@ -1,100 +1,70 @@
-//! UniDic tokenizes multi-digit Arabic numerals one digit at a time (22 → 「2」ニ + 「2」ニ), so
-//! naive pron concatenation reads 22 as ニニ.
+//! UniDic reads 22 digit by digit, and picks a number and its counter separately (五分 as ごぷん).
 
-use std::borrow::Cow;
+use wana_kana::IsJapaneseStr;
 
 use super::{
+    reading_overrides::covers,
     token_models::UnidicToken,
+    tokenizer::plain_sound,
     unidic_tags::UnidicTag,
-    word::Word,
+};
+use crate::{
+    core::GivenReading,
+    dictionary::jmdict_lexicon,
 };
 
-/// UniDic reads a half-width 0 or 10 as English, then misreads its counter (20分 as わけ).
-pub fn full_width_digits(text: &str) -> Cow<'_, str> {
-    if !text.contains(|c: char| c.is_ascii_digit()) {
-        return Cow::Borrowed(text);
+/// UniDic misreads the counter after half-width digits (20分 as わけ).
+pub fn with_wide_digits(text: &str) -> (String, Vec<usize>) {
+    let mut wide = String::with_capacity(text.len());
+    let mut written_at = Vec::with_capacity(text.len() + 1);
+    let digit = |c: char| c.is_ascii_digit();
+    for (at, c) in text.char_indices() {
+        let after = text[at..].trim_start_matches(digit);
+        let counts = digit(c) && after.starts_with(|c: char| !c.is_ascii());
+        let lone_zero =
+            c == '0' && after.len() == text.len() - at - 1 && !text[..at].ends_with(digit);
+        let read = if counts && !lone_zero { shift(c, '０' as u32 - '0' as u32) } else { c };
+        wide.push(read);
+        written_at.extend((0..read.len_utf8()).map(|byte| at + byte.min(c.len_utf8() - 1)));
     }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
-        let (before, run) = rest.split_at(start);
-        let (run, after) = run.split_at(run.find(|c| !is_digit(c)).unwrap_or(run.len()));
-        let counted = after.starts_with(|c: char| !c.is_ascii());
-        out.push_str(before);
-        if counted && run != "0" {
-            out.extend(run.chars().map(|c| match c {
-                '0'..='9' => char::from_u32(c as u32 - '0' as u32 + '０' as u32).unwrap(),
-                _ => c,
-            }));
-        } else {
-            out.push_str(run);
-        }
-        rest = after;
-    }
-    out.push_str(rest);
-    Cow::Owned(out)
+    written_at.push(text.len());
+    (wide, written_at)
 }
 
-pub(super) fn restore_digits(words: &mut [Word], written: &str, read: &str) {
-    if written.len() == read.len() {
-        return;
-    }
-    let mut written_at = vec![0; read.len() + 1];
-    let mut end = 0;
-    for ((at, c), w) in read.char_indices().zip(written.chars()) {
-        end += w.len_utf8();
-        written_at[at + c.len_utf8()] = end;
-    }
-    let as_written = |surface: &mut String, start: usize, end: usize| {
-        if read.get(start..end) == Some(surface.as_str()) {
-            *surface = written[written_at[start]..written_at[end]].to_string();
+pub fn read_numbers(tokens: &mut Vec<UnidicToken>, given: &[GivenReading]) {
+    merge_digits(tokens);
+    let mut i = 0;
+    while i < tokens.len() {
+        let run = tokens[i..].iter().take_while(|t| t.pos2 == UnidicTag::Suushi).count();
+        let (number, after) = tokens[i..].split_at_mut(run);
+        let gap = after.iter().take_while(|t| t.surface.trim().is_empty()).count();
+        let after = &mut after[gap..];
+        if let (Some(first), Some(counter)) = (number.first(), after.first()) {
+            if !covers(given, first.start_byte, counter.end_byte) && !reads_itself(number, after) {
+                fit(number, &mut after[0]);
+            }
         }
-    };
-    let restore = |token: &mut UnidicToken| {
-        let own_lemma = is_digit_token(token) && token.lemma_form == token.surface;
-        as_written(&mut token.surface, token.start_byte, token.end_byte);
-        token.start_byte = written_at[token.start_byte];
-        token.end_byte = written_at[token.end_byte];
-        if own_lemma {
-            token.lemma_form = token.surface.clone();
-        }
-    };
-    for word in words {
-        let (start, end) = word.byte_span();
-        as_written(&mut word.surface_form, start, end);
-        for token in &mut word.tokens {
-            let lemma = token.lemma_form.clone();
-            restore(token);
-            word.lemma_form = word.lemma_form.replacen(&lemma, &token.lemma_form, 1);
-        }
-        if let Some(main) = &mut word.main_word {
-            restore(main);
-        }
+        i += run.max(1);
     }
 }
 
-pub fn merge_digit_runs(mut tokens: Vec<UnidicToken>) -> Vec<UnidicToken> {
+fn merge_digits(tokens: &mut Vec<UnidicToken>) {
     let mut i = 0;
     while i < tokens.len() {
         let run = tokens[i..].iter().take_while(|t| is_digit_token(t)).count();
-        if let Some(mut number) = merged(&tokens[i..i + run]) {
-            let clock_time = i > 0 && matches!(tokens[i - 1].surface.as_str(), ":" | "：");
-            if !clock_time {
-                fit(&mut number, &mut tokens[i + run..]);
-            }
+        if let Some(number) = merged(&tokens[i..i + run]) {
             tokens.splice(i..i + run, [number]);
             i += 1;
         } else {
             i += run.max(1);
         }
     }
-    tokens
 }
 
 fn merged(run: &[UnidicToken]) -> Option<UnidicToken> {
     let (first, last) = (run.first()?, run.last()?);
     let surface: String = run.iter().map(|t| t.surface.as_str()).collect();
-    if is_one_digit(&surface) && first.pos2 == UnidicTag::Suushi {
+    if surface.chars().count() == 1 && first.pos2 == UnidicTag::Suushi {
         return Some(first.clone());
     }
     let reading = number_to_katakana(&ascii_digits(&surface))?;
@@ -102,55 +72,235 @@ fn merged(run: &[UnidicToken]) -> Option<UnidicToken> {
         lexeme: String::new(),
         lexeme_reading: String::new(),
         foreign: false,
-        surface: surface.clone(),
         pos1: UnidicTag::Meishi,
         pos2: UnidicTag::Suushi,
         pos3: UnidicTag::Unset,
         pos4: UnidicTag::Unset,
-        conjugation_type: first.conjugation_type.clone(),
-        conjugation_form: first.conjugation_form.clone(),
         surface_hatsuon: reading.clone(),
-        // UniDic lemmatizes digits to kanji numerals (2 → 二); for a merged
-        // number the Arabic surface is the sensible dictionary form.
-        lemma_form: surface,
+        // UniDic lemmatizes digits to kanji numerals (2 → 二).
+        lemma_form: surface.clone(),
         lemma_hatsuon: reading,
-        start_byte: first.start_byte,
+        surface,
         end_byte: last.end_byte,
+        ..first.clone()
     })
 }
 
-/// UniDic's reading of a digit varies with the sentence (7階 as しちかい). Only 1つ and 2組 are safe.
-fn fit(number: &mut UnidicToken, rest: &mut [UnidicToken]) {
-    let digits = ascii_digits(&number.surface);
-    let one_digit = digits.len() == 1;
-    let Some(plain) = number_to_katakana(&digits) else {
+fn reads_itself(number: &[UnidicToken], after: &[UnidicToken]) -> bool {
+    let counter = &after[0];
+    let in_digits = is_digit_token(&number[0]);
+    if counter.surface == "分" {
+        let written: String = number.iter().map(|t| t.surface.as_str()).collect();
+        return is_fraction(after)
+            || !in_digits && jmdict_lexicon::is_word(&format!("{written}分"));
+    }
+    let in_kana = number[0].surface.as_str().is_kana() || counter.surface.as_str().is_kana();
+    let native = ["ヒト", "フタ"].iter().any(|n| number[0].surface_hatsuon.starts_with(n));
+    let other_day = matches!(counter.surface.as_str(), "日" | "日間")
+        && !counter.lexeme_reading.starts_with("ニチ");
+    in_kana && !counter.foreign || native && is_counter(counter) || !in_digits && other_day
+}
+
+fn is_fraction(after: &[UnidicToken]) -> bool {
+    match after {
+        [_, next, ..] if next.surface == "目" => true,
+        [_, of, whole, ..] => of.surface == "の" && whole.pos2 == UnidicTag::Suushi,
+        _ => false,
+    }
+}
+
+fn is_counter(token: &UnidicToken) -> bool {
+    token.pos1 == UnidicTag::Setsubiji
+        || matches!(token.pos3, UnidicTag::Josuushikanou | UnidicTag::Josuushi)
+}
+
+type Endings = &'static [(&'static str, &'static str)];
+
+const HITO_FUTA: Endings = &[("イチ", "ヒト"), ("ニ", "フタ")];
+
+struct Counter {
+    written: &'static str,
+    read: &'static str,
+    voiced_after_n: bool,
+    endings: Endings,
+}
+
+const fn counter(written: &'static str, read: &'static str, endings: Endings) -> Counter {
+    Counter { written, read, voiced_after_n: false, endings }
+}
+
+const fn voiced(written: &'static str, read: &'static str) -> Counter {
+    Counter { written, read, voiced_after_n: true, endings: &[] }
+}
+
+/// Counters that break the general rule, or that UniDic takes for another word (頭 as あたま).
+const COUNTERS: &[Counter] = &[
+    voiced("本", "ホン"),
+    voiced("匹", "ヒキ"),
+    voiced("杯", "ハイ"),
+    voiced("票", "ヒョウ"),
+    voiced("階", "カイ"),
+    voiced("軒", "ケン"),
+    voiced("足", "ソク"),
+    counter("人", "ニン", &[("ヨン", "ヨ"), ("ナナ", "シチ")]),
+    counter("人前", "ニンマエ", &[("ヨン", "ヨ")]),
+    counter("年", "ネン", &[("ヨン", "ヨ")]),
+    counter("円", "エン", &[("ヨン", "ヨ")]),
+    counter("時", "ジ", &[("ヨン", "ヨ"), ("ナナ", "シチ"), ("キュウ", "ク"), ("ゼロ", "レイ")]),
+    counter("月", "ガツ", &[("ヨン", "シ"), ("ナナ", "シチ"), ("キュウ", "ク")]),
+    counter("組", "クミ", &[("イチ", "イチ")]),
+    counter("皿", "サラ", HITO_FUTA),
+    counter("箱", "ハコ", HITO_FUTA),
+    counter("晩", "バン", HITO_FUTA),
+    counter("分", "フン", &[]),
+    counter("話", "ワ", &[]),
+    counter("位", "イ", &[]),
+    counter("頭", "トウ", &[]),
+    counter("層", "ソウ", &[]),
+    counter("曲", "キョク", &[]),
+    counter("巻", "カン", &[]),
+    counter("世紀", "セイキ", &[]),
+    counter("種類", "シュルイ", &[]),
+];
+
+fn fit(number: &mut [UnidicToken], counter: &mut UnidicToken) {
+    let in_digits = is_digit_token(&number[0]);
+    let Some((last, before)) = number.split_last_mut() else {
         return;
     };
-    let gap = rest.iter().take_while(|t| t.surface.trim().is_empty()).count();
-    let rest = &mut rest[gap..];
-    if (digits.starts_with('0') && !one_digit) || is_fraction(rest) {
-        return;
+    let plain = plain_reading(last);
+    if matches!(counter.surface.as_str(), "日" | "日間") {
+        let before: String = before.iter().map(|t| t.surface_hatsuon.as_str()).collect();
+        return read_day(&before, last, &plain, counter);
     }
-    let Some(counter) = rest.first_mut() else {
-        if digits != "0" {
-            set_reading(number, plain);
+    let exception = exception(counter, in_digits);
+    let clips = last.surface_hatsuon.ends_with('ッ');
+    if exception.is_none() && !is_counter(counter) && !clips {
+        if in_digits {
+            set_reading(last, plain);
         }
         return;
-    };
-    let misread = read_as_counter(counter, one_digit);
-    let native = counter.surface == "つ" || number.surface_hatsuon.starts_with(['ヒ', 'フ']);
-    let reading = if let Some(day) = day(&digits, &plain, counter) {
-        day
-    } else if let Some(irregular) = irregular(&digits, &plain, &counter.surface) {
-        irregular
-    } else if digits == "0" || (one_digit && native && !misread) {
-        return;
+    }
+    let base = without_voicing(counter);
+    let irregular = exception.and_then(|c| with_ending(&plain, c.endings));
+    let clipped = clipped(&plain, &base, counter.foreign && !clips).filter(|_| irregular.is_none());
+    let after_n =
+        plain.ends_with('ン') && (!plain.ends_with("ヨン") || counter.surface.starts_with('分'));
+    let sound =
+        if after_n && exception.is_some_and(|c| c.voiced_after_n && c.written == counter.surface) {
+            shifted(&base, "カキクケコサシスセソハヒフヘホ", 1)
+        } else if clipped.is_some() || after_n {
+            shifted(&base, "ハヒフヘホ", 2)
+        } else {
+            base.clone()
+        };
+    set_reading(last, irregular.or(clipped).unwrap_or(plain));
+    set_reading(counter, sound);
+    if counter.pos3 == UnidicTag::Josuushikanou {
+        counter.lemma_hatsuon = base;
+    }
+}
+
+fn exception(counter: &mut UnidicToken, in_digits: bool) -> Option<&'static Counter> {
+    let exception = COUNTERS.iter().find(|c| c.written == counter.surface).or_else(|| {
+        let within = |c: &&Counter| {
+            counter.surface.starts_with(c.written) && counter.lexeme_reading.starts_with(c.read)
+        };
+        COUNTERS.iter().filter(|_| is_counter(counter)).find(within)
+    })?;
+    let misread = !counter.lexeme_reading.starts_with(exception.read);
+    if misread {
+        if !in_digits && counter.pos3 == UnidicTag::Josuushikanou {
+            return None;
+        }
+        counter.lexeme = counter.surface.clone();
+        counter.lexeme_reading = exception.read.into();
+        set_reading(counter, exception.read.into());
+    }
+    if misread || !is_counter(counter) {
+        tag_counter(counter, matches!(exception.written, "分" | "月"));
+    }
+    Some(exception)
+}
+
+fn tag_counter(counter: &mut UnidicToken, is_a_term: bool) {
+    (counter.pos1, counter.pos2, counter.pos3) = if is_a_term {
+        (UnidicTag::Meishi, UnidicTag::Futsuumeishi, UnidicTag::Josuushikanou)
     } else {
-        geminated(&plain, number.surface_hatsuon.ends_with('ッ'), counter)
+        (UnidicTag::Setsubiji, UnidicTag::Meishiteki, UnidicTag::Josuushi)
     };
-    set_reading(number, reading);
-    if counter.pos3 == UnidicTag::Josuushikanou && is_h_word(counter) {
-        begin_with(H, &mut counter.lemma_hatsuon);
+}
+
+fn read_day(before: &str, last: &mut UnidicToken, plain: &str, counter: &mut UnidicToken) {
+    const DAYS: [(&str, &str); 10] = [
+        ("ニ", "フツ"),
+        ("サン", "ミッ"),
+        ("ヨン", "ヨッ"),
+        ("ゴ", "イツ"),
+        ("ロク", "ムイ"),
+        ("ナナ", "ナノ"),
+        ("ハチ", "ヨウ"),
+        ("キュウ", "ココノ"),
+        ("ジュウ", "トオ"),
+        ("ニジュウ", "ハツ"),
+    ];
+    let whole = format!("{before}{plain}");
+    let native = DAYS.iter().find(|(n, _)| *n == whole).map(|(_, day)| day.to_string());
+    let native = native.or_else(|| with_ending(plain, &[("ヨン", "ヨッ")]));
+    let day = if native.is_some() { "カ" } else { "ニチ" };
+    tag_counter(counter, native.is_none() || counter.surface == "日間");
+    let number = native.or_else(|| with_ending(plain, &[("キュウ", "ク")]));
+    set_reading(last, number.unwrap_or_else(|| plain.into()));
+    set_reading(counter, if counter.surface == "日間" { format!("{day}カン") } else { day.into() });
+}
+
+fn clipped(number: &str, counter: &str, foreign: bool) -> Option<String> {
+    let k_h = counter.starts_with(|c| "カキクケコハヒフヘホパピプペポ".contains(c));
+    let any = k_h || counter.starts_with(|c| "サシスセソタチツテト".contains(c));
+    let endings: Endings = match (any, k_h) {
+        (false, _) => &[],
+        _ if foreign => &[("ジュウ", "ジュッ")],
+        (_, false) => &[("イチ", "イッ"), ("ハチ", "ハッ"), ("ジュウ", "ジュッ")],
+        _ => &[
+            ("イチ", "イッ"),
+            ("ハチ", "ハッ"),
+            ("ジュウ", "ジュッ"),
+            ("ロク", "ロッ"),
+            ("ャク", "ャッ"),
+        ],
+    };
+    with_ending(number, endings)
+}
+
+fn with_ending(reading: &str, endings: &[(&str, &str)]) -> Option<String> {
+    endings.iter().find_map(|(from, to)| Some(reading.strip_suffix(from)?.to_string() + to))
+}
+
+fn shifted(reading: &str, row: &str, by: u32) -> String {
+    let first = reading.chars().next().filter(|c| row.contains(*c));
+    first.map_or(reading.into(), |c| reading.replacen(c, &shift(c, by).to_string(), 1))
+}
+
+fn shift(c: char, by: u32) -> char {
+    char::from_u32(c as u32 + by).unwrap_or(c)
+}
+
+fn without_voicing(counter: &UnidicToken) -> String {
+    let mut chars = counter.surface_hatsuon.chars();
+    let plain = chars.next().and_then(plain_sound);
+    if plain.is_some() && plain == counter.lexeme_reading.chars().next() {
+        plain.into_iter().chain(chars).collect()
+    } else {
+        counter.surface_hatsuon.clone()
+    }
+}
+
+fn plain_reading(numeral: &UnidicToken) -> String {
+    let as_read = || numeral.surface_hatsuon.replace("ジッ", "ジュウ").replace("ャッ", "ャク");
+    let digit = "一二三四五六七八九".find(&numeral.surface).map(|at| (at / 3 + 1).to_string());
+    match digit.unwrap_or_else(|| ascii_digits(&numeral.surface)).as_str() {
+        "0" => as_read(),
+        digits => number_to_katakana(digits).unwrap_or_else(as_read),
     }
 }
 
@@ -159,230 +309,63 @@ fn set_reading(token: &mut UnidicToken, reading: String) {
     token.lemma_hatsuon = reading;
 }
 
-fn is_fraction(rest: &[UnidicToken]) -> bool {
-    match rest {
-        [part, next, rest @ ..] if part.surface == "分" => {
-            next.surface == "目"
-                || next.surface == "の" && rest.first().is_some_and(|n| n.pos2 == UnidicTag::Suushi)
-        }
-        _ => false,
-    }
-}
-
-fn read_as_counter(counter: &mut UnidicToken, one_digit: bool) -> bool {
-    let (reading, suffix) = match (counter.surface.as_str(), counter.lexeme_reading.as_str()) {
-        ("分", "フン") => return false,
-        ("分", "ブ") if one_digit => return false,
-        ("分", _) => ("フン", false),
-        ("話", "ハナシ") => ("ワ", true),
-        ("位", "クライ") => ("イ", true),
-        ("頭", "アタマ") => ("トウ", true),
-        ("本", _) if counter.pos1 == UnidicTag::Meishi => ("ホン", true),
-        _ => return false,
-    };
-    set_counter(counter, reading, suffix);
-    counter.lexeme = counter.surface.clone();
-    counter.lexeme_reading = reading.into();
-    true
-}
-
-fn set_counter(counter: &mut UnidicToken, reading: &str, suffix: bool) {
-    (counter.pos1, counter.pos2, counter.pos3) = if suffix {
-        (UnidicTag::Setsubiji, UnidicTag::Meishiteki, UnidicTag::Josuushi)
-    } else {
-        (UnidicTag::Meishi, UnidicTag::Futsuumeishi, UnidicTag::Josuushikanou)
-    };
-    set_reading(counter, reading.into());
-}
-
-fn day(digits: &str, plain: &str, counter: &mut UnidicToken) -> Option<String> {
-    let (after_native, after_sino) = match counter.surface.as_str() {
-        "日" => ("カ", "ニチ"),
-        "日間" => ("カカン", "ニチカン"),
-        _ => return None,
-    };
-    const TWO_TO_TEN: [&str; 9] =
-        ["フツ", "ミッ", "ヨッ", "イツ", "ムイ", "ナノ", "ヨウ", "ココノ", "トオ"];
-    let native = match digits.parse::<usize>().ok()? {
-        n @ 2..=10 => Some(TWO_TO_TEN[n - 2].to_string()),
-        20 => Some("ハツ".to_string()),
-        _ => plain.strip_suffix("ヨン").map(|tens| format!("{tens}ヨッ")),
-    };
-    if native.is_some() {
-        set_counter(counter, after_native, after_native == "カ");
-        return native;
-    }
-    set_counter(counter, after_sino, false);
-    Some(plain.strip_suffix("キュウ").map_or(plain.into(), |tens| format!("{tens}ク")))
-}
-
-fn irregular(digits: &str, plain: &str, counter: &str) -> Option<String> {
-    let (ending, fitted) = match (counter.chars().next()?, digits.chars().last()?) {
-        ('時', '0') | ('月', _) | ('人', '7') if digits.len() > 1 => return None,
-        ('時', '0') => ("ゼロ", "レイ"),
-        ('月', '4') => ("ヨン", "シ"),
-        ('人' | '年' | '時', '4') => ("ヨン", "ヨ"),
-        ('月' | '人' | '時', '7') => ("ナナ", "シチ"),
-        ('月' | '時', '9') => ("キュウ", "ク"),
-        _ => return None,
-    };
-    Some(format!("{}{fitted}", plain.strip_suffix(ending)?))
-}
-
-const K_S_T: &str = "カキクケコサシスセソタチツテト";
-const H: &str = "ハヒフヘホ";
-const B: &str = "バビブベボ";
-const P: &str = "パピプペポ";
-
-/// UniDic doesn't tag every counter, but its own ッ gives one away (1種類).
-fn geminated(number: &str, geminates: bool, counter: &mut UnidicToken) -> String {
-    let tagged = counter.pos1 == UnidicTag::Setsubiji
-        || matches!(counter.pos3, UnidicTag::Josuushikanou | UnidicTag::Josuushi);
-    if !geminates && (counter.foreign || !tagged) {
-        return number.into();
-    }
-    let Some(first) = counter.surface_hatsuon.chars().next() else {
-        return number.into();
-    };
-    let h = tagged && is_h_word(counter);
-    let k = h || "カキクケコ".contains(first);
-    let any = h || K_S_T.contains(first) || P.contains(first);
-    let native = matches!(counter.surface.as_str(), "組" | "振り");
-    let fitted = [
-        ("イチ", "イッ", any && !(native && number == "イチ")),
-        ("ハチ", "ハッ", any),
-        ("ジュウ", "ジュッ", any),
-        ("ロク", "ロッ", k),
-        ("ヒャク", "ヒャッ", k),
-    ]
-    .iter()
-    .filter(|(_, _, takes)| *takes)
-    .find_map(|(from, to, _)| Some(format!("{}{to}", number.strip_suffix(from)?)));
-    let row = match (&fitted, number.ends_with('ン')) {
-        (Some(_), _) => Some(P),
-        (None, true) => counter.surface.starts_with('分').then_some(P),
-        (None, false) => Some(H),
-    };
-    if let Some(row) = row.filter(|_| h) {
-        begin_with(row, &mut counter.surface_hatsuon);
-        begin_with(row, &mut counter.lemma_hatsuon);
-    }
-    fitted.unwrap_or_else(|| number.into())
-}
-
-fn is_h_word(counter: &UnidicToken) -> bool {
-    counter.lexeme_reading.starts_with(|c| H.contains(c))
-}
-
-fn begin_with(row: &str, reading: &mut String) {
-    let mut chars = reading.chars();
-    let first = chars.next();
-    let vowel = [H, B, P].iter().find_map(|row| row.chars().position(|c| Some(c) == first));
-    if let Some(sound) = vowel.and_then(|vowel| row.chars().nth(vowel)) {
-        *reading = std::iter::once(sound).chain(chars).collect();
-    }
-}
-
-fn is_one_digit(surface: &str) -> bool {
-    surface.chars().count() == 1
-}
-
 fn ascii_digits(surface: &str) -> String {
     surface.chars().map(normalize_digit).collect()
 }
 
-/// A token that is purely Arabic digits (ASCII or fullwidth): a 数詞, or a noun UniDic keeps
-/// as a word of its own with an English reading (50 as フィフティー).
+/// UniDic tags some numbers as nouns with an English reading (50 as フィフティー).
 fn is_digit_token(token: &UnidicToken) -> bool {
     (token.pos2 == UnidicTag::Suushi || token.pos1 == UnidicTag::Meishi)
         && !token.surface.is_empty()
-        && token.surface.chars().all(is_digit)
-}
-
-fn is_digit(c: char) -> bool {
-    c.is_ascii_digit() || ('０'..='９').contains(&c)
+        && token.surface.chars().all(|c| normalize_digit(c).is_ascii_digit())
 }
 
 fn normalize_digit(c: char) -> char {
-    if ('０'..='９').contains(&c) {
-        char::from_u32(c as u32 - '０' as u32 + '0' as u32).unwrap()
-    } else {
-        c
-    }
+    let digit = "０１２３４５６７８９".chars().position(|wide| wide == c);
+    digit.map_or(c, |digit| char::from(b'0' + digit as u8))
 }
 
 const DIGITS: [&str; 10] =
-    ["", "イチ", "ニ", "サン", "ヨン", "ゴ", "ロク", "ナナ", "ハチ", "キュウ"];
-const ZERO_DIGITS: [&str; 10] =
     ["ゼロ", "イチ", "ニ", "サン", "ヨン", "ゴ", "ロク", "ナナ", "ハチ", "キュウ"];
 
 pub fn number_to_katakana(digits: &str) -> Option<String> {
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || digits.len() > 16 {
         return None;
     }
-    if digits.len() > 1 && digits.starts_with('0') {
-        return Some(digits.bytes().map(|b| ZERO_DIGITS[(b - b'0') as usize]).collect::<String>());
+    if digits == "0" || digits.len() > 1 && digits.starts_with('0') {
+        return Some(digits.bytes().map(|b| DIGITS[(b - b'0') as usize]).collect());
     }
-    let n: u64 = digits.parse().ok()?;
-    if n == 0 {
-        return Some("ゼロ".to_string());
-    }
-
+    let mut rest: u64 = digits.parse().ok()?;
     let mut out = String::new();
-    let groups: [(u64, &str); 3] =
-        [(1_0000_0000_0000, "チョウ"), (1_0000_0000, "オク"), (1_0000, "マン")];
-    let mut rest = n;
-    for (unit, name) in groups {
-        let g = rest / unit;
-        if g > 0 {
-            out.push_str(&small_group(g as u16));
+    for (unit, name) in
+        [(1_0000_0000_0000, "チョウ"), (1_0000_0000, "オク"), (1_0000, "マン"), (1, "")]
+    {
+        if rest >= unit {
+            out.push_str(&small_group(rest / unit));
             out.push_str(name);
         }
         rest %= unit;
     }
-    if rest > 0 {
-        out.push_str(&small_group(rest as u16));
-    }
     Some(out)
 }
 
-fn small_group(n: u16) -> String {
+fn small_group(mut rest: u64) -> String {
     let mut out = String::new();
-    let (thousands, rest) = (n / 1000, n % 1000);
-    let (hundreds, rest) = (rest / 100, rest % 100);
-    let (tens, units) = (rest / 10, rest % 10);
-
-    match thousands {
-        0 => {}
-        1 => out.push_str("セン"),
-        3 => out.push_str("サンゼン"),
-        8 => out.push_str("ハッセン"),
-        d => {
-            out.push_str(DIGITS[d as usize]);
-            out.push_str("セン");
+    for (unit, name) in [(1000, "セン"), (100, "ヒャク"), (10, "ジュウ"), (1, "")] {
+        let digit = (rest / unit) as usize;
+        if digit > 1 || digit == unit as usize {
+            out.push_str(DIGITS[digit]);
         }
-    }
-    match hundreds {
-        0 => {}
-        1 => out.push_str("ヒャク"),
-        3 => out.push_str("サンビャク"),
-        6 => out.push_str("ロッピャク"),
-        8 => out.push_str("ハッピャク"),
-        d => {
-            out.push_str(DIGITS[d as usize]);
-            out.push_str("ヒャク");
+        if digit > 0 {
+            out.push_str(name);
         }
+        rest %= unit;
     }
-    match tens {
-        0 => {}
-        1 => out.push_str("ジュウ"),
-        d => {
-            out.push_str(DIGITS[d as usize]);
-            out.push_str("ジュウ");
-        }
-    }
-    out.push_str(DIGITS[units as usize]);
-    out
+    out.replace("サンセン", "サンゼン")
+        .replace("ハチセン", "ハッセン")
+        .replace("サンヒャク", "サンビャク")
+        .replace("ロクヒャク", "ロッピャク")
+        .replace("ハチヒャク", "ハッピャク")
 }
 
 #[cfg(test)]

@@ -491,10 +491,7 @@ pub fn create_default_rules() -> Vec<Rule> {
                 ..Default::default()
             },
             next: None,
-            prev: Some(TokenMatcher {
-                pos2: Matcher::Any(vec![UnidicTag::Suushi]),
-                ..Default::default()
-            }),
+            prev: None,
             prev_word: WordMatcher::PosAny(vec![POS::Number]),
             action: RuleAction::MergeWithPrevious {
                 attach_prev: true,

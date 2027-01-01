@@ -84,3 +84,13 @@ segments = [
 	{ surface = "Ｂ小町", reading = "ビーこまち" },
 	{ surface = "だ" },
 ]
+
+[[case]]
+name = "only the number with a given reading keeps it"
+text = "{6匹|ろくひき}と6匹"
+segments = [
+	{ surface = "6匹", reading = "ろくひき" },
+	{ surface = "と" },
+	{ surface = "6匹", reading = "ろっぴき" },
+]
+terms = [{ surface = "6匹", reading = "ろくひき" }]

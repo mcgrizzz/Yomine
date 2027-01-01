@@ -4,6 +4,7 @@ use std::{
         HashMap,
         HashSet,
     },
+    ops::Range,
 };
 
 use vibrato::{
@@ -19,8 +20,8 @@ use super::{
     names,
     nbest::rescue_words,
     numbers::{
-        full_width_digits,
-        restore_digits,
+        read_numbers,
+        with_wide_digits,
     },
     phrases::{
         self,
@@ -280,20 +281,26 @@ fn analyze_text(
     manager: &FrequencyManager,
     options: &TermOptions,
 ) -> Vec<Word> {
-    let read = full_width_digits(text);
+    let (read, written_at) = with_wide_digits(text);
+    let token_at = |surface: &str, feature: &str, range: Range<usize>| {
+        let span = written_at[range.start]..written_at[range.end];
+        let mut token = UnidicToken::from_parts(&text[span.clone()], feature, span);
+        if token.lemma_form == surface {
+            token.lemma_form = token.surface.clone();
+        }
+        token
+    };
     worker.reset_sentence(&read);
     worker.tokenize();
-    let mut tokens: Vec<UnidicToken> = worker
-        .token_iter()
-        .map(|t| UnidicToken::from_parts(t.surface(), t.feature(), t.range_byte()))
-        .collect();
+    let mut tokens: Vec<UnidicToken> =
+        worker.token_iter().map(|t| token_at(t.surface(), t.feature(), t.range_byte())).collect();
     if misparsed(&tokens) {
         worker.tokenize_nbest(MISPARSE_PATHS);
         let better = (1..worker.num_nbest_paths())
             .filter_map(|p| {
                 let path = worker.nbest_token_iter(p)?;
                 Some(
-                    path.map(|t| UnidicToken::from_parts(t.surface(), t.feature(), t.range_byte()))
+                    path.map(|t| token_at(t.surface(), t.feature(), t.range_byte()))
                         .collect::<Vec<_>>(),
                 )
             })
@@ -306,11 +313,11 @@ fn analyze_text(
     read_one_day(&mut tokens);
     read_contracted_adjectives(worker, &mut tokens, manager);
     join_listed_sahen_compounds(&mut tokens);
+    read_numbers(&mut tokens, given);
     let mut words = parse_into_words(tokens).unwrap_or_default();
     unvoice_initial_sounds(&mut words);
     let words = reparse_katakana_speech(worker, words, manager);
-    let mut words = rescue_words(worker, &read, words, manager);
-    restore_digits(&mut words, text, &read);
+    let mut words = rescue_words(worker, text, words, given, manager);
     let given = read_as_given(worker, text, &mut words, given, manager);
     read_ties_as_commoner(worker, &mut words, &given, manager);
     let mut words =
@@ -366,7 +373,7 @@ fn unvoice_initial_sounds(words: &mut [Word]) {
     }
 }
 
-fn plain_sound(kana: char) -> Option<char> {
+pub(super) fn plain_sound(kana: char) -> Option<char> {
     const VOICED: &str = "ガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポ";
     let katakana = match kana {
         'ぁ'..='ゖ' => char::from_u32(kana as u32 + 0x60)?,
@@ -461,7 +468,7 @@ fn read_one_day(tokens: &mut [UnidicToken]) {
     for i in 0..tokens.len() {
         let after_month = i > 0 && tokens[i - 1].surface.ends_with('月');
         let token = &mut tokens[i];
-        if matches!(token.surface.as_str(), "一日" | "１日")
+        if matches!(token.surface.as_str(), "一日" | "1日" | "１日")
             && token.surface_hatsuon == "ツイタチ"
             && !after_month
         {

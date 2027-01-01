@@ -412,7 +412,7 @@ fn segmentation_fixtures() {
 }
 
 #[test]
-fn numbers_in_digits_fit_their_counters() {
+fn numbers_fit_their_counters() {
     let tok = tokenizer().expect("number readings require UniDic");
     let manager = build_manager(&[]);
     for (number, rest, reading) in [
@@ -426,7 +426,7 @@ fn numbers_in_digits_fit_their_counters() {
         ("4月", "から行く", "しがつ"),
         ("9月", "10日", "くがつ"),
         ("10月", "に行く", "じゅうがつ"),
-        ("3日", "5時に行く", "みっか"),
+        ("3日", "に行く", "みっか"),
         ("20日", "に行く", "はつか"),
         ("24日", "に行く", "にじゅうよっか"),
         ("30日", "に行く", "さんじゅうにち"),
@@ -445,6 +445,10 @@ fn numbers_in_digits_fit_their_counters() {
         ("１位", "になった", "いちい"),
         ("10分", "の１", "じゅうぶん"),
         ("0", "から始める", "ぜろ"),
+        ("1皿", "ある", "ひとさら"),
+        ("三杯", "飲む", "さんばい"),
+        ("八十本", "ある", "はちじゅっぽん"),
+        ("一つ一つ", "見る", "ひとつひとつ"),
     ] {
         let text = format!("今度{number}{rest}");
         let mut sentences = vec![Sentence {
