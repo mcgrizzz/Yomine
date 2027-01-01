@@ -12,6 +12,7 @@ use crate::media::subtitles::strip_language_tag;
 pub enum MediaType {
     TvShow {
         title: String,
+        year: Option<u32>,
         season: Option<u32>,
         episode: Option<u32>,
         /// An episode between two numbered ones (`11.5`), which TMDB doesn't number.
@@ -58,6 +59,7 @@ pub fn parse_filename(path: &str) -> MediaType {
     if episode.is_some() || season.is_some() {
         MediaType::TvShow {
             title: title.unwrap_or_else(|| clean(&stem)),
+            year,
             season,
             episode: episode.and_then(|e| e.parse().ok()),
             fractional_episode: episode
@@ -176,6 +178,7 @@ mod tests {
     fn parses_names_we_have_misread() {
         let show = |title: &str, season: Option<u32>, episode: Option<u32>| MediaType::TvShow {
             title: title.into(),
+            year: None,
             season,
             episode,
             fractional_episode: None,
@@ -198,6 +201,7 @@ mod tests {
                 "[SubsPlease] Mushoku Tensei - 11.5 (1080p).srt",
                 MediaType::TvShow {
                     title: "Mushoku Tensei".into(),
+                    year: None,
                     season: None,
                     episode: None,
                     fractional_episode: Some("11.5".into()),
@@ -221,6 +225,7 @@ mod tests {
     fn test_media_type_methods() {
         let tv_show = MediaType::TvShow {
             title: "Attack On Titan".to_string(),
+            year: None,
             season: Some(1),
             episode: Some(5),
             fractional_episode: None,
