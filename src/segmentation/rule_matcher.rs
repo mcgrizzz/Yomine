@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use super::{
     token_models::UnidicToken,
     unidic_tags::UnidicTag,
@@ -311,6 +313,6 @@ pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Wo
 }
 
 pub fn parse_into_words(tokens: Vec<UnidicToken>) -> Result<Vec<Word>, YomineError> {
-    let rules = create_default_rules();
-    process_tokens(tokens, &rules)
+    static RULES: LazyLock<Vec<Rule>> = LazyLock::new(create_default_rules);
+    process_tokens(tokens, &RULES)
 }

@@ -1168,6 +1168,7 @@ fn extract(
     mut trace: Option<PhraseTrace>,
 ) -> Vec<Term> {
     let mut terms = Vec::<Term>::new();
+    let mut positions = HashMap::<(String, String), Vec<usize>>::new();
     let mut speaker_names = HashSet::new();
     let mut grammar_counts = HashMap::<(String, String), (usize, usize)>::new();
 
@@ -1325,26 +1326,24 @@ fn extract(
             *all += 1;
         }
 
-        for term in terms.iter_mut() {
-            for sentence_term in sentence_terms.iter().filter(|st| {
-                st.lemma_form == term.lemma_form && st.lemma_reading == term.lemma_reading
-            }) {
+        let known = terms.len();
+        for sentence_term in sentence_terms {
+            let key = (sentence_term.lemma_form.clone(), sentence_term.lemma_reading.clone());
+            let same_word = positions.entry(key).or_default();
+            let new_in_this_sentence = same_word.first().is_none_or(|&at| at >= known);
+            if new_in_this_sentence {
+                same_word.push(terms.len());
+                terms.push(sentence_term);
+                continue;
+            }
+            for &at in same_word.iter() {
                 for sentence_ref in &sentence_term.sentence_references {
-                    if !term.sentence_references.contains(sentence_ref) {
-                        term.sentence_references.push(*sentence_ref);
+                    if !terms[at].sentence_references.contains(sentence_ref) {
+                        terms[at].sentence_references.push(*sentence_ref);
                     }
                 }
             }
         }
-
-        sentence_terms.retain(|sentence_term| {
-            !terms.iter().any(|existing_term| {
-                existing_term.lemma_form == sentence_term.lemma_form
-                    && existing_term.lemma_reading == sentence_term.lemma_reading
-            })
-        });
-
-        terms.append(&mut sentence_terms);
     }
 
     for term in &mut terms {
