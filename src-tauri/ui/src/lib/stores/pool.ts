@@ -401,8 +401,6 @@ function prepare(skip: number | null): PreparedPool {
 export const pickSentences = (key: string): PoolPick[] =>
 	prepared ? sentencesFor(prepared.pool, key) : [];
 
-let pickTimings = { pick_ms: 0, check_ms: 0 };
-
 const paint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
 let pickRun = 0;
@@ -426,13 +424,10 @@ async function pickPool(): Promise<void> {
 	try {
 		await paint();
 		if (run !== pickRun) return;
-		const pickStarted = performance.now();
 		const pool = prepare(rules.skip);
 		let picks = pick(pool, s, rules);
 		poolPicks.set(picks);
 		poolPicking.set(false);
-		const checkStarted = performance.now();
-		pickTimings = { pick_ms: Math.round(checkStarted - pickStarted), check_ms: 0 };
 		poolChecking.set(true);
 		let pending = picks.picks;
 		while (pending.length > 0) {
@@ -456,7 +451,6 @@ async function pickPool(): Promise<void> {
 			poolPicks.set(picks);
 			pending = picks.picks.filter((p) => !before.has(p.item.key));
 		}
-		pickTimings.check_ms = Math.round(performance.now() - checkStarted);
 	} finally {
 		if (run === pickRun) {
 			poolPicking.set(false);
@@ -592,31 +586,23 @@ async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void>
 			byFile.map(({ file, picks }) => [file.path, picks.flatMap((p) => p.item.timestamp ?? [])])
 		)
 		.catch(() => {});
-	const runStarted = performance.now();
-	const videos: VideoTimings[] = [];
 	try {
 		collection ??= await ipc.getAnkiProfile();
 		for (const { file, picks } of byFile) {
 			if (get(poolStopping)) break;
 			poolCurrent.set(file.path);
-			const timings: VideoTimings = { title: file.title, read: file.steps, batch_ms: 0, items: [] };
-			videos.push(timings);
 			const before = get(lastBatch);
 			const source: PoolBatch = {
 				source: file.batch_source,
 				video: file.path,
 				collection,
 				session: run.session,
-				onStep: (phase, item, ms, steps) => {
-					timings.items.push({ lemma: item.lemma, phase, ms: Math.round(ms), steps });
-					feed(file, item);
-				},
+				onStep: (item) => feed(file, item),
 				onPreview: (item, preview) =>
 					poolFeed.update((cards) =>
 						cards.map((c) => (c.id === cardId(file, item) ? { ...c, preview } : c))
 					)
 			};
-			const batchStarted = performance.now();
 			const items = await Promise.all(
 				picks.map(async (p) => ({
 					...p.item,
@@ -625,7 +611,6 @@ async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void>
 			);
 			if (get(poolStopping)) break;
 			const finished = await mineQueue(items, true, source);
-			timings.batch_ms = Math.round(performance.now() - batchStarted);
 			const batch = get(lastBatch);
 			const ran = batch && batch !== before ? batch : null;
 			collection ??= ran?.collection ?? null;
@@ -644,35 +629,7 @@ async function minePool(files: ipc.PoolFile[], picks: PoolPick[]): Promise<void>
 		poolRunning.set(false);
 		poolStopping.set(false);
 		poolCurrent.set(null);
-		const report = {
-			total_ms: Math.round(performance.now() - runStarted),
-			...pickTimings,
-			totals: stepTotals(videos),
-			videos
-		};
-		void ipc.savePoolTimings(run.startedAt, report).catch(() => {});
 	}
-}
-
-interface VideoTimings {
-	title: string;
-	read: ipc.Steps;
-	batch_ms: number;
-	items: { lemma: string; phase: string; ms: number; steps: ipc.Steps }[];
-}
-
-function stepTotals(videos: VideoTimings[]): Record<string, number> {
-	const totals: Record<string, number> = {};
-	const add = (step: string, ms: number) => (totals[step] = (totals[step] ?? 0) + ms);
-	for (const video of videos) {
-		for (const [step, ms] of video.read) add(`read.${step}`, ms);
-		add('batch', video.batch_ms);
-		for (const item of video.items) {
-			add(`${item.phase}.attempt`, item.ms);
-			for (const [step, ms] of item.steps) add(`${item.phase}.${step}`, ms);
-		}
-	}
-	return totals;
 }
 
 export function stopPool(): void {
