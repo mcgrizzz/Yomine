@@ -6,7 +6,7 @@
 
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { DEFAULT_HORIZON, MISSED, POS_ALIASES, scoreParts, type ScoreParts } from '$lib/autopick';
+	import { MISSED, shownPoints, type ScoreParts } from '$lib/autopick';
 	import { hasOpenLayer } from '$lib/dismiss';
 	import type { PoolFile, Term } from '$lib/ipc';
 	import { prefetchLineFrames } from '$lib/lineMedia';
@@ -19,7 +19,6 @@
 		choosePickSentence,
 		harvestFilter,
 		harvestRules,
-		knowledge,
 		mineHarvest,
 		normalizeSentence,
 		pickSentences,
@@ -32,10 +31,10 @@
 		poolMinesNext,
 		poolPicking,
 		poolPicks,
-		posCatalog,
 		poolRemainder,
 		poolUnread,
-		settings,
+		posName,
+		scoreOf,
 		tickPicks,
 		yomitanReachable
 	} from '$lib/stores';
@@ -61,24 +60,14 @@
 		occurrences: number;
 	}
 
-	const prefs = $derived($settings?.auto_mine);
-	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 	const videos = $derived(new Map($poolEntries.map((e) => [e.video.path, e])));
 	const files = $derived($poolPicks?.files ?? []);
-
-	function scoreOf(term: Term): ScoreParts | null {
-		const rank = harmonic(term);
-		if (!prefs || rank === Infinity) return null;
-		return scoreParts(rank, term.part_of_speech, term.jlpt_level, horizon, prefs);
-	}
-	const total = (s: ScoreParts | null) =>
-		s ? Math.floor(s.frequency + s.wordType + s.jlpt) : -Infinity;
 
 	function rowOf(pick: PoolPick): Row {
 		const file = files[pick.file];
 		const term = termIn(file, pick.item.key)!;
 		const video = videos.get(file.path);
-		const score = scoreOf(term);
+		const score = $scoreOf(term);
 		return {
 			key: pick.item.key,
 			pick,
@@ -87,7 +76,7 @@
 			show: video?.video.showTitle ?? file.title,
 			episode: video?.video.label ?? file.title,
 			score,
-			points: total(score),
+			points: shownPoints(score),
 			occurrences: $poolPicks?.counts.get(pick.item.key) ?? term.sentence_references.length
 		};
 	}
@@ -144,9 +133,6 @@
 		const carded = new Set(rows.map((r) => r.pick.file));
 		return files.filter((_, f) => f > Math.max(...carded)).length;
 	});
-
-	const posLabel = (pos: string) =>
-		$posCatalog.find((p) => p.key === (POS_ALIASES[pos] ?? pos))?.display_name ?? pos;
 
 	let list = $state<HTMLElement | null>(null);
 	let pane = $state<HTMLElement | null>(null);
@@ -377,7 +363,7 @@
 			</header>
 			<p class="facts">
 				{[
-					posLabel(row.term.part_of_speech),
+					$posName(row.term.part_of_speech),
 					row.term.jlpt_level,
 					harmonic(row.term) !== Infinity && `rank #${harmonic(row.term).toLocaleString()}`,
 					`${plural(row.occurrences, 'sentence')} in these videos`
@@ -418,7 +404,7 @@
 			{#if row.score}
 				<details class="score">
 					<summary>Why score {row.points}</summary>
-					<div><ScoreBreakdown term={row.term} score={row.score} {horizon} /></div>
+					<div><ScoreBreakdown term={row.term} score={row.score} /></div>
 				</details>
 			{/if}
 			<HarvestDefinition

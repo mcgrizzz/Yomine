@@ -20,7 +20,7 @@
 <ul>
 	{#each books as entry (recentKey(entry))}
 		<li>
-			<RecentCard {entry} showBadge onopen={() => void openRecentFile(entry)} />
+			<RecentCard {entry} onopen={() => void openRecentFile(entry)} />
 			<span class="action">
 				{#if onremove}
 					<button

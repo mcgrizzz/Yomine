@@ -25,9 +25,10 @@
 
 <script lang="ts">
 	import Modal from './Modal.svelte';
+	import { plural } from '$lib/plural';
 	import { harmonic } from '$lib/table';
-	import { DEFAULT_HORIZON, pickPoints } from '$lib/autopick';
-	import { knowledge, normalizeSentence, settings, type QueueItem } from '$lib/stores';
+	import { pickPoints } from '$lib/autopick';
+	import { horizon, normalizeSentence, settings, type QueueItem } from '$lib/stores';
 
 	let {
 		entries,
@@ -248,8 +249,7 @@
 	const scoreOf = (e: BatchEntry) => {
 		const prefs = $settings?.auto_mine;
 		if (!e.term || !prefs) return -Infinity;
-		const horizon = $knowledge?.horizon ?? DEFAULT_HORIZON;
-		return pickPoints(rankOf(e), e.term.part_of_speech, e.term.jlpt_level, horizon, prefs);
+		return pickPoints(rankOf(e), e.term.part_of_speech, e.term.jlpt_level, $horizon, prefs);
 	};
 
 	function compare(by: Rule, a: BatchEntry, b: BatchEntry): number {
@@ -316,9 +316,7 @@
 			{#if moves.size > 0}
 				<label class="auto-row">
 					<input type="checkbox" bind:checked={swapFirst} />
-					<span
-						>⇄ Move {moves.size} term{moves.size === 1 ? '' : 's'} to unused sentences first</span
-					>
+					<span>⇄ Move {plural(moves.size, 'term')} to unused sentences first</span>
 				</label>
 			{:else}
 				<span class="auto-row">⇄ No term has an unused sentence to move to</span>
@@ -352,8 +350,7 @@
 		</div>
 	{:else if group}
 		<p class="count">
-			{groups.length} conflict{groups.length === 1 ? '' : 's'} remaining — click the term this sentence
-			should mine:
+			{plural(groups.length, 'conflict')} remaining — click the term this sentence should mine:
 		</p>
 		<blockquote class="sentence" lang="ja">
 			<!-- svelte-ignore a11y_no_static_element_interactions -- Shift+Hover
@@ -388,21 +385,18 @@
 	{#snippet footer()}
 		{#if intro && group}
 			{@const { selected, mined, skippedTerms, byHand } = outcome}
-			{@const sentences = (n: number) => `${n} sentence${n === 1 ? '' : 's'}`}
 			<p class="hint outcome">
 				{#if rule === 'manual'}
-					Mines the {mined} terms outside conflicts; you pick for {sentences(byHand)}.
+					Mines the {mined} terms outside conflicts; you pick for {plural(byHand, 'sentence')}.
 				{:else}
 					Mines {mined} of the {selected} terms and skips {skippedTerms}.
-					{#if byHand > 0}You pick for {sentences(byHand)} two of your picks share.{/if}
+					{#if byHand > 0}You pick for {plural(byHand, 'sentence')} two of your picks share.{/if}
 				{/if}
 			</p>
 			<div class="dialog-footer">
 				<button class="btn-ghost push-right" onclick={oncancel}>Cancel</button>
 				<button class="btn-primary" onclick={resolve}
-					>{rule === 'manual'
-						? `Review ${byHand} conflict${byHand === 1 ? '' : 's'}`
-						: 'Resolve'}</button
+					>{rule === 'manual' ? `Review ${plural(byHand, 'conflict')}` : 'Resolve'}</button
 				>
 			</div>
 		{:else if group}

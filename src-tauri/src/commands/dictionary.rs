@@ -51,23 +51,6 @@ pub fn list_dictionaries(state: State<'_, Mutex<AppState>>) -> Vec<DictionarySta
 }
 
 #[tauri::command]
-pub async fn set_dictionary_state(
-    app: AppHandle,
-    state: State<'_, Mutex<AppState>>,
-    name: String,
-    weight: f32,
-    enabled: bool,
-    hidden: bool,
-) -> Result<(), String> {
-    set_dictionary_states(
-        app,
-        state,
-        HashMap::from([(name, FrequencyDictionarySetting { weight, enabled, hidden })]),
-    )
-    .await
-}
-
-#[tauri::command]
 pub async fn set_dictionary_states(
     app: AppHandle,
     state: State<'_, Mutex<AppState>>,

@@ -4,6 +4,7 @@
 	import Icon from './Icon.svelte';
 	import { saveIgnore } from '$lib/stores';
 	import * as ipc from '$lib/ipc';
+	import { baseName } from '$lib/paths';
 	import { textMatches } from '$lib/table';
 
 	let newTerm = $state('');
@@ -84,10 +85,6 @@
 		form.commit();
 		form.close();
 	}
-
-	function fileName(path: string): string {
-		return path.split(/[\\/]/).pop() || path;
-	}
 </script>
 
 <SettingsPage
@@ -138,21 +135,21 @@
 						<input
 							type="checkbox"
 							checked={file.enabled}
-							aria-label="Enable {fileName(file.path)}"
+							aria-label="Enable {baseName(file.path)}"
 							onchange={() => toggleFile(i)}
 						/>
 						<Icon name="file" size={14} />
-						<span class="file-name">{fileName(file.path)}</span>
+						<span class="file-name">{baseName(file.path)}</span>
 						{#if !file.exists}<span class="missing-tag">(missing)</span>{/if}
 						<span class="file-count">{file.term_count}</span>
 						<button
 							class="btn-icon btn-sm"
-							aria-label="Refresh {fileName(file.path)}"
+							aria-label="Refresh {baseName(file.path)}"
 							onclick={() => refreshFile(i)}><Icon name="refresh" size={13} /></button
 						>
 						<button
 							class="btn-icon btn-sm"
-							aria-label="Remove {fileName(file.path)}"
+							aria-label="Remove {baseName(file.path)}"
 							onclick={() => removeFile(i)}><Icon name="x" size={13} /></button
 						>
 					</span>

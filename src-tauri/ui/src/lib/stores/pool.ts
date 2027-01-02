@@ -1,6 +1,5 @@
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
-import { DEFAULT_HORIZON } from '$lib/autopick';
 import {
 	choicesFrom,
 	harvestLabel,
@@ -52,7 +51,8 @@ import {
 	wasMinedThisSession,
 	yomitanReachable
 } from './mining';
-import { ankiStatus, ensureToolsReady, knowledge } from './status';
+import { horizon } from './scoring';
+import { ankiStatus, ensureToolsReady } from './status';
 import { setPoolMine, settings } from './settings';
 import { activeView, lastError, showNotice } from './ui';
 
@@ -352,7 +352,7 @@ function pick(pool: PreparedPool, s: ipc.SettingsData, rules: HarvestRules): Poo
 		pool,
 		{
 			prefs,
-			horizon: get(knowledge)?.horizon ?? DEFAULT_HORIZON,
+			horizon: get(horizon),
 			isMined: (t) => wasMinedThisSession(termKey(t)),
 			isPartOnly: (t) => partOnly.has(termKey(t)),
 			minedSentences: new Set([...get(minedSentences), ...get(sessionMinedSentences)]),

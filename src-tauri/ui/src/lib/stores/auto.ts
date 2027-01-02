@@ -1,6 +1,6 @@
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
-import { autoPick, DEFAULT_HORIZON, type AutoPick, type NextInLine } from '$lib/autopick';
+import { autoPick, type AutoPick, type NextInLine } from '$lib/autopick';
 import { sameSource } from '$lib/batch';
 import { applyControls, termKey } from '$lib/table';
 import { autoLedger, lastBatch, mineQueue } from './batches';
@@ -25,7 +25,8 @@ import {
 import { reviewDialogOpen } from './modals';
 import { asbContext, isPlaying, loadBrowserVideo, playerStatus } from './player';
 import { queuedCount, selectedTerms, setSelected } from './selection';
-import { ankiStatus, knowledge } from './status';
+import { horizon } from './scoring';
+import { ankiStatus } from './status';
 import { miningMode, setAutoReview, settings } from './settings';
 import { lastError, showNotice } from './ui';
 
@@ -200,7 +201,7 @@ function pick(file: ipc.FileLoadResult, prefs: ipc.AutoMine) {
 	const partOnly = get(partOnlyTerms);
 	return autoPick(terms, file.sentences, {
 		prefs,
-		horizon: get(knowledge)?.horizon ?? DEFAULT_HORIZON,
+		horizon: get(horizon),
 		isMined: (t) => isMinedTerm(t, mined),
 		isPartOnly: (t) => partOnly.has(termKey(t)),
 		minedSentences: new Set([...get(minedSentences), ...get(sessionMinedSentences)]),

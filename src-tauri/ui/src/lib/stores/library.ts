@@ -5,7 +5,6 @@ import {
 	rowsOf,
 	workKey,
 	type HarvestVideo,
-	type LibraryItem,
 	type LibrarySort,
 	type Suggestion,
 	type TitleLanguage

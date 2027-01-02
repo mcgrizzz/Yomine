@@ -3,6 +3,7 @@
 	import AutoModeControl from './AutoModeControl.svelte';
 	import MinedBeforeDialog from './MinedBeforeDialog.svelte';
 	import AutoWaiting from './AutoWaiting.svelte';
+	import { plural } from '$lib/plural';
 	import {
 		autoAvailable,
 		autoCountdown,
@@ -48,9 +49,7 @@
 		if (!result) return;
 		const n = result.picks.length;
 		showNotice(
-			n === 0
-				? 'Auto mode found nothing to pick in this file'
-				: `Selected ${n} pick${n === 1 ? '' : 's'}`
+			n === 0 ? 'Auto mode found nothing to pick in this file' : `Selected ${plural(n, 'pick')}`
 		);
 	}
 </script>
@@ -65,7 +64,7 @@
 				: "Auto mode's picks for this video are selected and waiting for you to check them"}
 			onclick={() => reviewDialogOpen.set(true)}
 		>
-			Review {waitingPicks} pick{waitingPicks === 1 ? '' : 's'}
+			Review {plural(waitingPicks, 'pick')}
 		</button>
 	{:else if $fileResult !== null}
 		<button

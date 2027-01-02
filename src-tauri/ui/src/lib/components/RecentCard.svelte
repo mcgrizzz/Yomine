@@ -1,29 +1,22 @@
 <script lang="ts">
 	import type { RecentFileEntry } from '$lib/ipc';
-	import {
-		fileIcon,
-		filename,
-		formatFileSize,
-		formatOpened,
-		formatTermCount,
-		modeLabel
-	} from '$lib/recents';
+	import { fileIcon, formatFileSize, formatOpened, formatTermCount, modeLabel } from '$lib/recents';
+	import { baseName } from '$lib/paths';
 	import { mediaTitle } from '$lib/media';
 
 	interface Props {
 		entry: RecentFileEntry;
-		showBadge: boolean;
 		onopen: () => void;
 	}
 
-	let { entry, showBadge, onopen }: Props = $props();
+	let { entry, onopen }: Props = $props();
 
-	const fileTitle = $derived(entry.title.trim() || filename(entry.file_path));
+	const fileTitle = $derived(entry.title.trim() || baseName(entry.file_path));
 	const title = $derived(entry.media ? mediaTitle(entry.media) : fileTitle);
 	const secondary = $derived(
 		[entry.media && fileTitle, entry.subtitle].filter(Boolean).join(' · ') || null
 	);
-	const badge = $derived(showBadge && entry.mode ? modeLabel(entry.mode) : null);
+	const badge = $derived(entry.mode ? modeLabel(entry.mode) : null);
 	const tooltip = $derived(
 		[
 			entry.creator,
