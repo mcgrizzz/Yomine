@@ -81,16 +81,6 @@ pub struct BatchStep {
     failure: Option<Failure>,
     preview_file: Option<String>,
     preview_image: Option<String>,
-    steps: Steps,
-}
-
-#[derive(serde::Serialize, Clone, Default)]
-pub struct Steps(Vec<(&'static str, u64)>);
-
-impl Steps {
-    pub fn since(&mut self, step: &'static str, start: Instant) {
-        self.0.push((step, start.elapsed().as_millis() as u64));
-    }
 }
 
 #[tauri::command]
@@ -105,11 +95,7 @@ pub async fn mine_batch_item(
 ) -> Result<BatchStep, String> {
     let _operation =
         batches::OPERATION.try_lock().map_err(|_| "Mining or undo is already running")?;
-    let started = Instant::now();
-    let mut steps = Steps::default();
-    let at = Instant::now();
     let mut batch = batches::load_for_profile(&batch_id, "continue it").await?;
-    steps.since("profile", at);
     let item = batch.items.get(item_index).ok_or("Batch item not found")?.clone();
     let (url, source, local_mappings, lexeme) = {
         let state = state.lock().unwrap();
@@ -152,7 +138,6 @@ pub async fn mine_batch_item(
                     item_index,
                     local_mappings.as_ref(),
                     source.as_ref().ok(),
-                    &mut steps,
                 )
                 .await?;
                 show(preview);
@@ -161,7 +146,6 @@ pub async fn mine_batch_item(
                 let source = source
                     .as_ref()
                     .map_err(|reason| Failure::new("Local video", FailureScope::Shared, reason))?;
-                let at = Instant::now();
                 source.validate(&player).await?;
                 let media = media.with_missing(Part::Pending);
                 batches::checkpoint(
@@ -179,7 +163,6 @@ pub async fn mine_batch_item(
                         &progress,
                     )
                     .await;
-                steps.since("attach", at);
                 show(attached.preview);
                 let failure = attached.error.map(|e| e.failure());
                 batches::checkpoint(
@@ -194,8 +177,7 @@ pub async fn mine_batch_item(
             Outcome::Attempting { ref key } => {
                 let anki = anki::current();
                 let request = held_request(&anki, key.as_deref())?;
-                let preview =
-                    create(&anki, request, &item, &mut batch, item_index, &mut steps).await?;
+                let preview = create(&anki, request, &item, &mut batch, item_index).await?;
                 show(preview);
             }
             _ => {
@@ -230,8 +212,7 @@ pub async fn mine_batch_item(
             }
         }
     }
-    steps.since("total", started);
-    Ok(BatchStep { batch, failure, preview_file, preview_image, steps })
+    Ok(BatchStep { batch, failure, preview_file, preview_image })
 }
 
 fn row_lexeme(file: &crate::state::FileData, key: &str) -> Option<String> {
@@ -378,7 +359,6 @@ async fn mine(
     index: usize,
     local_mappings: Option<&HashMap<String, FieldMapping>>,
     source: Option<&MediaSource>,
-    steps: &mut Steps,
 ) -> Result<Option<Preview>, Failure> {
     let term = item.scan_text.as_ref().unwrap_or(&item.lemma).clone();
     let surface = item.surface.clone();
@@ -386,7 +366,6 @@ async fn mine(
     let entry_index = item.entry_index;
     let format_name = item.format_name.clone();
     let timestamp_secs = item.timestamp.as_ref().map(|t| t.start_secs);
-    let at = Instant::now();
     let entry_index = match entry_index {
         Some(index) => index,
         None if item.adhoc => 0,
@@ -405,13 +384,10 @@ async fn mine(
         },
     };
 
-    steps.since("entry", at);
     let _ = progress.send(LoadingMessage::new(format!("Rendering 「{}」 with Yomitan…", term)));
-    let at = Instant::now();
     let formats = yomitan::get_term_card_formats(yomitan_url)
         .await
         .map_err(|e| Failure::new("Yomitan connection", FailureScope::Shared, e))?;
-    steps.since("formats", at);
     let format = match &format_name {
         Some(name) => formats.iter().find(|f| &f.name == name).ok_or_else(|| {
             Failure::new(
@@ -451,7 +427,6 @@ async fn mine(
             markers.push(extra.to_string());
         }
     }
-    let at = Instant::now();
     let rendered =
         match yomitan::render_fields(yomitan_url, &term, &markers, entry_index as u32 + 1, true)
             .await
@@ -462,7 +437,6 @@ async fn mine(
             }
             Err(e) => return Err(Failure::new("Rendering card", FailureScope::Unknown, e)),
         };
-    steps.since("render", at);
 
     let empty = std::collections::HashMap::new();
     let marker_values = rendered.fields.get(entry_index).unwrap_or(&empty);
@@ -473,7 +447,6 @@ async fn mine(
             format!("Yomitan has no dictionary entry for 「{}」", term),
         ));
     }
-    let at = Instant::now();
     let matched = tokio::time::timeout(
         MATCH_LOOKUP_TIMEOUT,
         yomitan::matched_source(yomitan_url, &term, entry_index),
@@ -481,7 +454,6 @@ async fn mine(
     .await
     .ok()
     .flatten();
-    steps.since("match", at);
     let cloze_term = matched
         .as_deref()
         .filter(|m| sentence.contains(m) && (m.starts_with(&surface) || surface.starts_with(*m)))
@@ -512,7 +484,6 @@ async fn mine(
         (true, false) => Media::both(Part::Skipped),
         (true, true) => Media::both(Part::Pending),
     };
-    let at = Instant::now();
     let cut = match (source, &item.timestamp) {
         (Some(source), Some(timestamp)) if wanted.audio == Part::Pending => {
             if matches!(source, MediaSource::LocalFile { .. }) {
@@ -523,15 +494,12 @@ async fn mine(
         }
         _ => Cut::nothing(wanted),
     };
-    steps.since("cut", at);
 
     let _ = progress.send(LoadingMessage::new("Creating Anki note…"));
 
     let anki = anki::current();
-    let at = Instant::now();
     let media = rendered.audio_media.iter().chain(&rendered.dictionary_media);
     upload(&anki, batch, media, &mut fields, options.require_dictionary_media).await?;
-    steps.since("dictionary_media", at);
 
     let mut tags = vec!["yomine".to_string()];
     if timestamp_secs.is_none() {
@@ -555,7 +523,7 @@ async fn mine(
         preview: cut.preview,
         first_sent: Instant::now(),
     };
-    create(&anki, request, item, batch, index, steps).await
+    create(&anki, request, item, batch, index).await
 }
 
 async fn confirm_profile(anki: &anki::Anki, batch: &BatchRecord) -> Result<(), Failure> {
@@ -643,7 +611,6 @@ async fn create(
     item: &BatchItem,
     batch: &mut BatchRecord,
     index: usize,
-    steps: &mut Steps,
 ) -> Result<Option<Preview>, Failure> {
     if let Err(stop) = confirm_profile(anki, batch).await {
         if let Outcome::Attempting { .. } = batch.items[index].outcome {
@@ -652,9 +619,7 @@ async fn create(
         return Err(stop);
     }
     batches::checkpoint(batch, index, Outcome::Attempting { key: Some(request.key.clone()) })?;
-    let at = Instant::now();
     let created = anki.create_note(&request.note, &request.key).await;
-    steps.since("create", at);
     let id = match created {
         Ok(CreateOutcome::Created(id)) => id,
         Ok(CreateOutcome::Duplicate) => {
@@ -689,7 +654,6 @@ async fn create(
             error: request.media_error.map(|e| EnrichError::Failed(e).failure()),
         },
     )?;
-    let at = Instant::now();
     mined::record_note(
         id,
         &item.sentence,
@@ -698,7 +662,6 @@ async fn create(
         Some(batch.id.as_str()),
         batch.collection.as_deref(),
     );
-    steps.since("record_note", at);
     Ok(request.preview)
 }
 
@@ -958,7 +921,7 @@ mod tests {
         let (anki, fake) = fake_anki("Other", &[]);
         let mut batch = main_batch("1", vec![Outcome::Unattempted]);
         let item = batch.items[0].clone();
-        let made = create(&anki, request(), &item, &mut batch, 0, &mut Steps::default()).await;
+        let made = create(&anki, request(), &item, &mut batch, 0).await;
         assert_eq!(made.err().unwrap().scope, FailureScope::Stop);
         assert!(matches!(batch.items[0].outcome, Outcome::Unattempted));
         assert_eq!(fake.lock().unwrap().asked, ["getActiveProfile"]);
@@ -1009,7 +972,7 @@ mod tests {
         }
         let (anki, fake) = fake_anki("Main", &[1, 2, 3, 4]);
         let item = first.items[0].clone();
-        let retried = create(&anki, request(), &item, &mut first, 0, &mut Steps::default()).await;
+        let retried = create(&anki, request(), &item, &mut first, 0).await;
         assert!(retried.is_ok(), "an earlier video's card, after two more were mined");
 
         let harvest = ["1", "2"].map(String::from);

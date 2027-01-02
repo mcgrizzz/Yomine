@@ -542,11 +542,7 @@ export interface PoolFile {
 	terms: Term[];
 	sentences: SentenceDto[];
 	mined_before: MinedBefore | null;
-	steps: Steps;
 }
-
-/** Each step's name and how long it took in ms, in the order they ran. */
-export type Steps = [string, number][];
 
 export type PoolEvent =
 	| ({ kind: 'read' } & PoolFile)
@@ -558,10 +554,6 @@ export function analyzePool(paths: string[], onFile: (event: PoolEvent) => void)
 
 export function stopPoolAnalysis(): Promise<void> {
 	return invoke('stop_pool_analysis');
-}
-
-export function savePoolTimings(started: number, report: unknown): Promise<void> {
-	return invoke('save_pool_timings', { started, report });
 }
 
 /** One selectable chapter slice; `id` is what `processFile` takes back, `seen` = mined before. */
@@ -870,7 +862,6 @@ export interface BatchStep {
 	failure: BatchFailure | null;
 	preview_file: string | null;
 	preview_image: string | null;
-	steps: Steps;
 }
 
 export interface BatchUndoResult {

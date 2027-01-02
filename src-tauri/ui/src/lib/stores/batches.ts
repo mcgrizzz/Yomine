@@ -283,14 +283,12 @@ function toBatchItems(items: QueueItem[], pooled: boolean): ipc.BatchItem[] {
 		}));
 }
 
-export type OnStep = (phase: BatchPhase, item: ipc.BatchItem, ms: number, steps: ipc.Steps) => void;
-
 export interface PoolBatch {
 	source: ipc.BatchSource;
 	video: string;
 	collection: string | null;
 	session: { id: string; label: string };
-	onStep: OnStep;
+	onStep: (item: ipc.BatchItem) => void;
 	onPreview: (item: ipc.BatchItem, src: string) => void;
 }
 
@@ -396,7 +394,7 @@ async function run(
 				batch = step.batch;
 				keep(batch);
 				const current = batch.items[index];
-				pool?.onStep(phase, current, secs * 1000, step.steps);
+				pool?.onStep(current);
 				recordSuccess(current);
 				void showPreview(current, step, pool);
 				if (step.failure?.scope === 'stop') {

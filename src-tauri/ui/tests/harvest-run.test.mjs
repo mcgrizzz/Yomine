@@ -22,7 +22,6 @@ const readVideo = (path, words) => ({
 	title: path,
 	batch_source: { title: path, locator: path, fingerprint: path },
 	mined_before: null,
-	steps: [],
 	sentences: words.map((w) => ({
 		text: `${w}だ`,
 		text_with_readings: null,
@@ -76,7 +75,7 @@ beforeEach(() => {
 		},
 		mineBatchItem: (_, index) => {
 			saved = withOutcome(index, onMine(index));
-			return { batch: saved, failure: null, steps: [] };
+			return { batch: saved, failure: null };
 		}
 	};
 	for (const [name, answer] of Object.entries(answers))
