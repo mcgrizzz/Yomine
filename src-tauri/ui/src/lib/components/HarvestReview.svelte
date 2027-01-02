@@ -47,6 +47,7 @@
 	import LinePreview from './LinePreview.svelte';
 	import Popover from './Popover.svelte';
 	import ScoreBreakdown from './ScoreBreakdown.svelte';
+	import SentenceStepper from './SentenceStepper.svelte';
 
 	interface Row {
 		key: string;
@@ -116,8 +117,6 @@
 		const text = normalizeSentence(focused.pick.item.sentence);
 		return { all, at: all.findIndex((p) => normalizeSentence(p.item.sentence) === text) };
 	});
-	const step = (by: number) =>
-		focused && choosePickSentence(focused.key, sentences.all[sentences.at + by]);
 
 	const sharing = $derived.by(() => {
 		if (!focused) return [];
@@ -377,25 +376,12 @@
 				<div class="where">
 					<span title={row.file.title}>{row.show} · {row.episode}</span>
 					{#if row.pick.item.timestamp}<span>{row.pick.item.timestamp.start_label}</span>{/if}
-					{#if sentences.all.length > 1}
-						<span class="stepper">
-							<button
-								class="btn-icon btn-sm"
-								aria-label="Previous sentence"
-								disabled={sentences.at <= 0}
-								onclick={() => step(-1)}><Icon name="left" size={14} /></button
-							>
-							<span title="Sentences with this word, across every video picked from"
-								>Sentence {sentences.at + 1} of {sentences.all.length}</span
-							>
-							<button
-								class="btn-icon btn-sm"
-								aria-label="Next sentence"
-								disabled={sentences.at === sentences.all.length - 1}
-								onclick={() => step(1)}><Icon name="right" size={14} /></button
-							>
-						</span>
-					{/if}
+					<SentenceStepper
+						at={sentences.at}
+						total={sentences.all.length}
+						title="Sentences with this word, across every video picked from"
+						onstep={(at) => choosePickSentence(row.key, sentences.all[at])}
+					/>
 				</div>
 				{#if sharing.length > 0}
 					<p class="sharing">Also the sentence for {sharing.join(', ')}.</p>
@@ -624,11 +610,6 @@
 		align-items: center;
 		gap: 0.25rem 1rem;
 		font-variant-numeric: tabular-nums;
-	}
-	.stepper {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
 	}
 	.sharing {
 		font-size: 0.82rem;

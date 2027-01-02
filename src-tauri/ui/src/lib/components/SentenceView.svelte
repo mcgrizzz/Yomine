@@ -17,7 +17,7 @@
 	import type { SegmentKnowledge, Term } from '$lib/ipc';
 	import { comprehensionColor } from '$lib/comprehension';
 	import { furiganaText } from '$lib/furigana';
-	import { byteLen, termCoversSegment, type Occurrence } from '$lib/highlight';
+	import { termCoversSegment, type Occurrence } from '$lib/highlight';
 	import {
 		ankiFilterActive,
 		minedSentences,
@@ -73,16 +73,6 @@
 	const confirmed = $derived(
 		ts !== null && $playerStatus.confirmed_timestamps.includes(ts.start_secs)
 	);
-
-	const isExpression = $derived(
-		term.part_of_speech === 'Expression' || term.part_of_speech === 'NounExpression'
-	);
-	const termEnd = $derived(
-		occ.start + byteLen(isExpression ? term.full_segment : term.surface_form)
-	);
-
-	const isTermSeg = (seg: { start: number; end: number }): boolean =>
-		seg.start < termEnd && seg.end > occ.start;
 
 	const underlines = $derived(
 		($settings?.sentence_coloring ?? 'knowledge') === 'knowledge' && $ankiFilterActive
@@ -185,7 +175,7 @@
 	oncontextmenu={copyMenu}
 >
 	{#each occ.sentence.segments as seg, i (i)}
-		{@const isTerm = isTermSeg(seg)}
+		{@const isTerm = termCoversSegment(term, occ.start, seg)}
 		{@const know = mark(seg)}
 		{#if i > 0}<wbr
 			/>{/if}<!-- svelte-ignore a11y_no_static_element_interactions -- Shift+Hover
