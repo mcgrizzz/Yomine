@@ -15,6 +15,7 @@ use yomine::{
             SourceFile,
             Term,
         },
+        pipeline::FilterResult,
         settings::SettingsData,
         LanguageTools,
     },
@@ -55,6 +56,25 @@ pub struct FileData {
 }
 
 impl FileData {
+    pub fn read(
+        source_file: SourceFile,
+        base_terms: Vec<Term>,
+        filtered: FilterResult,
+        sentences: Vec<Sentence>,
+        file_comprehension: f32,
+    ) -> Self {
+        Self {
+            source_file: Some(source_file),
+            terms: filtered.terms,
+            base_terms,
+            anki_known_lemmas: filtered.anki_filtered.into_iter().map(|t| t.lemma_form).collect(),
+            ignored_count: filtered.ignore_filtered.len(),
+            sentences,
+            file_comprehension,
+            ..Self::default()
+        }
+    }
+
     pub fn media_id(&self) -> Option<&str> {
         self.browser.as_ref().map(|b| b.media_id.as_str())
     }

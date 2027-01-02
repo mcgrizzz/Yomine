@@ -110,37 +110,6 @@ impl POS {
         }
     }
 
-    pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "Noun" => Some(POS::Noun),
-            "ProperNoun" => Some(POS::ProperNoun),
-            "CompoundNoun" => Some(POS::CompoundNoun),
-            "Pronoun" => Some(POS::Pronoun),
-            "Adjective" => Some(POS::Adjective),
-            "AdjectivalNoun" => Some(POS::AdjectivalNoun),
-            "Adverb" => Some(POS::Adverb),
-            "Determiner" => Some(POS::Determiner),
-            "Preposition" => Some(POS::Preposition),
-            "Postposition" => Some(POS::Postposition),
-            "Verb" => Some(POS::Verb),
-            "SuruVerb" => Some(POS::SuruVerb),
-            "Copula" => Some(POS::Copula),
-            "Suffix" => Some(POS::Suffix),
-            "Prefix" => Some(POS::Prefix),
-            "Conjunction" => Some(POS::Conjunction),
-            "Interjection" => Some(POS::Interjection),
-            "Onomatopoeia" => Some(POS::Onomatopoeia),
-            "Number" => Some(POS::Number),
-            "Counter" => Some(POS::Counter),
-            "Symbol" => Some(POS::Symbol),
-            "Expression" => Some(POS::Expression),
-            "NounExpression" => Some(POS::NounExpression),
-            "Other" => Some(POS::Other),
-            "Unknown" => Some(POS::Unknown),
-            _ => None,
-        }
-    }
-
     pub fn all() -> &'static [POS] {
         use POS::*;
         &[
