@@ -129,3 +129,50 @@ segments = [
 	{ surface = "休む" },
 ]
 terms = [{ surface = "日間", reading = "にちかん" }]
+
+[[case]]
+name = "一人 after a pronoun is ひとり, but not in 第一人者 or 一人前"
+text = "僕一人で、第一人者も僕一人前になった"
+segments = [
+	{ surface = "僕", reading = "ぼく" },
+	{ surface = "一人", reading = "ひとり" },
+	{ surface = "で" },
+	{ surface = "、" },
+	{ surface = "第一人", reading = "だいいちにん" },
+	{ surface = "者" },
+	{ surface = "も" },
+	{ surface = "僕", reading = "ぼく" },
+	{ surface = "一人", reading = "いちにん" },
+	{ surface = "前" },
+	{ surface = "に" },
+	{ surface = "なった" },
+]
+
+[[case]]
+name = "a noun after a space is not the number's counter"
+text = "2 人で、その1 次の話"
+segments = [
+	{ surface = "2", reading = "に" },
+	{ surface = " " },
+	{ surface = "人", reading = "にん" },
+	{ surface = "で" },
+	{ surface = "、" },
+	{ surface = "その" },
+	{ surface = "1", reading = "いち" },
+	{ surface = " " },
+	{ surface = "次", reading = "つぎ" },
+	{ surface = "の" },
+	{ surface = "話" },
+]
+
+[[case]]
+name = "何 before a verb's object is not how many"
+text = "お前何足引っ張ってんだ"
+segments = [
+	{ surface = "お前" },
+	{ surface = "何", reading = "なに" },
+	{ surface = "足", reading = "あし" },
+	{ surface = "引っ張って" },
+	{ surface = "ん" },
+	{ surface = "だ" },
+]
