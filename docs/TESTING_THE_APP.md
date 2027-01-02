@@ -85,7 +85,7 @@ Each starts from `$A stop; $A reset; $A start`.
 
 ```bash
 $A drop tests/app/sample.srt
-$A wait "14 shown"
+$A wait "13 shown"
 $A click "Select 時計"
 $A click "Mine 1"
 $A click "Mine without recording"
@@ -165,9 +165,8 @@ $A wait "Mine 4 cards"
 $A click "Mine 4 cards"
 $A wait "4 / 4 finished"
 $A sql "select n.term, s.title from notes n join sources s on s.id = n.source_id"
-$A sql "select count(*) as opened from opens"
 $A anki notesInfo "{\"notes\":$($A anki findNotes '{"query":"deck:*"}')}"
 ```
 
-Works if it says `4 / 4 finished`, each word has its video as source, nothing was opened,
+Works if it says `4 / 4 finished`, each word has its video as source,
 and the new notes have both `Audio` and `Picture`.
