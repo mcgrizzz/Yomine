@@ -17,14 +17,14 @@
 		ankiStatus,
 		choosePickEntry,
 		choosePickSentence,
+		filterHarvest,
+		harvest,
 		harvestFilter,
 		harvestRules,
 		mineHarvest,
 		normalizeSentence,
 		pickSentences,
 		playerBusy,
-		poolCheckProgress,
-		poolChecking,
 		poolChoices,
 		poolChosen,
 		poolEntries,
@@ -34,6 +34,7 @@
 		poolRemainder,
 		poolUnread,
 		posName,
+		reviewFirst,
 		scoreOf,
 		tickPicks,
 		yomitanReachable
@@ -194,8 +195,10 @@
 		if (shown.some((r) => r.key === next.pick.item.key)) void focusRow(next.pick.item.key);
 	}
 
+	const pickRun = $derived($harvest.stage === 'review' ? $harvest.pickRun : null);
+	const checking = $derived(pickRun?.checking);
 	const blocked = $derived(
-		$poolPicking || $poolChecking
+		pickRun
 			? 'Checking the picks in Yomitan…'
 			: $playerBusy
 				? 'Wait for the cards being mined to finish.'
@@ -212,9 +215,7 @@
 {#if $poolMinesNext}
 	<div class="callout">
 		<span>Mining starts by itself once the picks are checked in Yomitan.</span>
-		<button class="btn-secondary btn-sm" onclick={() => poolMinesNext.set(false)}
-			>Review them first</button
-		>
+		<button class="btn-secondary btn-sm" onclick={reviewFirst}>Review them first</button>
 	</div>
 {/if}
 {#if $poolRemainder}
@@ -270,7 +271,7 @@
 							false
 						)}>Untick shown</button
 				>
-				<button class="btn-ghost btn-sm" onclick={() => harvestFilter.set(null)}>Show all</button>
+				<button class="btn-ghost btn-sm" onclick={() => filterHarvest(null)}>Show all</button>
 			</div>
 		{/if}
 
@@ -410,11 +411,10 @@
 	<span class="hint"><kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Space</kbd> tick or untick</span>
 	<span class="hint">Filters only change what you see.</span>
 	<span class="spacer"></span>
-	{#if $poolCheckProgress}<span class="hint" role="status"
-			>Checking in Yomitan: {$poolCheckProgress.done} of {$poolCheckProgress.total}</span
+	{#if checking}<span class="hint" role="status"
+			>Checking in Yomitan: {checking.done} of {checking.total}</span
 		>{/if}
-	{#if blocked && !$poolCheckProgress && $poolChosen.length > 0}<span class="hint">{blocked}</span
-		>{/if}
+	{#if blocked && !checking && $poolChosen.length > 0}<span class="hint">{blocked}</span>{/if}
 	<button
 		class="btn-primary"
 		disabled={$poolChosen.length === 0 || blocked !== null || $poolMinesNext}

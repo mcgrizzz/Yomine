@@ -4,12 +4,12 @@
 	import {
 		activeView,
 		discardHarvest,
+		harvestProgress,
 		harvestRules,
 		harvestStage,
 		harvestUnmined,
 		poolChosen,
 		poolEntries,
-		poolFeed,
 		poolMinesNext,
 		poolPicking,
 		poolPicks,
@@ -31,19 +31,15 @@
 
 	const title = $derived(harvestLabel($poolEntries.map((e) => e.video)));
 	const read = $derived($poolEntries.filter((e) => e.status === 'read').length);
-	const finished = $derived($poolEntries.filter((e) => e.status !== 'waiting').length);
 	const status = $derived.by(() => {
+		const { done, total } = $harvestProgress;
 		switch ($harvestStage) {
 			case 'read':
-				return $poolPicking
-					? 'Picking…'
-					: `Reading ${Math.min(finished + 1, $poolEntries.length)} of ${$poolEntries.length}…`;
+				return $poolPicking ? 'Picking…' : `Reading ${Math.min(done + 1, total)} of ${total}…`;
 			case 'review':
 				return $poolPicking ? 'Picking again…' : `Review · ${plural($poolChosen.length, 'pick')}`;
 			case 'mine':
-				return $poolStopping
-					? 'Stopping after this card…'
-					: `Mining ${$poolFeed.length} of ${$poolRun?.picks.length ?? 0}`;
+				return $poolStopping ? 'Stopping after this card…' : `Mining ${done} of ${total}`;
 			default:
 				return 'Done';
 		}
