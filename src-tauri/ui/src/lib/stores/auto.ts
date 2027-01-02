@@ -217,7 +217,7 @@ type Picked = ReturnType<typeof pick>;
 
 const showNothingFound = (title: string) =>
 	showMessage({
-		kind: 'warning',
+		kind: 'info',
 		title: 'Nothing to mine',
 		text: `Auto mode found no picks in ${title}.`
 	});
