@@ -1,7 +1,7 @@
 import { derived, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { settings } from './settings';
-import { lastError } from './ui';
+import { reportError } from './ui';
 
 export const setupStatus = writable<ipc.SetupStatus | null>(null);
 
@@ -9,11 +9,7 @@ export async function refreshSetupStatus(): Promise<void> {
 	try {
 		setupStatus.set(await ipc.getSetupStatus());
 	} catch (err) {
-		lastError.set({
-			title: 'Setup status',
-			message: 'Could not check setup status',
-			detail: String(err)
-		});
+		reportError('Couldn’t check your setup', err);
 	}
 }
 

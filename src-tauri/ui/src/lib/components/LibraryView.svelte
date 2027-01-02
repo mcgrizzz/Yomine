@@ -8,8 +8,12 @@
 		harvestable,
 		nextUnmined,
 		rowsOf,
+		sortBooks,
+		sortEntries,
+		sortItems,
 		titlesOf,
 		type LibraryItem,
+		type LibrarySort,
 		type Suggestion
 	} from '$lib/library';
 	import { baseName } from '$lib/paths';
@@ -31,9 +35,11 @@
 		libraryListing,
 		libraryLoading,
 		librarySearch,
+		librarySort,
 		libraryTileSize,
 		loadAndStore,
 		matching,
+		matchingResult,
 		matchUnmatched,
 		mediaSuggestions,
 		openAndProcessFile,
@@ -50,6 +56,7 @@
 		settings,
 		temporaryRoots,
 		titleLanguage,
+		tray,
 		type LibraryFilter
 	} from '$lib/stores';
 	import { textMatches } from '$lib/table';
@@ -78,6 +85,16 @@
 		['group', 'Groups']
 	];
 
+	const SORTS: Record<LibrarySort, string> = {
+		opened: 'Last opened',
+		title: 'Title',
+		mined: 'Least mined'
+	};
+
+	const ROOM_FOR_WORDS = 1160;
+	let width = $state(Infinity);
+	const narrow = $derived(width < ROOM_FOR_WORDS);
+
 	const items = $derived($library.items);
 	const opened = $derived(items.find((i) => i.key === $openedItem) ?? null);
 	const group = $derived($groups.find((g) => g.id === $openedGroup) ?? null);
@@ -89,17 +106,33 @@
 		textMatches(item.secondary ?? '', search) ||
 		rowsOf(item).some((r) => r.video && textMatches(baseName(r.video.path), search));
 	const shown = $derived(
-		items.filter((i) => ($libraryFilter === 'all' || i.kind === $libraryFilter) && matches(i))
+		sortItems(
+			items.filter((i) => ($libraryFilter === 'all' || i.kind === $libraryFilter) && matches(i)),
+			$librarySort,
+			$titleLanguage
+		)
 	);
 	const isGroups = $derived($libraryFilter === 'group');
 	const shownGroups = $derived(
-		isGroups ? $groups.filter((g) => search === '' || textMatches(g.name, search)) : []
+		isGroups
+			? sortEntries(
+					$groups.filter((g) => search === '' || textMatches(g.name, search)),
+					$librarySort,
+					$titleLanguage,
+					(g) => g.name,
+					(g) => g.videos
+				)
+			: []
 	);
 	const named = (entries: RecentFileEntry[]) =>
 		withoutCopies(entries).filter(
 			(e) => search === '' || textMatches(e.title || e.file_path, search)
 		);
-	const books = $derived(['all', 'book'].includes($libraryFilter) ? named($library.books) : []);
+	const books = $derived(
+		['all', 'book'].includes($libraryFilter)
+			? sortBooks(named($library.books), $librarySort, $titleLanguage)
+			: []
+	);
 	const others = $derived($libraryFilter === 'all' ? named($library.others) : []);
 	/** Files in a folder above can be guessed too, but the rest of them are matched from there. */
 	const unmatched = $derived($libraryFilter === 'all' ? named($library.unmatched) : []);
@@ -154,8 +187,10 @@
 	);
 	const lookAgain = "Look for new files in your folders and beside the files you've opened (F5)";
 
-	const ROOM_FOR_COUNT = 1024;
-	let toolsWidth = $state(0);
+	$effect(() => {
+		void $openedItem;
+		return () => matchingResult.set(null);
+	});
 
 	let scroller = $state<HTMLElement | null>(null);
 	$effect(() => {
@@ -167,7 +202,7 @@
 	{@const { fingerprint } = entry}
 	{@const guess = guessFor(entry)}
 	<li>
-		<RecentCard {entry} showBadge onopen={() => void openRecentFile(entry)} />
+		<RecentCard {entry} onopen={() => void openRecentFile(entry)} />
 		{#if fingerprint}
 			<span class="match">
 				<MediaMatchChip
@@ -186,7 +221,7 @@
 {:else if group}
 	<GroupDetail {group} />
 {:else}
-	<div class="tools" bind:clientWidth={toolsWidth}>
+	<div class="tools" class:narrow bind:clientWidth={width}>
 		<div class="filter-pills" role="group" aria-label="Show">
 			{#each FILTERS as [value, label] (value)}
 				<button aria-pressed={$libraryFilter === value} onclick={() => libraryFilter.set(value)}
@@ -212,12 +247,6 @@
 		</label>
 		<span class="actions">
 			{#if picked.length > 0}
-				<span
-					class={toolsWidth < ROOM_FOR_COUNT ? 'visually-hidden' : 'count'}
-					role="status"
-					title="{picked.length} of the {selectable.length} videos shown"
-					>{picked.length} selected</span
-				>
 				<button
 					class="btn-ghost"
 					title="Unselects what's shown here. Anything the filter or search hides stays selected."
@@ -226,6 +255,7 @@
 				{#if !isGroups}
 					<GroupMenu
 						selection
+						compact={narrow}
 						keys={pickedKeys}
 						what={pickedKeys.length === 1
 							? 'the selected item'
@@ -241,20 +271,49 @@
 				>
 			{/if}
 			{#if isGroups}
-				<button class="btn-ghost" onclick={nameGroup}><Icon name="plus" />New group</button>
+				{#if narrow}
+					<button class="btn-icon" title="New group" aria-label="New group" onclick={nameGroup}
+						><Icon name="groups" /></button
+					>
+				{:else}
+					<button class="btn-ghost" onclick={nameGroup}><Icon name="plus" />New group</button>
+				{/if}
 			{/if}
-			<Popover label="View" icon="view">
+			<Popover
+				label="Sort by: {SORTS[$librarySort]}"
+				title="Sort by: {SORTS[$librarySort]}"
+				kind="btn-secondary"
+				menu
+			>
+				{#snippet trigger()}
+					<Icon name="sort" />{SORTS[$librarySort]}
+					<span class="caret"><Icon name="down" size={13} /></span>
+				{/snippet}
+				{#snippet children(close)}
+					{#each Object.entries(SORTS) as [value, label] (value)}
+						<button
+							class="pop-item"
+							aria-pressed={$librarySort === value}
+							onclick={() => (librarySort.set(value as LibrarySort), close())}
+							><span class="pop-mark"
+								>{#if $librarySort === value}<Icon name="check" size={14} />{/if}</span
+							>{label}</button
+						>
+					{/each}
+				{/snippet}
+			</Popover>
+			<Segmented
+				label="Layout"
+				value={$libraryLayout}
+				options={[
+					{ value: 'grid', label: 'Grid', icon: 'grid' },
+					{ value: 'list', label: 'List', icon: 'list' }
+				]}
+				onchange={(layout) => libraryLayout.set(layout)}
+			/>
+			<Popover label="View options" title="View options" kind="btn-icon">
+				{#snippet trigger()}<Icon name="options" size={16} />{/snippet}
 				<div class="view">
-					<span class="pop-label">Layout</span>
-					<Segmented
-						label="Layout"
-						value={$libraryLayout}
-						options={[
-							{ value: 'grid', label: 'Grid' },
-							{ value: 'list', label: 'List' }
-						]}
-						onchange={(layout) => libraryLayout.set(layout)}
-					/>
 					{#if $libraryLayout === 'grid'}
 						<span class="pop-label">Grid size</span>
 						<Segmented
@@ -314,6 +373,7 @@
 				onclick={() => void rescanLibrary()}><Icon name="refresh" size={16} /></button
 			>
 			<span class="visually-hidden" role="status">{busy ?? ''}</span>
+			<span class="visually-hidden" role="status">{$tray.length} selected</span>
 		</span>
 	</div>
 	<BrowserStrip />
@@ -446,7 +506,7 @@
 							? `Matching ${$matching.done} of ${$matching.total}… ${$matching.matched} matched`
 							: $confirming
 								? `Confirming ${$confirming.done} of ${$confirming.total}…`
-								: ''}</span
+								: ($matchingResult ?? '')}</span
 					>
 				</div>
 				{#each guessed.suggested as suggestion (`${suggestion.work.kind}:${suggestion.work.tmdb_id}`)}
@@ -512,8 +572,19 @@
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 0.3rem;
+		gap: 0.5rem;
 		margin-left: auto;
+	}
+	.narrow .filter-pills button {
+		padding-inline: 0.6rem;
+	}
+	.narrow .actions {
+		justify-content: flex-end;
+		gap: 0.3rem;
+		min-width: 35rem;
+	}
+	.caret {
+		opacity: 0.7;
 	}
 	.count {
 		font-size: 0.8rem;

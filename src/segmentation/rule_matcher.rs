@@ -135,8 +135,6 @@ pub struct Rule {
 }
 
 pub fn process_tokens(tokens: Vec<UnidicToken>, rules: &[Rule]) -> Result<Vec<Word>, YomineError> {
-    let tokens = crate::segmentation::numbers::merge_digit_runs(tokens);
-
     let mut words: Vec<Word> = Vec::new();
     let mut tokens_iter = tokens.into_iter().peekable();
     let mut prev_token: Option<UnidicToken> = None;

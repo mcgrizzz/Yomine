@@ -410,11 +410,6 @@ export interface ErrorPayload {
 	detail: string | null;
 }
 
-export interface ExportCompletePayload {
-	ok: boolean;
-	message: string;
-}
-
 export async function loadLanguageTools(onProgress: (msg: LoadingMessage) => void): Promise<void> {
 	const channel = new Channel<LoadingMessage>();
 	channel.onmessage = onProgress;
@@ -547,11 +542,7 @@ export interface PoolFile {
 	terms: Term[];
 	sentences: SentenceDto[];
 	mined_before: MinedBefore | null;
-	steps: Steps;
 }
-
-/** Each step's name and how long it took in ms, in the order they ran. */
-export type Steps = [string, number][];
 
 export type PoolEvent =
 	| ({ kind: 'read' } & PoolFile)
@@ -563,10 +554,6 @@ export function analyzePool(paths: string[], onFile: (event: PoolEvent) => void)
 
 export function stopPoolAnalysis(): Promise<void> {
 	return invoke('stop_pool_analysis');
-}
-
-export function savePoolTimings(started: number, report: unknown): Promise<void> {
-	return invoke('save_pool_timings', { started, report });
 }
 
 /** One selectable chapter slice; `id` is what `processFile` takes back, `seen` = mined before. */
@@ -875,7 +862,6 @@ export interface BatchStep {
 	failure: BatchFailure | null;
 	preview_file: string | null;
 	preview_image: string | null;
-	steps: Steps;
 }
 
 export interface BatchUndoResult {
@@ -1323,15 +1309,6 @@ export function listDictionaries(): Promise<DictionaryState[]> {
 	return invoke('list_dictionaries');
 }
 
-export function setDictionaryState(
-	name: string,
-	weight: number,
-	enabled: boolean,
-	hidden: boolean
-): Promise<void> {
-	return invoke('set_dictionary_state', { name, weight, enabled, hidden });
-}
-
 export interface RecommendedDictionary {
 	name: string;
 	title: string;
@@ -1460,13 +1437,6 @@ export interface AsbplayerContext {
 export const onAsbplayerContext = (cb: (c: AsbplayerContext) => void) =>
 	listenTo('asbplayer-context', cb);
 export const onError = (cb: (e: ErrorPayload) => void) => listenTo('error', cb);
-
-export const onAnalysisComplete = (cb: (p: AnalysisPreview) => void) =>
-	listenTo('analysis-complete', cb);
-export const onAnalysisCancelled = (cb: () => void) =>
-	listenTo<null>('analysis-cancelled', () => cb());
-export const onExportComplete = (cb: (p: ExportCompletePayload) => void) =>
-	listenTo('export-complete', cb);
 
 function listenTo<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
 	return listen<T>(event, (e) => cb(e.payload));

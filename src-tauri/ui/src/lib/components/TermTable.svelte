@@ -58,6 +58,7 @@
 		type OccurrencePin,
 		type QueueItem
 	} from '$lib/stores';
+	import { keepClear } from '$lib/placement';
 	import { untrack } from 'svelte';
 	import { Menu } from '@tauri-apps/api/menu';
 	import { furiganaText } from '$lib/furigana';
@@ -507,7 +508,7 @@
 {/if}
 
 {#if !$mineQueueState && canMine && $queuedCount > 0}
-	<div class="bulk-bar">
+	<div class="bulk-bar" use:keepClear>
 		<span class="bulk-info">
 			{$queuedCount} selected{hiddenSelected > 0 ? ` · ${hiddenSelected} hidden by filters` : ''}
 		</span>

@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
-import { lastError } from './ui';
+import { reportError } from './ui';
 import { languageToolsStatus } from './status';
 import { fileResult } from './file';
 
@@ -11,7 +11,7 @@ export async function refreshIgnoredLemmas(): Promise<void> {
 	try {
 		ignoredLemmas.set(new Set(await ipc.getIgnoreList()));
 	} catch (err) {
-		lastError.set({ title: 'Ignore list', message: String(err), detail: null });
+		reportError('Couldn’t load the ignore list', err);
 	}
 }
 
@@ -27,7 +27,7 @@ export async function toggleIgnore(lemma: string): Promise<void> {
 			return next;
 		});
 	} catch (err) {
-		lastError.set({ title: 'Ignore list', message: String(err), detail: null });
+		reportError('Couldn’t change the ignore list', err);
 	}
 }
 
@@ -38,11 +38,7 @@ export async function saveIgnore(terms: string[], files: ipc.IgnoreFile[]): Prom
 		void refreshIgnoredLemmas();
 		return true;
 	} catch (err) {
-		lastError.set({
-			title: 'Ignore list',
-			message: 'Failed to save the ignore list',
-			detail: String(err)
-		});
+		reportError('Couldn’t save the ignore list', err);
 		return false;
 	}
 }

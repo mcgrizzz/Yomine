@@ -6,38 +6,37 @@
 
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { DEFAULT_HORIZON, MISSED, POS_ALIASES, scoreParts, type ScoreParts } from '$lib/autopick';
+	import { MISSED, shownPoints, type ScoreParts } from '$lib/autopick';
 	import { hasOpenLayer } from '$lib/dismiss';
 	import type { PoolFile, Term } from '$lib/ipc';
 	import { prefetchLineFrames } from '$lib/lineMedia';
+	import { keepClear } from '$lib/placement';
 	import { plural } from '$lib/plural';
 	import { termIn, type PoolNext, type PoolPick } from '$lib/pool';
 	import {
 		addPick,
-		ankiStatus,
 		choosePickEntry,
 		choosePickSentence,
+		filterHarvest,
+		harvest,
+		harvestBlocked,
 		harvestFilter,
 		harvestRules,
-		knowledge,
 		mineHarvest,
 		normalizeSentence,
 		pickSentences,
-		playerBusy,
-		poolCheckProgress,
-		poolChecking,
 		poolChoices,
 		poolChosen,
 		poolEntries,
 		poolMinesNext,
 		poolPicking,
 		poolPicks,
-		posCatalog,
 		poolRemainder,
 		poolUnread,
-		settings,
-		tickPicks,
-		yomitanReachable
+		posName,
+		reviewFirst,
+		scoreOf,
+		tickPicks
 	} from '$lib/stores';
 	import { harmonic } from '$lib/table';
 	import Furigana from './Furigana.svelte';
@@ -48,6 +47,7 @@
 	import LinePreview from './LinePreview.svelte';
 	import Popover from './Popover.svelte';
 	import ScoreBreakdown from './ScoreBreakdown.svelte';
+	import SentenceStepper from './SentenceStepper.svelte';
 
 	interface Row {
 		key: string;
@@ -61,24 +61,14 @@
 		occurrences: number;
 	}
 
-	const prefs = $derived($settings?.auto_mine);
-	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 	const videos = $derived(new Map($poolEntries.map((e) => [e.video.path, e])));
 	const files = $derived($poolPicks?.files ?? []);
-
-	function scoreOf(term: Term): ScoreParts | null {
-		const rank = harmonic(term);
-		if (!prefs || rank === Infinity) return null;
-		return scoreParts(rank, term.part_of_speech, term.jlpt_level, horizon, prefs);
-	}
-	const total = (s: ScoreParts | null) =>
-		s ? Math.floor(s.frequency + s.wordType + s.jlpt) : -Infinity;
 
 	function rowOf(pick: PoolPick): Row {
 		const file = files[pick.file];
 		const term = termIn(file, pick.item.key)!;
 		const video = videos.get(file.path);
-		const score = scoreOf(term);
+		const score = $scoreOf(term);
 		return {
 			key: pick.item.key,
 			pick,
@@ -87,7 +77,7 @@
 			show: video?.video.showTitle ?? file.title,
 			episode: video?.video.label ?? file.title,
 			score,
-			points: total(score),
+			points: shownPoints(score),
 			occurrences: $poolPicks?.counts.get(pick.item.key) ?? term.sentence_references.length
 		};
 	}
@@ -127,8 +117,6 @@
 		const text = normalizeSentence(focused.pick.item.sentence);
 		return { all, at: all.findIndex((p) => normalizeSentence(p.item.sentence) === text) };
 	});
-	const step = (by: number) =>
-		focused && choosePickSentence(focused.key, sentences.all[sentences.at + by]);
 
 	const sharing = $derived.by(() => {
 		if (!focused) return [];
@@ -144,9 +132,6 @@
 		const carded = new Set(rows.map((r) => r.pick.file));
 		return files.filter((_, f) => f > Math.max(...carded)).length;
 	});
-
-	const posLabel = (pos: string) =>
-		$posCatalog.find((p) => p.key === (POS_ALIASES[pos] ?? pos))?.display_name ?? pos;
 
 	let list = $state<HTMLElement | null>(null);
 	let pane = $state<HTMLElement | null>(null);
@@ -209,17 +194,9 @@
 		if (shown.some((r) => r.key === next.pick.item.key)) void focusRow(next.pick.item.key);
 	}
 
-	const blocked = $derived(
-		$poolPicking || $poolChecking
-			? 'Checking the picks in Yomitan…'
-			: $playerBusy
-				? 'Wait for the cards being mined to finish.'
-				: !$ankiStatus.connected
-					? "Anki isn't connected."
-					: !$yomitanReachable
-						? "Yomitan isn't connected."
-						: null
-	);
+	const pickRun = $derived($harvest.stage === 'review' ? $harvest.pickRun : null);
+	const checking = $derived(pickRun?.checking);
+	const blocked = $derived(pickRun ? 'Checking the picks in Yomitan…' : $harvestBlocked);
 </script>
 
 <svelte:window {onkeydown} />
@@ -227,9 +204,7 @@
 {#if $poolMinesNext}
 	<div class="callout">
 		<span>Mining starts by itself once the picks are checked in Yomitan.</span>
-		<button class="btn-secondary btn-sm" onclick={() => poolMinesNext.set(false)}
-			>Review them first</button
-		>
+		<button class="btn-secondary btn-sm" onclick={reviewFirst}>Review them first</button>
 	</div>
 {/if}
 {#if $poolRemainder}
@@ -285,7 +260,7 @@
 							false
 						)}>Untick shown</button
 				>
-				<button class="btn-ghost btn-sm" onclick={() => harvestFilter.set(null)}>Show all</button>
+				<button class="btn-ghost btn-sm" onclick={() => filterHarvest(null)}>Show all</button>
 			</div>
 		{/if}
 
@@ -377,7 +352,7 @@
 			</header>
 			<p class="facts">
 				{[
-					posLabel(row.term.part_of_speech),
+					$posName(row.term.part_of_speech),
 					row.term.jlpt_level,
 					harmonic(row.term) !== Infinity && `rank #${harmonic(row.term).toLocaleString()}`,
 					`${plural(row.occurrences, 'sentence')} in these videos`
@@ -391,25 +366,12 @@
 				<div class="where">
 					<span title={row.file.title}>{row.show} · {row.episode}</span>
 					{#if row.pick.item.timestamp}<span>{row.pick.item.timestamp.start_label}</span>{/if}
-					{#if sentences.all.length > 1}
-						<span class="stepper">
-							<button
-								class="btn-icon btn-sm"
-								aria-label="Previous sentence"
-								disabled={sentences.at <= 0}
-								onclick={() => step(-1)}><Icon name="left" size={14} /></button
-							>
-							<span title="Sentences with this word, across every video picked from"
-								>Sentence {sentences.at + 1} of {sentences.all.length}</span
-							>
-							<button
-								class="btn-icon btn-sm"
-								aria-label="Next sentence"
-								disabled={sentences.at === sentences.all.length - 1}
-								onclick={() => step(1)}><Icon name="right" size={14} /></button
-							>
-						</span>
-					{/if}
+					<SentenceStepper
+						at={sentences.at}
+						total={sentences.all.length}
+						title="Sentences with this word, across every video picked from"
+						onstep={(at) => choosePickSentence(row.key, sentences.all[at])}
+					/>
 				</div>
 				{#if sharing.length > 0}
 					<p class="sharing">Also the sentence for {sharing.join(', ')}.</p>
@@ -418,7 +380,7 @@
 			{#if row.score}
 				<details class="score">
 					<summary>Why score {row.points}</summary>
-					<div><ScoreBreakdown term={row.term} score={row.score} {horizon} /></div>
+					<div><ScoreBreakdown term={row.term} score={row.score} /></div>
 				</details>
 			{/if}
 			<HarvestDefinition
@@ -434,15 +396,14 @@
 	</aside>
 </div>
 
-<footer>
+<footer use:keepClear>
 	<span class="hint"><kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Space</kbd> tick or untick</span>
 	<span class="hint">Filters only change what you see.</span>
 	<span class="spacer"></span>
-	{#if $poolCheckProgress}<span class="hint" role="status"
-			>Checking in Yomitan: {$poolCheckProgress.done} of {$poolCheckProgress.total}</span
+	{#if checking}<span class="hint" role="status"
+			>Checking in Yomitan: {checking.done} of {checking.total}</span
 		>{/if}
-	{#if blocked && !$poolCheckProgress && $poolChosen.length > 0}<span class="hint">{blocked}</span
-		>{/if}
+	{#if blocked && !checking && $poolChosen.length > 0}<span class="hint">{blocked}</span>{/if}
 	<button
 		class="btn-primary"
 		disabled={$poolChosen.length === 0 || blocked !== null || $poolMinesNext}
@@ -638,11 +599,6 @@
 		align-items: center;
 		gap: 0.25rem 1rem;
 		font-variant-numeric: tabular-nums;
-	}
-	.stepper {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
 	}
 	.sharing {
 		font-size: 0.82rem;

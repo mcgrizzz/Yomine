@@ -44,8 +44,7 @@ pub async fn process_source_file(
     text_filters: &[CompiledFilter],
     anki_state: Option<Arc<AnkiState>>,
 ) -> Result<(Vec<Term>, FilterResult, Vec<Sentence>, f32), YomineError> {
-    let sentences =
-        parser::read(source_file).map_err(|e| YomineError::FailedToLoadFile(e.to_string()))?;
+    let sentences = parser::read(source_file)?;
     println!("Parsed {} sentences", sentences.len());
 
     process_sentences(sentences, language_tools, text_filters, anki_state).await

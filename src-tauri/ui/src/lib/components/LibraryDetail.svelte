@@ -9,8 +9,7 @@
 		rowsBetween,
 		rowsOf,
 		type LibraryItem,
-		type LibraryRow,
-		type LibrarySection
+		type LibraryRow
 	} from '$lib/library';
 	import { baseName } from '$lib/paths';
 	import { plural } from '$lib/plural';
@@ -22,6 +21,7 @@
 		libraryFinding,
 		libraryListing,
 		loadAndStore,
+		matchingResult,
 		mediaSuggestions,
 		openedGroup,
 		openedItem,
@@ -83,15 +83,15 @@
 	const isPicked = (row: LibraryRow) => !!row.video && $pickedVideos.has(row.video.path);
 
 	let lastTicked: string | null = null;
-	function tickRow(section: LibrarySection, row: LibraryRow, on: boolean, shift: boolean) {
-		const range = shift && lastTicked ? rowsBetween(section.rows, lastTicked, row.key) : [];
+	function tickRow(row: LibraryRow, on: boolean, shift: boolean) {
+		const range = shift && lastTicked ? rowsBetween(rows, lastTicked, row.key) : [];
 		pickVideos(harvestable(range.length > 0 ? range : [row]), on);
 		lastTicked = row.key;
 	}
 
-	function onrowclick(e: MouseEvent, section: LibrarySection, row: LibraryRow) {
+	function onrowclick(e: MouseEvent, row: LibraryRow) {
 		if ((e.target as HTMLElement).closest('button, input, .pop-surface')) return;
-		tickRow(section, row, !isPicked(row), e.shiftKey);
+		tickRow(row, !isPicked(row), e.shiftKey);
 	}
 
 	const workId = $derived(item.work && JSON.stringify(item.work));
@@ -194,9 +194,12 @@
 				<span class="hint" role="status"
 					>{pending
 						? 'Listing its files…'
-						: harvestable(rows).length > 1
-							? 'Click to select, Shift+click for a range'
-							: ''}</span
+						: $confirming
+							? `Confirming ${$confirming.done} of ${$confirming.total}…`
+							: ($matchingResult ??
+								(harvestable(rows).length > 1
+									? 'Click to select, Shift+click for a range'
+									: ''))}</span
 				>
 			</div>
 		</div>
@@ -238,14 +241,14 @@
 						class:selectable
 						class:picked={selectable && isPicked(row)}
 						onmousedown={selectable ? (e) => e.shiftKey && e.preventDefault() : undefined}
-						onclick={selectable ? (e) => onrowclick(e, section, row) : undefined}
+						onclick={selectable ? (e) => onrowclick(e, row) : undefined}
 					>
 						{#if selectable}
 							<Tick
 								label="Harvest {row.label}"
 								on={isPicked(row) ? 1 : 0}
 								of={1}
-								onchange={(on, shift) => tickRow(section, row, on, shift)}
+								onchange={(on, shift) => tickRow(row, on, shift)}
 							/>
 						{:else}
 							<span></span>

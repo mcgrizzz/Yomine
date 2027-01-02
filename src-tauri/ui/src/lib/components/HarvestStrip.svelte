@@ -2,11 +2,12 @@
 	import { countBuckets } from '$lib/batch';
 	import { groupedBy } from '$lib/library';
 	import {
+		filterHarvest,
+		harvest,
 		harvestFilter,
 		harvestRules,
 		harvestStage,
 		poolChosen,
-		poolCurrent,
 		poolEntries,
 		poolFeed,
 		poolPicks,
@@ -39,6 +40,8 @@
 	}
 	const chosen = $derived(tally($poolChosen.map((p) => $poolPicks?.files[p.file].path ?? '')));
 	const planned = $derived(tally($poolRun?.picks.map((p) => $poolRun.files[p.file].path) ?? []));
+
+	const current = $derived($harvest.stage === 'mine' ? $harvest.current : null);
 
 	const leftOut = (e: PoolEntry) => skippedFor(e, $harvestRules?.skip ?? null);
 
@@ -85,15 +88,14 @@
 	}
 
 	function toggle(id: string, label: string, entries: PoolEntry[]) {
-		harvestFilter.update((f) =>
-			f?.id === id ? null : { id, label, paths: new Set(entries.map((e) => e.video.path)) }
-		);
+		const paths = new Set(entries.map((e) => e.video.path));
+		filterHarvest($harvestFilter?.id === id ? null : { id, label, paths });
 	}
 </script>
 
 {#snippet cell(id: string, label: string, full: string, entries: PoolEntry[])}
 	{@const c = cellOf(entries)}
-	{@const active = entries.some((e) => e.video.path === $poolCurrent)}
+	{@const active = entries.some((e) => e.video.path === current)}
 	<button
 		class="cell {c.tone}"
 		class:active

@@ -3,7 +3,7 @@
 	import Modal from './Modal.svelte';
 	import Icon from './Icon.svelte';
 	import { epubChapterModalOpen, epubPicker, loadAndStore } from '$lib/stores';
-	import { filename } from '$lib/recents';
+	import { baseName } from '$lib/paths';
 	import type { EpubChapter } from '$lib/ipc';
 
 	let selected = $state(new Set<number>());
@@ -23,7 +23,7 @@
 
 	const chapters = $derived($epubPicker?.book.chapters ?? []);
 	const bookTitle = $derived(
-		$epubPicker ? $epubPicker.book.title.trim() || filename($epubPicker.path) : ''
+		$epubPicker ? $epubPicker.book.title.trim() || baseName($epubPicker.path) : ''
 	);
 	const allPartIds = $derived(chapters.flatMap((c) => c.parts.map((p) => p.id)));
 	const selectedChars = $derived(

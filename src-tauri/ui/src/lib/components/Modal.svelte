@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { onEscape } from '$lib/dismiss';
-	import { setSettingsClose } from '$lib/stores/modals';
+	import { keepClear } from '$lib/placement';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -10,14 +10,12 @@
 		/** Percent, not vh: vh ignores the root `zoom` the Appearance scale applies. */
 		maxHeight?: string;
 		height?: string;
-		page?: boolean;
 		hidden?: boolean;
 		onclose: () => void;
 		open?: boolean;
 		flush?: boolean;
 		dismissible?: boolean;
 		oninteract?: () => void;
-		onback?: () => void;
 		actions?: Snippet;
 		footer?: Snippet;
 		children: Snippet;
@@ -28,14 +26,12 @@
 		width,
 		maxHeight = '85%',
 		height,
-		page = false,
 		hidden = false,
 		onclose,
 		open = true,
 		flush = false,
 		dismissible = true,
 		oninteract,
-		onback,
 		actions,
 		footer,
 		children
@@ -48,12 +44,8 @@
 	let dialog = $state<HTMLDivElement | null>(null);
 
 	$effect(() => {
-		if (!open || page || hidden) return;
+		if (!open || hidden) return;
 		return onEscape(() => dismissible && onclose());
-	});
-
-	$effect(() => {
-		if (page && open) return setSettingsClose(onclose);
 	});
 
 	$effect(() => {
@@ -97,28 +89,6 @@
 	}
 </script>
 
-{#snippet heading(closable: boolean)}
-	<header>
-		{#if onback}
-			<button class="btn-ghost btn-sm" onclick={onback}><Icon name="left" />Back</button>
-		{/if}
-		<h2 id={headingId} {title}>{title}</h2>
-		{#if actions}
-			<div class="head-actions">{@render actions()}</div>
-		{/if}
-		{#if closable}
-			<button
-				class="btn-icon"
-				aria-label="Close"
-				onclick={(e) => {
-					e.stopPropagation();
-					onclose();
-				}}><Icon name="x" /></button
-			>
-		{/if}
-	</header>
-{/snippet}
-
 {#snippet dialogBox()}
 	<div
 		class="dialog"
@@ -132,21 +102,29 @@
 		style:max-height={maxHeight}
 		style:height
 	>
-		{@render heading(dismissible)}
+		<header>
+			<h2 id={headingId} {title}>{title}</h2>
+			{#if actions}
+				<div class="head-actions">{@render actions()}</div>
+			{/if}
+			{#if dismissible}
+				<button
+					class="btn-icon"
+					aria-label="Close"
+					onclick={(e) => {
+						e.stopPropagation();
+						onclose();
+					}}><Icon name="x" /></button
+				>
+			{/if}
+		</header>
 		<div class="content">{@render children()}</div>
-		{@render footer?.()}
+		{#if footer}<div class="footer" use:keepClear>{@render footer()}</div>{/if}
 	</div>
 {/snippet}
 
 {#if open}
-	{#if page}
-		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-		<section class="page" class:flush aria-labelledby={headingId} onclick={() => oninteract?.()}>
-			{@render heading(false)}
-			<div class="content">{@render children()}</div>
-			{@render footer?.()}
-		</section>
-	{:else if dismissible}
+	{#if dismissible}
 		<div
 			class="backdrop"
 			class:hidden
@@ -190,16 +168,7 @@
 	.dialog:focus-visible {
 		outline: none;
 	}
-	.page {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 0.6rem;
-		min-height: 0;
-		padding-bottom: 0.75rem;
-	}
-	.dialog.flush,
-	.page.flush {
+	.dialog.flush {
 		gap: 0;
 		padding-bottom: 0;
 	}
@@ -210,6 +179,11 @@
 		gap: 0.6rem;
 		overflow-y: auto;
 		min-height: 0;
+	}
+	.footer {
+		display: flex;
+		flex-direction: column;
+		gap: inherit;
 	}
 	header {
 		display: flex;
@@ -228,10 +202,6 @@
 		white-space: nowrap;
 		font-size: 1.05rem;
 		color: var(--accent-text);
-	}
-	.page header h2 {
-		font-size: 0.95rem;
-		color: var(--text);
 	}
 	.head-actions {
 		display: flex;

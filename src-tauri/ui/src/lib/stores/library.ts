@@ -5,15 +5,15 @@ import {
 	rowsOf,
 	workKey,
 	type HarvestVideo,
-	type LibraryItem,
+	type LibrarySort,
 	type Suggestion,
 	type TitleLanguage
 } from '$lib/library';
-import { baseName, folderOf, within } from '$lib/paths';
+import { baseName, folderOf, pathKey, within } from '$lib/paths';
 import { fileResult, matchProblem, mediaMatch, recentFiles } from './file';
 import { collectionGeneration, isSyncedCollection, syncedCollection } from './mining';
 import { setPoolMine, settings } from './settings';
-import { activeView, lastError, showNotice } from './ui';
+import { activeView, reportError, showMessage } from './ui';
 
 const works = writable<ipc.LibraryWork[]>([]);
 const found = writable<Map<string, ipc.FoundEpisode>>(new Map());
@@ -82,6 +82,11 @@ function saved<T extends string>(name: string, choices: readonly [T, ...T[]]): W
 }
 export const libraryLayout = saved('library-layout', ['grid', 'list']);
 export const libraryTileSize = saved('library-tile-size', ['medium', 'small', 'large']);
+export const librarySort: Writable<LibrarySort> = saved('library-sort', [
+	'opened',
+	'title',
+	'mined'
+]);
 export const titleLanguage: Writable<TitleLanguage> = saved('library-titles', ['ja', 'en']);
 
 export const library = derived(
@@ -133,10 +138,6 @@ export const pickVideos = (videos: HarvestVideo[], on: boolean): void =>
 
 export const mediaSuggestions = writable<Record<string, ipc.Media>>({});
 
-function report(err: unknown): void {
-	lastError.set({ title: 'Library', message: String(err), detail: null });
-}
-
 let refreshes = 0;
 let missing = new Set<string>();
 
@@ -184,7 +185,7 @@ async function listWorks(isLatest: () => boolean): Promise<boolean> {
 		works.set(verified);
 		return true;
 	} catch (err) {
-		if (isLatest()) report(err);
+		if (isLatest()) reportError('Couldn’t load the Library', err);
 		return false;
 	} finally {
 		if (isLatest()) {
@@ -201,7 +202,7 @@ async function listRecents(isLatest: () => boolean): Promise<boolean> {
 		recentFiles.set(recents);
 		return true;
 	} catch (err) {
-		if (isLatest()) report(err);
+		if (isLatest()) reportError('Couldn’t load the Library', err);
 		return false;
 	}
 }
@@ -245,7 +246,7 @@ async function findUnopened(): Promise<void> {
 	} catch (err) {
 		if (run === searches) {
 			searched = '';
-			report(err);
+			reportError('Couldn’t look for more episodes', err);
 		}
 	} finally {
 		flush.now();
@@ -325,7 +326,7 @@ async function scan(
 			}
 		});
 	} catch (err) {
-		report(err);
+		reportError('Couldn’t read the folders', err);
 	} finally {
 		flush.now();
 		listed();
@@ -393,10 +394,20 @@ export async function saveFolder(root: string): Promise<void> {
 }
 
 export async function addFolder(): Promise<void> {
-	const root = await ipc.openFolderDialog().catch((err) => (report(err), null));
+	const root = await ipc
+		.openFolderDialog()
+		.catch((err) => (reportError('Couldn’t open the folder', err), null));
 	if (!root) return;
 	const over = get(savedRoots).find((r) => within(root, r));
-	if (over) return showNotice(`Already in the Library, under ${baseName(over)}`);
+	if (over)
+		return showMessage({
+			kind: 'info',
+			title: 'Already in the Library',
+			text:
+				pathKey(over) === pathKey(root)
+					? `${baseName(root)} is one of its folders.`
+					: `${baseName(root)} is inside ${baseName(over)}.`
+		});
 	await saveFolder(root);
 }
 
@@ -404,6 +415,7 @@ export const removeFolder = (root: string): Promise<boolean> =>
 	setPoolMine((pool) => ({ ...pool, roots: pool.roots.filter((r) => r !== root) }));
 
 export const matching = writable<ipc.MatchProgress | null>(null);
+export const matchingResult = writable<string | null>(null);
 
 export async function matchUnmatched(): Promise<void> {
 	if (get(matching)) return;
@@ -412,12 +424,12 @@ export async function matchUnmatched(): Promise<void> {
 		const result = await ipc.matchUnmatchedSources((progress) => matching.set(progress));
 		const { matched, total, unsure, problem } = result;
 		const guesses =
-			unsure > 0 ? ` ${unsure} ${unsure === 1 ? 'guess' : 'guesses'} to confirm.` : '';
-		showNotice(`Matched ${matched} of ${total} files.${guesses}`);
-		if (problem) report(problem);
+			unsure > 0 ? ` · ${unsure} ${unsure === 1 ? 'guess' : 'guesses'} to confirm` : '';
+		matchingResult.set(`Matched ${matched} of ${total} files${guesses}`);
+		if (problem) reportError('Some files weren’t matched', problem);
 		await refreshLibrary();
 	} catch (err) {
-		report(err);
+		reportError('Couldn’t match the files', err);
 	} finally {
 		matching.set(null);
 	}
@@ -446,11 +458,11 @@ export async function confirmSuggestions(suggested: Suggestion[]): Promise<void>
 			}
 			confirming.set({ done: ++done, total });
 		}
-		showNotice(`Confirmed ${total - problems.length} of ${total} files`);
-		if (problems.length > 0) report(problems[0]);
+		matchingResult.set(`Confirmed ${total - problems.length} of ${total} files`);
+		if (problems.length > 0) reportError('Some files weren’t confirmed', problems[0]);
 		await refreshLibrary();
 	} catch (err) {
-		report(err);
+		reportError('Couldn’t confirm the files', err);
 	} finally {
 		confirming.set(null);
 	}

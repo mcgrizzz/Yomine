@@ -1,18 +1,20 @@
 <script lang="ts">
 	import type { ResolvedGroup } from '$lib/groups';
-	import { describeProgress } from '$lib/library';
+	import { describeProgress, sortBooks, sortItems } from '$lib/library';
 	import { plural } from '$lib/plural';
 	import {
 		deleteGroup,
 		libraryLayout,
 		librarySettled,
+		librarySort,
 		pickedVideos,
 		pickVideos,
 		renameGroup,
-		setInGroup
+		setInGroup,
+		titleLanguage
 	} from '$lib/stores';
 	import BookList from './BookList.svelte';
-	import ConfirmButton from './ConfirmButton.svelte';
+	import DeleteGroupButton from './DeleteGroupButton.svelte';
 	import GroupNameForm from './GroupNameForm.svelte';
 	import Icon from './Icon.svelte';
 	import LibraryCard from './LibraryCard.svelte';
@@ -29,6 +31,8 @@
 			.filter(Boolean)
 			.join(' · ')
 	);
+	const items = $derived(sortItems(group.items, $librarySort, $titleLanguage));
+	const books = $derived(sortBooks(group.books, $librarySort, $titleLanguage));
 	const picked = $derived(group.videos.filter((v) => $pickedVideos.has(v.path)).length);
 	const unmined = $derived(group.videos.filter((v) => v.cards === 0 && !$pickedVideos.has(v.path)));
 
@@ -61,13 +65,11 @@
 			<button class="btn-ghost btn-sm" disabled={renaming} onclick={() => (renaming = true)}
 				>Rename</button
 			>
-			<ConfirmButton
+			<DeleteGroupButton
 				class="btn-ghost btn-sm"
 				armedClass="btn-secondary btn-danger btn-sm"
-				title="Deletes only the group. Everything in it stays in the Library."
-				confirm="Delete this group?"
-				onconfirm={() => void deleteGroup(group.id)}>Delete group</ConfirmButton
-			>
+				onconfirm={() => void deleteGroup(group.id)}
+			/>
 		</span>
 	</div>
 	<div class="detail-line">
@@ -109,7 +111,7 @@
 	{/if}
 	{#if group.items.length > 0}
 		<Shelf>
-			{#each group.items as item (item.key)}
+			{#each items as item (item.key)}
 				<li class="member {$libraryLayout}">
 					<LibraryCard {item} list={$libraryLayout === 'list'} />
 					<button
@@ -125,7 +127,7 @@
 	{#if group.books.length > 0}
 		<section>
 			{#if group.items.length > 0}<h2>Books</h2>{/if}
-			<BookList books={group.books} onremove={(key) => takeOut([key])} />
+			<BookList {books} onremove={(key) => takeOut([key])} />
 		</section>
 	{/if}
 	{#if members === 0}

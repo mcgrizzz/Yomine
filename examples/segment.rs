@@ -15,6 +15,7 @@ use yomine::{
         token_dictionary::DictType,
     },
     segmentation::{
+        numbers::read_numbers,
         rule_matcher::parse_into_words,
         token_models::{
             RawToken,
@@ -42,7 +43,7 @@ fn main() {
     worker.tokenize();
 
     println!("== raw vibrato features ==");
-    let tokens: Vec<UnidicToken> = worker
+    let mut tokens: Vec<UnidicToken> = worker
         .token_iter()
         .map(|t| {
             println!("{:8} | {}", t.surface(), t.feature());
@@ -55,6 +56,7 @@ fn main() {
             (surface, raw).into()
         })
         .collect();
+    read_numbers(&mut tokens, &[]);
 
     println!("\n== parsed tokens ==");
     for t in &tokens {

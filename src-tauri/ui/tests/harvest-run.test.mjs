@@ -22,7 +22,6 @@ const readVideo = (path, words) => ({
 	title: path,
 	batch_source: { title: path, locator: path, fingerprint: path },
 	mined_before: null,
-	steps: [],
 	sentences: words.map((w) => ({
 		text: `${w}だ`,
 		text_with_readings: null,
@@ -76,7 +75,7 @@ beforeEach(() => {
 		},
 		mineBatchItem: (_, index) => {
 			saved = withOutcome(index, onMine(index));
-			return { batch: saved, failure: null, steps: [] };
+			return { batch: saved, failure: null };
 		}
 	};
 	for (const [name, answer] of Object.entries(answers))
@@ -166,7 +165,7 @@ test('a harvest stops when Anki switches profile, and its rest stays in the firs
 	};
 	await app.mineHarvest();
 	expect(mined()).toBe(2);
-	expect(get(app.lastError).message).toMatch('other');
+	expect(get(app.messages).at(-1).text).toMatch('other');
 	expect(untouched()).toEqual(['鳥']);
 
 	app.reviewUntouched();
@@ -177,6 +176,47 @@ test('a harvest stops when Anki switches profile, and its rest stays in the firs
 	await app.mineHarvest();
 	expect(mined()).toBe(3);
 	expect(new Set(batchProfiles())).toEqual(new Set(['main']));
+});
+
+test.each(['reading', 'picking'])(
+	'a harvest discarded while %s leaves nothing in the next',
+	async (at) => {
+		const release = [];
+		vi.mocked(ipc.analyzePool).mockImplementation(async (paths, onEvent) => {
+			await new Promise((resolve) => release.push(resolve));
+			for (const path of paths) onEvent({ kind: 'read', ...files[path] });
+		});
+		const first = app.startHarvest([listing('/a/1')], true);
+		await vi.waitFor(() => expect(release).toHaveLength(1));
+		if (at === 'picking') {
+			release[0]();
+			await new Promise((started) => app.poolPicking.subscribe((on) => on && started()));
+		}
+		app.discardHarvest();
+		const second = harvest('/a/1', '/b/1');
+		await vi.waitFor(() => expect(release).toHaveLength(2));
+		release[0]();
+		await first;
+		expect(get(app.harvestStage)).toBe('read');
+		expect(get(app.poolPicks)).toBe(null);
+		expect(get(app.poolEntries).map((e) => e.status)).toEqual(['waiting', 'waiting']);
+		release[1]();
+		await second;
+		expect(picked()).toEqual(['犬', '猫', '鳥']);
+		expect(ipc.createBatch).not.toHaveBeenCalled();
+	}
+);
+
+test('reading what failed again keeps what was unticked', async () => {
+	vi.mocked(ipc.analyzePool).mockImplementationOnce(async (_, onEvent) => {
+		onEvent({ kind: 'read', ...files['/a/1'] });
+		onEvent({ kind: 'failed', path: '/b/1', message: 'disk', no_subtitles: false });
+	});
+	await harvest('/a/1', '/b/1');
+	const dog = get(app.poolPicks).picks.find((p) => p.item.lemma === '犬');
+	app.tickPicks([dog.item.key], false);
+	await app.retryUnread();
+	expect(words(get(app.poolChosen))).toEqual(['猫', '鳥']);
 });
 
 test('undoing a harvest takes its gone cards off every count, and only those', async () => {

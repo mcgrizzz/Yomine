@@ -2,7 +2,7 @@ import { autoSkipKinds, showAutoSkipped, showPossibleKnownMatches } from './know
 
 import { derived, get, writable, type Writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
-import { lastError } from './ui';
+import { reportError } from './ui';
 import { type FreqFilterState, posEnabled } from './controls';
 import { refreshMinedState } from './mining';
 
@@ -72,7 +72,7 @@ async function patchSettings(patch: Patch | Change): Promise<boolean> {
 		await saveChange(typeof patch === 'function' ? patch : () => patch);
 		return true;
 	} catch (err) {
-		lastError.set({ title: 'Settings', message: 'Failed to save settings', detail: String(err) });
+		reportError('Couldn’t save your settings', err);
 		return false;
 	}
 }
@@ -173,11 +173,7 @@ export async function saveWebsocketPort(port: number): Promise<boolean> {
 		});
 		return true;
 	} catch (err) {
-		lastError.set({
-			title: 'WebSocket Server',
-			message: 'Failed to apply the new port',
-			detail: String(err)
-		});
+		reportError('Couldn’t change the port', err);
 		return false;
 	}
 }
@@ -221,16 +217,7 @@ export const saveTextFilters = (
 	});
 
 export async function savePosFilters(filters: Record<string, boolean>): Promise<boolean> {
-	try {
-		if (!(await patchSettings({ pos_filters: { ...filters } }))) return false;
-		posEnabled.set({ ...filters });
-		return true;
-	} catch (err) {
-		lastError.set({
-			title: 'POS Filters',
-			message: 'Failed to save settings',
-			detail: String(err)
-		});
-		return false;
-	}
+	if (!(await patchSettings({ pos_filters: { ...filters } }))) return false;
+	posEnabled.set({ ...filters });
+	return true;
 }

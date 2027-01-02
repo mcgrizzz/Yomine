@@ -1,13 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
 	import {
 		settings,
-		frequencyModalOpen,
 		saveDictionaryStates,
 		recommendedDicts,
 		type DictionaryRow
@@ -17,7 +15,7 @@
 	const MIN_WEIGHT = 0.1;
 	const MAX_WEIGHT = 5.0;
 
-	const form = settingsDraft({ open: frequencyModalOpen, initial: [] as DictionaryRow[] });
+	const form = settingsDraft({ page: 'frequency', initial: [] as DictionaryRow[] });
 	const entries = $derived(form.value);
 	let loaded = $state(false);
 	let hiddenCollapsed = $state(true);
@@ -28,7 +26,7 @@
 	let busyMsg = $state<string | null>(null);
 
 	$effect(() => {
-		if ($frequencyModalOpen)
+		if (form.open)
 			untrack(() => {
 				opError = null;
 				hiddenCollapsed = true;
@@ -48,23 +46,6 @@
 		}
 	}
 
-	async function importFromFile() {
-		busyTitle = '(import)';
-		opError = null;
-		try {
-			const copied = await ipc.loadFrequencyDictionaries((m) => (busyMsg = m.message));
-			if (copied > 0) {
-				await hydrate(true);
-				await checkUpdates();
-			}
-		} catch (err) {
-			opError = String(err);
-		} finally {
-			busyTitle = null;
-			busyMsg = null;
-		}
-	}
-
 	const badgeText: Record<ipc.RecommendedDictionary['status'], string> = {
 		'not-installed': 'Not installed',
 		installed: 'Installed',
@@ -72,11 +53,15 @@
 		'update-available': 'Update available'
 	};
 
-	async function install(title: string) {
+	async function change(
+		title: string,
+		work: (onProgress: (m: ipc.LoadingMessage) => void) => Promise<number | void>
+	) {
 		busyTitle = title;
 		opError = null;
 		try {
-			await ipc.installRecommendedDictionary(title, (m) => (busyMsg = m.message));
+			const copied = await work((m) => (busyMsg = m.message));
+			if (copied === 0) return;
 			await hydrate(true);
 			await checkUpdates();
 		} catch (err) {
@@ -87,25 +72,20 @@
 		}
 	}
 
-	async function removeDict(name: string) {
-		busyTitle = name;
-		opError = null;
-		try {
-			await ipc.removeDictionary(name, (m) => (busyMsg = m.message));
+	const importFromFile = () => change('(import)', ipc.loadFrequencyDictionaries);
+
+	const install = (title: string) =>
+		change(title, (onProgress) => ipc.installRecommendedDictionary(title, onProgress));
+
+	const removeDict = (name: string) =>
+		change(name, async (onProgress) => {
+			await ipc.removeDictionary(name, onProgress);
 			settings.update((s) => {
 				if (!s) return s;
 				const { [name]: _, ...frequency_weights } = s.frequency_weights;
 				return { ...s, frequency_weights };
 			});
-			await hydrate(true);
-			await checkUpdates();
-		} catch (err) {
-			opError = String(err);
-		} finally {
-			busyTitle = null;
-			busyMsg = null;
-		}
-	}
+		});
 
 	async function hydrate(keepEdits = false) {
 		const staged = new Map(keepEdits ? form.value.map((row) => [row.name, row]) : []);
@@ -169,7 +149,7 @@
 		const changed = entries.filter(changedFromOriginal);
 		if (await saveDictionaryStates(changed.map((e) => ({ ...e })))) {
 			form.commit();
-			frequencyModalOpen.set(false);
+			form.close();
 		}
 	}
 
@@ -194,13 +174,16 @@
 	>
 {/snippet}
 
-<Modal
-	open={$frequencyModalOpen}
+<SettingsPage
 	title="Frequency Dictionaries"
-	width="min(620px, 92%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	onsave={save}
+	restore={{
+		label: 'Reset Dictionary Settings',
+		title:
+			'Turn every dictionary on, set every weight to 1 and unhide hidden dictionaries. Installed dictionaries are kept.',
+		run: restoreDefault
+	}}
 >
 	<section class="recommended">
 		<div class="rec-head">
@@ -338,24 +321,12 @@
 		{/if}
 	{/if}
 
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset Dictionary Settings',
-				title:
-					'Turn every dictionary on, set every weight to 1 and unhide hidden dictionaries. Installed dictionaries are kept.',
-				run: restoreDefault
-			}}
-		>
-			<button class="btn-secondary" disabled={busyTitle !== null} onclick={importFromFile}>
-				{busyTitle === '(import)' ? 'Importing…' : 'Import from file…'}
-			</button>
-		</SettingsFooter>
+	{#snippet buttons()}
+		<button class="btn-secondary" disabled={busyTitle !== null} onclick={importFromFile}>
+			{busyTitle === '(import)' ? 'Importing…' : 'Import from file…'}
+		</button>
 	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.empty {

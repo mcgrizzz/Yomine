@@ -35,6 +35,7 @@ use yomine::{
         settings::MiningMode,
         text_filter,
         LanguageTools,
+        YomineError,
     },
     media::{
         ffmpeg,
@@ -329,9 +330,9 @@ fn sync_after_loading(app: &AppHandle) {
                 let _ = app.emit(
                     names::ERROR,
                     ErrorPayload {
-                        title: "Refresh Error".into(),
-                        message: "Unable to refresh terms".into(),
-                        detail: Some(e),
+                        title: "Couldn’t refresh the terms".into(),
+                        message: e,
+                        detail: None,
                     },
                 );
             }
@@ -354,6 +355,7 @@ pub(crate) fn video_subtitles(
     let (all, ffmpeg) = if beside.iter().any(subtitles::is_candidate) {
         (beside, None)
     } else {
+        std::fs::File::open(video).map_err(|e| YomineError::unreadable(video, e).to_string())?;
         let configured = Some(ffmpeg_path.trim()).filter(|p| !p.is_empty());
         let ffmpeg = ffmpeg::find(configured.map(std::path::Path::new)).ok_or(
             "Opening a video needs ffmpeg. Download it in Settings → Local media.".to_string(),

@@ -2,10 +2,9 @@
 	import { tick, untrack } from 'svelte';
 	import { open as openDialog } from '@tauri-apps/plugin-dialog';
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import * as ipc from '$lib/ipc';
-	import { defaultSettings, localMediaModalOpen, saveLocalMedia, settings } from '$lib/stores';
+	import { defaultSettings, saveLocalMedia, settings } from '$lib/stores';
 
 	type Draft = Pick<ipc.SettingsData, 'media_format' | 'ffmpeg_path'>;
 	const fields = (s: ipc.SettingsData): Draft => ({
@@ -13,7 +12,7 @@
 		ffmpeg_path: s.ffmpeg_path
 	});
 	const form = settingsDraft<Draft>({
-		open: localMediaModalOpen,
+		page: 'local-media',
 		initial: {
 			media_format: {
 				audio: 'mp3',
@@ -52,7 +51,7 @@
 	let downloadError = $state<string | null>(null);
 
 	$effect(() => {
-		if (!$localMediaModalOpen) return;
+		if (!form.open) return;
 		untrack(() => {
 			downloadError = null;
 			configuring = false;
@@ -108,8 +107,7 @@
 	}
 
 	async function save() {
-		if (await saveLocalMedia(draft.media_format, draft.ffmpeg_path.trim()))
-			localMediaModalOpen.set(false);
+		if (await saveLocalMedia(draft.media_format, draft.ffmpeg_path.trim())) form.close();
 	}
 
 	function restoreDefault() {
@@ -166,13 +164,18 @@
 	</div>
 {/snippet}
 
-<Modal
-	open={$localMediaModalOpen}
+<SettingsPage
 	title="Local media"
-	width="min(600px, 94%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	invalid={!valid}
+	onsave={save}
+	oncancel={revert}
+	restore={{
+		label: 'Reset Local Media Settings',
+		title:
+			'Restore the ffmpeg path and the sentence audio and screenshot settings to their defaults.',
+		run: restoreDefault
+	}}
 >
 	<div class="body">
 		<p class="hint">Configure sentence audio and screenshots from local videos.</p>
@@ -275,22 +278,7 @@
 		</div>
 		{#if !valid}<p class="error">Enter times and sizes as whole numbers from 0 to 10000.</p>{/if}
 	</div>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			invalid={!valid}
-			onsave={save}
-			oncancel={revert}
-			restore={{
-				label: 'Reset Local Media Settings',
-				title:
-					'Restore the ffmpeg path and the sentence audio and screenshot settings to their defaults.',
-				run: restoreDefault
-			}}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.body {

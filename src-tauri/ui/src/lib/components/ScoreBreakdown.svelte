@@ -1,23 +1,18 @@
 <script lang="ts">
-	import { frequencyPoints, POS_ALIASES, type ScoreParts } from '$lib/autopick';
+	import { frequencyPoints, shownPoints, type ScoreParts } from '$lib/autopick';
 	import type { Term } from '$lib/ipc';
-	import { posCatalog } from '$lib/stores';
+	import { horizon, posName } from '$lib/stores';
 	import { harmonic } from '$lib/table';
 
-	let { term, score, horizon }: { term: Term; score: ScoreParts; horizon: number } = $props();
+	let { term, score }: { term: Term; score: ScoreParts } = $props();
 
-	const pos = $derived(
-		$posCatalog.find((p) => p.key === (POS_ALIASES[term.part_of_speech] ?? term.part_of_speech))
-			?.display_name ?? term.part_of_speech
-	);
-	const total = $derived(Math.floor(score.frequency + score.wordType + score.jlpt));
 	const signed = (n: number) => (n < 0 ? `−${Math.abs(Math.round(n))}` : `+${Math.round(n)}`);
 
 	function frequencyNote(rank: number, points: number): string {
-		const top = `the top ${horizon.toLocaleString()}`;
-		return rank <= horizon
+		const top = `the top ${$horizon.toLocaleString()}`;
+		return rank <= $horizon
 			? `#${rank.toLocaleString()} in the frequency lists, within ${top} your cards already cover, so it gets the full amount.`
-			: `#${rank.toLocaleString()} in the frequency lists, past ${top} your cards cover. Rarer words get less, here ${Math.round(points)} of ${Math.round(frequencyPoints(1, horizon))}.`;
+			: `#${rank.toLocaleString()} in the frequency lists, past ${top} your cards cover. Rarer words get less, here ${Math.round(points)} of ${Math.round(frequencyPoints(1, $horizon))}.`;
 	}
 </script>
 
@@ -29,9 +24,8 @@
 	<div>
 		<dt>{signed(score.wordType)}</dt>
 		<dd>
-			<strong>Word type.</strong> It's a {pos.toLowerCase()}, which your settings give {signed(
-				score.wordType
-			)}.
+			<strong>Word type.</strong> It's a {$posName(term.part_of_speech).toLowerCase()}, which your
+			settings give {signed(score.wordType)}.
 		</dd>
 	</div>
 	<div>
@@ -44,7 +38,7 @@
 		</dd>
 	</div>
 	<div class="sum">
-		<dt>{total}</dt>
+		<dt>{shownPoints(score)}</dt>
 		<dd><strong>Score</strong></dd>
 	</div>
 </dl>

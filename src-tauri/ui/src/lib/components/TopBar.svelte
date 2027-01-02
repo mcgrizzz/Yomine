@@ -8,10 +8,10 @@
 		closeFile,
 		fileResult,
 		groups,
+		harvestProgress,
 		harvestStage,
 		harvestUnmined,
 		languageToolsStatus,
-		lastError,
 		library,
 		mediaMatch,
 		miningMode,
@@ -30,13 +30,11 @@
 		playerBusy,
 		playerStatus,
 		poolChosen,
-		poolEntries,
-		poolFeed,
-		poolRun,
 		poolRunning,
 		poolUntouched,
 		profilesModalOpen,
 		queuedCount,
+		reportError,
 		shownView,
 		updateInfo,
 		yomitanReachable
@@ -67,7 +65,7 @@
 		try {
 			if ((await switchProfile(profile.slug)).requires_relaunch) await relaunch();
 		} catch (err) {
-			lastError.set({ title: 'Profiles', message: String(err), detail: null });
+			reportError('Couldn’t switch profile', err);
 		} finally {
 			switching = false;
 		}
@@ -103,14 +101,12 @@
 		switch ($harvestStage) {
 			case 'idle':
 				return null;
-			case 'read': {
-				const read = $poolEntries.filter((e) => e.status !== 'waiting').length;
-				return `Reading ${read}/${$poolEntries.length}`;
-			}
+			case 'read':
+				return `Reading ${$harvestProgress.done}/${$harvestProgress.total}`;
 			case 'review':
 				return `Review ${$poolChosen.length}`;
 			case 'mine':
-				return `Mining ${$poolFeed.length}/${$poolRun?.picks.length ?? 0}`;
+				return `Mining ${$harvestProgress.done}/${$harvestProgress.total}`;
 			case 'done':
 				return $poolUntouched.length > 0 ? `${$poolUntouched.length} not mined` : 'Done';
 		}
@@ -237,7 +233,9 @@
 			<button class="pop-item" onclick={() => run(openAndProcessFile)} disabled={toolsError}
 				>Open file…</button
 			>
-			<button class="pop-item" onclick={() => run(openFolder)}>Open folder…</button>
+			<button class="pop-item" onclick={() => run(openFolder)}
+				>Open a folder without saving it…</button
+			>
 			<button
 				class="pop-item"
 				onclick={() => run(openAsbplayerModal)}

@@ -45,7 +45,7 @@ wait or ask, don't stop it.
 | Command | Does |
 | --- | --- |
 | `$A read` | Prints the front dialog's text, or the page's. `$A read .counts` prints what a CSS selector matches |
-| `$A click "Review picks"` | Clicks by text, label or tooltip, or `"css:.error-banner button"`. Fails if it is missing, disabled or covered, and lists what is there |
+| `$A click "Review picks"` | Clicks by text, label or tooltip, or `"css:.card .close"`. Fails if it is missing, disabled or covered, and lists what is there |
 | `$A type "Search terms" 猫` | Replaces the text in a box |
 | `$A key Escape` | Presses a key |
 | `$A wait "2 videos"`, `$A gone "Loading"` | Waits up to 30 seconds. Add a number for longer |
@@ -85,7 +85,7 @@ Each starts from `$A stop; $A reset; $A start`.
 
 ```bash
 $A drop tests/app/sample.srt
-$A wait "14 shown"
+$A wait "13 shown"
 $A click "Select 時計"
 $A click "Mine 1"
 $A click "Mine without recording"
@@ -138,7 +138,7 @@ it in one must not mark the other's.
 $A stop
 $A reset '{"dark_mode": true, "anki_interval": 4'
 $A start
-$A read .error-banner
+$A read '[role=alert]'
 $A click Theme
 $A click Light             # changes the theme, which saves the settings
 ```
@@ -165,9 +165,8 @@ $A wait "Mine 4 cards"
 $A click "Mine 4 cards"
 $A wait "4 / 4 finished"
 $A sql "select n.term, s.title from notes n join sources s on s.id = n.source_id"
-$A sql "select count(*) as opened from opens"
 $A anki notesInfo "{\"notes\":$($A anki findNotes '{"query":"deck:*"}')}"
 ```
 
-Works if it says `4 / 4 finished`, each word has its video as source, nothing was opened,
+Works if it says `4 / 4 finished`, each word has its video as source,
 and the new notes have both `Audio` and `Picture`.

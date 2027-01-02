@@ -8,6 +8,7 @@
 		checkForUpdate,
 		installUpdate,
 		openExternal,
+		playerBusy,
 		updateInfo,
 		type UpdateCheckResult
 	} from '$lib/stores';
@@ -74,6 +75,9 @@
 				<div role="status">
 					{#if $updateInfo}
 						<p class="update-found">{$updateInfo.latest} is available</p>
+						{#if $updateInfo.installable && $playerBusy}
+							<p class="wait">Wait for mining to finish, or stop it, first.</p>
+						{/if}
 					{:else if checkResult === 'up-to-date'}
 						<p class="up-to-date">You're on the latest version</p>
 					{:else if checkResult === 'unavailable'}
@@ -87,6 +91,7 @@
 					<ConfirmButton
 						class="btn-primary"
 						armedClass="btn-primary"
+						disabled={$playerBusy}
 						confirm="Restart & install now?"
 						title="Yomine restarts to finish installing; the loaded file and any queued mining are lost."
 						onconfirm={installUpdate}>Download &amp; install</ConfirmButton
@@ -216,6 +221,9 @@
 	.update-found,
 	.up-to-date {
 		color: var(--success);
+	}
+	.wait {
+		color: var(--warning);
 	}
 	.unavailable {
 		color: var(--text-muted);

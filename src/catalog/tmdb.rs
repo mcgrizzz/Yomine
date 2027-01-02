@@ -271,7 +271,11 @@ impl Tmdb {
         }
         let mut params = vec![("query", query.to_string()), ("include_adult", "false".into())];
         if let Some(year) = year {
-            params.push(("year", year.to_string()));
+            let premiered = match kind {
+                Kind::Tv => "first_air_date_year",
+                Kind::Movie => "year",
+            };
+            params.push((premiered, year.to_string()));
         }
         let path = format!("/search/{}", kind.as_str());
         Ok(self.get::<Results>(&path, &params).await?.map_or_else(Vec::new, |r| r.results))

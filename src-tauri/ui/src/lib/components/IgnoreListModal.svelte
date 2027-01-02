@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import Icon from './Icon.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
-	import { ignoreModalOpen, saveIgnore } from '$lib/stores';
+	import { saveIgnore } from '$lib/stores';
 	import * as ipc from '$lib/ipc';
+	import { baseName } from '$lib/paths';
 	import { textMatches } from '$lib/table';
 
 	let newTerm = $state('');
@@ -12,7 +12,7 @@
 	let exportMessage = $state<{ ok: boolean; text: string } | null>(null);
 
 	const form = settingsDraft({
-		open: ignoreModalOpen,
+		page: 'ignore',
 		initial: { terms: [] as string[], files: [] as ipc.IgnoreFileView[] },
 		load: async () => {
 			newTerm = '';
@@ -83,21 +83,19 @@
 		);
 		if (!saved) return;
 		form.commit();
-		ignoreModalOpen.set(false);
-	}
-
-	function fileName(path: string): string {
-		return path.split(/[\\/]/).pop() || path;
+		form.close();
 	}
 </script>
 
-<Modal
-	open={$ignoreModalOpen}
+<SettingsPage
 	title="Ignore List"
-	width="min(620px, 92%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	onsave={save}
+	restore={{
+		label: 'Reset Ignore List',
+		title: 'Replace your terms with the default list and remove every file from the list.',
+		run: restoreDefault
+	}}
 >
 	<div class="controls">
 		<div class="field">
@@ -137,21 +135,21 @@
 						<input
 							type="checkbox"
 							checked={file.enabled}
-							aria-label="Enable {fileName(file.path)}"
+							aria-label="Enable {baseName(file.path)}"
 							onchange={() => toggleFile(i)}
 						/>
 						<Icon name="file" size={14} />
-						<span class="file-name">{fileName(file.path)}</span>
+						<span class="file-name">{baseName(file.path)}</span>
 						{#if !file.exists}<span class="missing-tag">(missing)</span>{/if}
 						<span class="file-count">{file.term_count}</span>
 						<button
 							class="btn-icon btn-sm"
-							aria-label="Refresh {fileName(file.path)}"
+							aria-label="Refresh {baseName(file.path)}"
 							onclick={() => refreshFile(i)}><Icon name="refresh" size={13} /></button
 						>
 						<button
 							class="btn-icon btn-sm"
-							aria-label="Remove {fileName(file.path)}"
+							aria-label="Remove {baseName(file.path)}"
 							onclick={() => removeFile(i)}><Icon name="x" size={13} /></button
 						>
 					</span>
@@ -186,27 +184,18 @@
 		</div>
 	</div>
 
-	{#snippet footer()}
+	{#snippet note()}
 		{#if exportMessage}
 			<p class="export-msg" class:ok={exportMessage.ok}>
 				{exportMessage.ok ? '✓' : '⚠'}
 				{exportMessage.text}
 			</p>
 		{/if}
-		<SettingsFooter
-			{form}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset Ignore List',
-				title: 'Replace your terms with the default list and remove every file from the list.',
-				run: restoreDefault
-			}}
-		>
-			<button class="btn-secondary" onclick={exportTerms}>Export…</button>
-		</SettingsFooter>
 	{/snippet}
-</Modal>
+	{#snippet buttons()}
+		<button class="btn-secondary" onclick={exportTerms}>Export…</button>
+	{/snippet}
+</SettingsPage>
 
 <style>
 	.controls {

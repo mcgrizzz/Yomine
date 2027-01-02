@@ -123,7 +123,6 @@ test('every Tauri plugin the UI uses is allowed in the capabilities', () => {
 const RUST_NAME: Record<string, string> = {
 	BatchFailure: 'Failure',
 	BatchUndoResult: 'UndoResult',
-	ExportCompletePayload: 'ExportComplete',
 	Media: 'Match',
 	MediaCandidate: 'Candidate',
 	MediaReference: 'Reference',

@@ -1,13 +1,11 @@
 <script lang="ts">
 	import { settingsDraft } from '$lib/settingsDraft.svelte';
-	import Modal from './Modal.svelte';
-	import SettingsFooter from './SettingsFooter.svelte';
+	import SettingsPage from './SettingsPage.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import {
 		defaultSettings,
 		playerStatus,
 		settings,
-		websocketModalOpen,
 		saveWebsocketPort,
 		setAsbplayerPollSecs
 	} from '$lib/stores';
@@ -18,7 +16,7 @@
 		poll: s.asbplayer_poll_secs
 	});
 	const form = settingsDraft({
-		open: websocketModalOpen,
+		page: 'websocket',
 		initial: { port: 0, poll: 0 },
 		load: () => {
 			const s = $settings ?? $defaultSettings;
@@ -53,7 +51,7 @@
 		if (draft.port !== form.saved.port) {
 			if (!(await saveWebsocketPort(draft.port))) return;
 		}
-		websocketModalOpen.set(false);
+		form.close();
 	}
 
 	function restoreDefault() {
@@ -61,13 +59,16 @@
 	}
 </script>
 
-<Modal
-	open={$websocketModalOpen}
+<SettingsPage
 	title="WebSocket server"
-	width="min(420px, 92%)"
-	page
-	onclose={form.request}
-	oninteract={form.disarm}
+	{form}
+	invalid={!valid || !pollValid}
+	onsave={save}
+	restore={{
+		label: 'Reset WebSocket Settings',
+		title: 'Restore the server port and the asbplayer poll interval to their defaults.',
+		run: restoreDefault
+	}}
 >
 	<div class="body">
 		<SettingsSection title="Server connection">
@@ -132,21 +133,7 @@
 			</div>
 		</SettingsSection>
 	</div>
-
-	{#snippet footer()}
-		<SettingsFooter
-			{form}
-			invalid={!valid || !pollValid}
-			onsave={save}
-			oncancel={form.revert}
-			restore={{
-				label: 'Reset WebSocket Settings',
-				title: 'Restore the server port and the asbplayer poll interval to their defaults.',
-				run: restoreDefault
-			}}
-		/>
-	{/snippet}
-</Modal>
+</SettingsPage>
 
 <style>
 	.body {

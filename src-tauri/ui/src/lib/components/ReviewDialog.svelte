@@ -29,9 +29,9 @@
 
 <script lang="ts">
 	import { tick as settled, untrack } from 'svelte';
-	import { DEFAULT_HORIZON, MISSED, POS_ALIASES, scoreParts } from '$lib/autopick';
-	import { cachedEntries, entryLabel, fetchEntries, glossarySummary } from '$lib/definitions';
-	import { termCoversSegment, termHighlightText } from '$lib/highlight';
+	import { MISSED, shownPoints } from '$lib/autopick';
+	import { cachedEntries, fetchEntries, glossarySummary } from '$lib/definitions';
+	import { termHighlightText, termParts, type TextPart } from '$lib/highlight';
 	import { getLineMedia, prepareMedia, type DefinitionEntry, type TimeStampDto } from '$lib/ipc';
 	import {
 		addReviewPick,
@@ -42,15 +42,15 @@
 		dropAdhoc,
 		fileResult,
 		defaultEntry,
-		knowledge,
 		localVideo,
 		miningMode,
 		pinOccurrence,
 		playerConnected,
-		posCatalog,
+		posName,
 		queueAdhoc,
 		queuedCount,
 		queuedMineOptions,
+		scoreOf,
 		selectedTerms,
 		setAdhocEntry,
 		setAdhocFormat,
@@ -61,15 +61,18 @@
 		settings,
 		skipReview
 	} from '$lib/stores';
-	import { harmonic, occurrencesOf, termKey } from '$lib/table';
+	import { plural } from '$lib/plural';
+	import { occurrencesOf, termKey } from '$lib/table';
 	import DefinitionPopover from './DefinitionPopover.svelte';
+	import EntryDefinition from './EntryDefinition.svelte';
 	import Furigana from './Furigana.svelte';
-	import Glossary from './Glossary.svelte';
+	import HighlightedText from './HighlightedText.svelte';
 	import Modal from './Modal.svelte';
 	import Icon from './Icon.svelte';
 	import Popover from './Popover.svelte';
 	import ScoreBreakdown from './ScoreBreakdown.svelte';
 	import Segmented from './Segmented.svelte';
+	import SentenceStepper from './SentenceStepper.svelte';
 
 	let { canMine, onmine, onclose }: { canMine: boolean; onmine: () => void; onclose: () => void } =
 		$props();
@@ -80,17 +83,7 @@
 	}
 
 	const review = $derived($autoReview);
-	const horizon = $derived($knowledge?.horizon ?? DEFAULT_HORIZON);
 	const prefs = $derived($settings?.auto_mine);
-	const posLabel = (pos: string) =>
-		$posCatalog.find((p) => p.key === (POS_ALIASES[pos] ?? pos))?.display_name ?? pos;
-	const total = (s: ScoreParts) => Math.floor(s.frequency + s.wordType + s.jlpt);
-
-	function scoreOf(t: Term): ScoreParts | null {
-		const rank = harmonic(t);
-		if (!prefs || rank === Infinity) return null;
-		return scoreParts(rank, t.part_of_speech, t.jlpt_level, horizon, prefs);
-	}
 
 	function termRow(t: Term, ticked: boolean): Row {
 		const key = termKey(t);
@@ -111,7 +104,7 @@
 			entryIndex: option?.entryIndex,
 			scanText: option?.scanText,
 			formatName: option?.formatName,
-			score: scoreOf(t),
+			score: $scoreOf(t),
 			ticked
 		};
 	}
@@ -141,9 +134,7 @@
 			.map((d) => ({ ...d.row, ticked: false }));
 		const all = [...live, ...adhoc, ...unticked];
 		return review
-			? all.sort(
-					(a, b) => (b.score ? total(b.score) : -Infinity) - (a.score ? total(a.score) : -Infinity)
-				)
+			? all.sort((a, b) => shownPoints(b.score) - shownPoints(a.score))
 			: all.sort(
 					(a, b) =>
 						(a.sentence?.timestamp?.start_secs ?? Infinity) -
@@ -187,15 +178,9 @@
 		focusedKey = key;
 	}
 
-	function sentenceParts(row: Row): { text: string; hit: boolean }[] {
+	function sentenceParts(row: Row): TextPart[] {
 		const occ = row.occs[row.occIdx];
-		if (row.term && occ) {
-			const term = row.term;
-			return occ.sentence.segments.map((seg) => ({
-				text: seg.surface,
-				hit: termCoversSegment(term, occ.start, seg)
-			}));
-		}
+		if (row.term && occ) return termParts(row.term, occ);
 		const at = row.surface ? row.text.indexOf(row.surface) : -1;
 		if (at < 0) return [{ text: row.text, hit: false }];
 		return [
@@ -364,10 +349,6 @@
 	const formatNames = $derived($cardFormats.map((f) => f.name));
 </script>
 
-{#snippet highlighted(row: Row)}{#each sentenceParts(row) as part, i (i)}{#if part.hit}<mark
-				>{part.text}</mark
-			>{:else}{part.text}{/if}{/each}{/snippet}
-
 <svelte:window onkeydown={trackShift} />
 
 <Modal {title} width="min(68rem, 96%)" maxHeight="90%" {onclose}>
@@ -421,14 +402,17 @@
 									</span>
 								</span>
 								<span class="line context">
-									<span class="sentence" lang="ja">{@render highlighted(row)}</span>
+									<span class="sentence" lang="ja"
+										><HighlightedText parts={sentenceParts(row)} /></span
+									>
 									{#if row.sentence?.timestamp}<span class="time"
 											>{row.sentence.timestamp.start_label}</span
 										>{/if}
 								</span>
 							</span>
 							<span class="aside">
-								{#if row.score}<span class="points" title="Auto mode score">{total(row.score)}</span
+								{#if row.score}<span class="points" title="Auto mode score"
+										>{shownPoints(row.score)}</span
 									>{/if}
 								{#if row.formatName && row.formatName !== formatNames[0]}
 									<span class="badge-soft format-tag">{row.formatName}</span>
@@ -445,13 +429,13 @@
 					<p>Ranked just below the picks. Add one to mine it too.</p>
 					<ul>
 						{#each next as n (termKey(n.term))}
-							{@const score = scoreOf(n.term)}
+							{@const score = $scoreOf(n.term)}
 							<li>
 								<span class="term" lang="ja"
 									><Furigana surface={n.term.lemma_form} reading={n.term.lemma_reading} /></span
 								>
 								<span class="why">{MISSED[n.reason]}</span>
-								{#if score}<span class="points">{total(score)}</span>{/if}
+								{#if score}<span class="points">{shownPoints(score)}</span>{/if}
 								<button class="btn-secondary btn-sm" onclick={() => addNext(n.term)}>Add</button>
 							</li>
 						{/each}
@@ -496,14 +480,14 @@
 							>
 							<span class="kind">
 								{row.term
-									? [posLabel(row.term.part_of_speech), row.term.jlpt_level]
+									? [$posName(row.term.part_of_speech), row.term.jlpt_level]
 											.filter(Boolean)
 											.join(', ')
 									: 'Not in the table'}
 							</span>
 						</div>
 						<p class="detail-sentence" lang="ja">
-							{@render highlighted(row)}
+							<HighlightedText parts={sentenceParts(row)} />
 						</p>
 						<div class="where">
 							{#if cue && (showFrames || $playerConnected)}
@@ -523,27 +507,12 @@
 							{:else if cue}
 								<span>{cue.start_label}</span>
 							{/if}
-							{#if row.occs.length > 1}
-								<span class="stepper">
-									<button
-										class="btn-icon btn-sm"
-										disabled={!row.ticked || row.occIdx === 0}
-										aria-label="Previous sentence"
-										onclick={() =>
-											pinOccurrence(row.key, { occIdx: row.occIdx - 1, userChosen: true })}
-										><Icon name="left" size={14} /></button
-									>
-									Sentence {row.occIdx + 1} of {row.occs.length}
-									<button
-										class="btn-icon btn-sm"
-										disabled={!row.ticked || row.occIdx === row.occs.length - 1}
-										aria-label="Next sentence"
-										onclick={() =>
-											pinOccurrence(row.key, { occIdx: row.occIdx + 1, userChosen: true })}
-										><Icon name="right" size={14} /></button
-									>
-								</span>
-							{/if}
+							<SentenceStepper
+								at={row.occIdx}
+								total={row.occs.length}
+								disabled={!row.ticked}
+								onstep={(occIdx) => pinOccurrence(row.key, { occIdx, userChosen: true })}
+							/>
 						</div>
 					</div>
 				</header>
@@ -565,52 +534,28 @@
 					{/if}
 					{#if row.score && row.term}
 						<Popover
-							label={`Why score ${total(row.score)}`}
+							label={`Why score ${shownPoints(row.score)}`}
 							kind="btn-ghost btn-sm"
 							align="left"
 							bind:open={scoreOpen}
 						>
-							<ScoreBreakdown term={row.term} score={row.score} {horizon} />
+							<ScoreBreakdown term={row.term} score={row.score} />
 						</Popover>
 					{/if}
 				</div>
 
-				<section class="definition">
-					<div class="definition-head">
-						{#if chosen}
-							<span class="entry-name" lang="ja">{entryLabel(chosen, row.lemma)}</span>
-							<span class="entry-state" class:changed>{changed ? 'Changed' : 'Default entry'}</span>
-						{/if}
-						{#if list && list.length > 1}
-							<button
-								class="btn-link"
-								disabled={!row.ticked}
-								onclick={(e) => {
-									e.stopPropagation();
-									picker = { row, anchor: e.currentTarget.getBoundingClientRect() };
-								}}>Change entry</button
-							>
-						{/if}
-					</div>
-					{#if list === null}
-						<p class="quiet">
-							Yomitan didn't answer.
-							<button
-								class="btn-link"
-								onclick={() => {
-									delete entries[scanOf(row)];
-									load(scanOf(row));
-								}}>Try again</button
-							>
-						</p>
-					{:else if list === undefined || chosen === undefined}
-						<p class="quiet">Looking up the definition…</p>
-					{:else if chosen === null}
-						<p class="quiet">Yomitan has no entry for this word.</p>
-					{:else}
-						<div class="glossary"><Glossary html={chosen.glossary_html} /></div>
-					{/if}
-				</section>
+				<EntryDefinition
+					lemma={row.lemma}
+					entries={list}
+					shown={chosen}
+					{changed}
+					disabled={!row.ticked}
+					onchange={(anchor) => (picker = { row, anchor })}
+					onretry={() => {
+						delete entries[scanOf(row)];
+						load(scanOf(row));
+					}}
+				/>
 			{:else}
 				<p class="quiet">Nothing is selected.</p>
 			{/if}
@@ -627,10 +572,7 @@
 					dropped = new Map();
 					onclose();
 					onmine();
-				}}
-				>{$queuedCount === 0
-					? 'Nothing to mine'
-					: `Mine ${$queuedCount} card${$queuedCount === 1 ? '' : 's'}`}</button
+				}}>{$queuedCount === 0 ? 'Nothing to mine' : `Mine ${plural($queuedCount, 'card')}`}</button
 			>
 			<span class="count push">{$queuedCount} of {rows.length} ticked</span>
 			{#if review}
@@ -781,10 +723,6 @@
 	.sentence {
 		flex: 1;
 	}
-	mark {
-		color: var(--term);
-		background: none;
-	}
 	.time {
 		flex-shrink: 0;
 		font-size: 0.75rem;
@@ -914,43 +852,11 @@
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
 	}
-	.stepper {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-	}
 	.controls {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.6rem;
-	}
-	.definition {
-		display: grid;
-		gap: 0.5rem;
-		padding-top: 0.9rem;
-		border-top: 1px solid var(--border);
-	}
-	.definition-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.3rem 0.75rem;
-	}
-	.entry-name {
-		font-size: 1rem;
-		font-weight: 600;
-	}
-	.entry-state {
-		font-size: 0.8rem;
-		color: var(--text-muted);
-	}
-	.entry-state.changed {
-		color: var(--warning);
-	}
-	.glossary {
-		font-size: 0.95rem;
-		line-height: 1.55;
 	}
 	.quiet {
 		margin: 0;
@@ -974,8 +880,5 @@
 	}
 	.push {
 		margin-right: auto;
-	}
-	.definition .btn-link {
-		font-size: 0.8rem;
 	}
 </style>

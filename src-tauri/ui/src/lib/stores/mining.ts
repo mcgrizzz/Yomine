@@ -1,7 +1,7 @@
 import { get, writable } from 'svelte/store';
 import { inTurn } from '$lib/definitions';
 import * as ipc from '$lib/ipc';
-import { lastError } from './ui';
+import { reportError } from './ui';
 
 export const minedTerms = writable<Set<string>>(new Set());
 export const minedSentences = writable<Set<string>>(new Set());
@@ -128,7 +128,7 @@ export async function openInAnki(noteId: number): Promise<void> {
 	try {
 		await ipc.openInAnki(noteId);
 	} catch (err) {
-		lastError.set({ title: 'Failed to open Anki', message: String(err), detail: null });
+		reportError('Couldn’t open Anki', err);
 	}
 }
 
@@ -136,6 +136,6 @@ export async function openAllInAnki(noteIds: number[]): Promise<void> {
 	try {
 		await ipc.openNotesInAnki(noteIds);
 	} catch (err) {
-		lastError.set({ title: 'Open in Anki', message: String(err), detail: null });
+		reportError('Couldn’t open Anki', err);
 	}
 }

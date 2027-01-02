@@ -10,8 +10,6 @@ use std::{
 
 use tauri::{
     ipc::Channel,
-    AppHandle,
-    Emitter,
     State,
 };
 use yomine::tools::analysis::{
@@ -32,10 +30,6 @@ use crate::{
         AnalysisPreview,
         AnalysisPreviewEntry,
         AnalysisProgressDto,
-    },
-    events::{
-        names,
-        ExportComplete,
     },
     state::AppState,
 };
@@ -74,7 +68,6 @@ fn build_preview(result: &FrequencyAnalysisResult) -> AnalysisPreview {
 
 #[tauri::command]
 pub async fn start_analysis(
-    app: AppHandle,
     state: State<'_, Mutex<AppState>>,
     paths: Vec<String>,
     balance_corpus: bool,
@@ -131,23 +124,12 @@ pub async fn start_analysis(
         analyze_files(file_paths, &tools, Some(callback), Some(cancel_flag))
     })
     .await
-    .map_err(|e| format!("Analysis task panicked: {e}"))?;
+    .map_err(|e| format!("Analysis task panicked: {e}"))?
+    .map_err(|e| e.to_string())?;
 
-    match result {
-        Ok(result) => {
-            let preview = build_preview(&result);
-            state.lock().unwrap().last_analysis = Some(result);
-            let _ = app.emit(names::ANALYSIS_COMPLETE, &preview);
-            Ok(preview)
-        }
-        Err(e) => {
-            let msg = e.to_string();
-            if msg.contains("cancelled") {
-                let _ = app.emit(names::ANALYSIS_CANCELLED, ());
-            }
-            Err(msg)
-        }
-    }
+    let preview = build_preview(&result);
+    state.lock().unwrap().last_analysis = Some(result);
+    Ok(preview)
 }
 
 #[tauri::command]
@@ -157,7 +139,6 @@ pub fn cancel_analysis(state: State<'_, Mutex<AppState>>) {
 
 #[tauri::command]
 pub async fn export_analysis(
-    app: AppHandle,
     state: State<'_, Mutex<AppState>>,
     output_dir: String,
     options: ExportOptions,
@@ -171,7 +152,7 @@ pub async fn export_analysis(
 
     let dir = PathBuf::from(&output_dir);
 
-    let export = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         let mut errors: Vec<String> = Vec::new();
 
         if options.export_yomitan {
@@ -208,12 +189,5 @@ pub async fn export_analysis(
         }
     })
     .await
-    .map_err(|e| format!("Export task panicked: {e}"))?;
-
-    let (ok, message) = match &export {
-        Ok(msg) => (true, msg.clone()),
-        Err(msg) => (false, msg.clone()),
-    };
-    let _ = app.emit(names::EXPORT_COMPLETE, ExportComplete { ok, message });
-    export
+    .map_err(|e| format!("Export task panicked: {e}"))?
 }

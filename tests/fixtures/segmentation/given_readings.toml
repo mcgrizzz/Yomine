@@ -84,3 +84,26 @@ segments = [
 	{ surface = "Ｂ小町", reading = "ビーこまち" },
 	{ surface = "だ" },
 ]
+
+[[case]]
+name = "only the number with a given reading keeps it"
+text = "{6匹|ろくひき}と6匹"
+segments = [
+	{ surface = "6匹", reading = "ろくひき" },
+	{ surface = "と" },
+	{ surface = "6匹", reading = "ろっぴき" },
+]
+terms = [{ surface = "6匹", reading = "ろくひき" }]
+
+[[case]]
+name = "a given reading wins over the one a counter asks for"
+text = "何《なに》位だ。僕{一人|いちにん}で"
+segments = [
+	{ surface = "何", reading = "なに" },
+	{ surface = "位", reading = "くらい" },
+	{ surface = "だ" },
+	{ surface = "。" },
+	{ surface = "僕" },
+	{ surface = "一人", reading = "いちにん" },
+	{ surface = "で" },
+]
