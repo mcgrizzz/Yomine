@@ -160,6 +160,7 @@ export function applyTheme(theme: Theme): void {
 	style.setProperty('--accent-fill', fill);
 	style.setProperty('--on-accent', textOn(fill));
 	style.setProperty('--accent-text', readable(colors.accent, colors));
+	style.setProperty('--card', colors[dark ? 'bg-deep' : 'bg-raised']);
 	style.setProperty('--glow', dark ? '30%' : '12%');
 	style.colorScheme = dark ? 'dark' : 'light';
 }

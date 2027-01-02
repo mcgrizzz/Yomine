@@ -1,4 +1,4 @@
-import { get } from 'svelte/store';
+import { derived, get } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { termKey } from '$lib/table';
 import {
@@ -10,7 +10,7 @@ import {
 	showMessage
 } from './ui';
 import { ankiStatus, knowledge, languageToolsStatus } from './status';
-import { checkForUpdate, installUpdate, updateInfo } from './update';
+import { checkForUpdate, installing, installUpdate, updateInfo } from './update';
 import { browserSeen, playerStatus } from './player';
 import { fileResult, matchProblem, mediaMatch, openPaths } from './file';
 import { jlptEnabled, posCatalog, posEnabled } from './controls';
@@ -187,6 +187,10 @@ function offerUpdate(): void {
 					confirm: 'Restart?',
 					run: () => (get(playerBusy) ? openAboutModal() : installUpdate())
 				}
-			: { label: 'Open release page', run: () => openExternal(url) }
+			: { label: 'Open release page', run: () => openExternal(url) },
+		validWhile: derived(
+			[updateInfo, installing],
+			([$update, $installing]) => $update?.latest === latest && !$installing
+		)
 	});
 }

@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { expect, test, vi } from 'vitest';
 import { dismissTop, onEscape } from '../src/lib/dismiss';
-import { message, reportError, showMessage } from '../src/lib/stores/ui';
+import { dismissMessage, reportError, shownMessages, showMessage } from '../src/lib/stores/ui';
 import { BUILTIN_THEMES, contrast, statusColor, textOn, type TokenName } from '../src/lib/themes';
 
 test('text on an accent fill is whichever of black and white reads better', () => {
@@ -44,10 +44,21 @@ test('Escape that cancels Japanese input closes nothing', () => {
 	remove();
 });
 
-test('an ordinary message never hides an error, and a newer error does', () => {
-	reportError('Couldn’t open the file', 'It was deleted');
-	showMessage({ kind: 'success', title: 'Loaded from asbplayer', text: 'Paper Moon 3' });
-	expect(get(message)?.title).toBe('Couldn’t open the file');
-	reportError('Couldn’t save your settings', 'The disk is full');
-	expect(get(message)?.title).toBe('Couldn’t save your settings');
+test('a message is never lost, and open errors never hold up ordinary ones', () => {
+	const shown = () => get(shownMessages).map((m) => m.title);
+	const info = (title: string) => showMessage({ kind: 'info', title, text: '' });
+	for (const title of ['error 1', 'error 2', 'error 3']) reportError(title, '');
+	for (const title of ['info 1', 'info 2', 'info 2']) info(title);
+	const seen = [];
+	while (shown().length > 0) {
+		seen.push(shown());
+		dismissMessage(get(shownMessages).at(-1)!.id);
+	}
+	expect(seen).toEqual([
+		['error 1', 'error 2', 'info 1'],
+		['error 1', 'error 2', 'info 2'],
+		['error 1', 'error 2'],
+		['error 1', 'error 3'],
+		['error 1']
+	]);
 });

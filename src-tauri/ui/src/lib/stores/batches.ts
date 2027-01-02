@@ -453,7 +453,11 @@ async function run(
 					kind: 'warning',
 					title: 'No audio or picture',
 					text: 'No video is paired with this file.',
-					action: { label: 'Pair video', run: pairVideo }
+					action: { label: 'Pair video', run: pairVideo },
+					validWhile: derived(
+						fileResult,
+						(f) => f?.batch_source.fingerprint === source.fingerprint && !f.local_video
+					)
 				});
 		}
 		if (items) {
@@ -633,6 +637,12 @@ export async function undoBatches(batches: ipc.BatchRecord[]): Promise<void> {
 		await refreshMinedState(true);
 		const reopened = new Set<string | null>(result.reopened);
 		autoLedger.update((l) => l.map((e) => (reopened.has(e.batchId) ? { ...e, undone: true } : e)));
+		if (reopened.size > 0)
+			showMessage({
+				kind: 'info',
+				title: 'Cards undone',
+				text: `Auto mode can mine ${reopened.size === 1 ? 'this video' : 'these videos'} again.`
+			});
 		const { deleted, already_gone, remaining } = result;
 		if (remaining > 0)
 			showMessage({

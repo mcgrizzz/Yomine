@@ -1,3 +1,8 @@
+use std::{
+    io,
+    path::Path,
+};
+
 use thiserror::Error;
 use tokio::sync::mpsc::error::SendError;
 use tokio_tungstenite::tungstenite;
@@ -31,14 +36,32 @@ pub enum YomineError {
     #[error("index.json must have either 'format' or 'version'")]
     MissingVersion,
 
-    #[error("Failed to load file: {0}")]
-    FailedToLoadFile(String),
+    #[error("{0}")]
+    UnreadableFile(String),
 
     #[error("Failed to load unsupported file type: {0}")]
     UnsupportedFileType(String),
 
     #[error("YomineError: {0}")]
     Custom(String),
+}
+
+const ERROR_SHARING_VIOLATION: i32 = 32;
+const ERROR_LOCK_VIOLATION: i32 = 33;
+
+impl YomineError {
+    pub fn unreadable(path: impl AsRef<Path>, error: io::Error) -> Self {
+        let path = path.as_ref();
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        let in_use = cfg!(windows)
+            && matches!(error.raw_os_error(), Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION));
+        Self::UnreadableFile(match error.kind() {
+            _ if in_use => format!("Another program is using {name}."),
+            io::ErrorKind::NotFound => format!("{name} was moved or deleted."),
+            io::ErrorKind::PermissionDenied => format!("Yomine isn’t allowed to open {name}."),
+            _ => error.to_string(),
+        })
+    }
 }
 
 impl<T> From<SendError<T>> for YomineError {

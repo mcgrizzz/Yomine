@@ -420,11 +420,11 @@ const showWaitingPicks = (title: string) =>
 		action: {
 			label: 'Review',
 			run: () => {
-				if (!get(autoReview)) return;
 				activeView.set('file');
 				reviewDialogOpen.set(true);
 			}
-		}
+		},
+		validWhile: derived(autoReview, (pending) => pending !== null)
 	});
 
 function holdForReview(file: ipc.FileLoadResult, result: Picked): void {

@@ -1,22 +1,23 @@
 <script lang="ts">
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fly } from 'svelte/transition';
-	import { message, type Message } from '$lib/stores';
+	import { dismissMessage, type QueuedMessage } from '$lib/stores';
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
 
-	let { shown }: { shown: Message } = $props();
+	let {
+		shown,
+		held,
+		onfocus
+	}: { shown: QueuedMessage; held: boolean; onfocus: (id: number | null) => void } = $props();
 
 	const MARKS = { success: 'check', info: 'info', warning: 'alert', danger: 'x' } as const;
 	const { action } = $derived(shown);
 
-	let pointed = $state(false);
-	let focused = $state(false);
-
-	const close = () => message.update((now) => (now === shown ? null : now));
+	const close = () => dismissMessage(shown.id);
 
 	$effect(() => {
-		if (shown.kind === 'danger' || pointed || focused) return;
+		if (shown.kind === 'danger' || held) return;
 		const timer = setTimeout(close, action ? 10_000 : 5_000);
 		return () => clearTimeout(timer);
 	});
@@ -31,10 +32,9 @@
 	class="card on-raised"
 	role="group"
 	style:--tone="var(--{shown.kind})"
-	onmouseenter={() => (pointed = true)}
-	onmouseleave={() => (pointed = false)}
-	onfocusin={() => (focused = true)}
-	onfocusout={() => (focused = false)}
+	style:order={shown.id}
+	onfocusin={() => onfocus(shown.id)}
+	onfocusout={() => onfocus(null)}
 	transition:fly={{ y: 12, duration: prefersReducedMotion.current ? 0 : 180 }}
 >
 	<span class="ring"><span class="mark"><Icon name={MARKS[shown.kind]} size={14} /></span></span>
@@ -75,7 +75,7 @@
 				color-mix(in srgb, var(--tone) var(--glow), transparent),
 				transparent 190px
 			),
-			var(--bg-deep);
+			var(--card);
 		border-radius: 10px;
 		box-shadow: var(--shadow-modal);
 	}
@@ -103,7 +103,7 @@
 	.text {
 		flex: 1;
 		min-width: 0;
-		max-height: 12rem;
+		max-height: min(12rem, 45cqh / var(--cards));
 		padding-block: 1px;
 		overflow-y: auto;
 		overflow-wrap: anywhere;

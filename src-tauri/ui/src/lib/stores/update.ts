@@ -13,6 +13,7 @@ export interface UpdateState {
 }
 
 export const updateInfo = writable<UpdateState | null>(null);
+export const installing = writable(false);
 
 const RELEASES_PAGE = 'https://github.com/mcgrizzz/Yomine/releases/latest';
 
@@ -49,6 +50,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 
 export async function installUpdate(): Promise<void> {
 	if (!pending || get(playerBusy)) return;
+	installing.set(true);
 	try {
 		let total = 0;
 		let done = 0;
@@ -71,5 +73,7 @@ export async function installUpdate(): Promise<void> {
 	} catch (err) {
 		overlay.set(null);
 		reportError('Couldn’t install the update', err);
+	} finally {
+		installing.set(false);
 	}
 }
