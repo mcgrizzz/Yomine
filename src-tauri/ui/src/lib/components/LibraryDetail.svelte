@@ -12,6 +12,7 @@
 		type LibraryRow
 	} from '$lib/library';
 	import { baseName } from '$lib/paths';
+	import { posterFor } from '$lib/poster.svelte';
 	import { plural } from '$lib/plural';
 	import { knownEpisodes } from '$lib/shows';
 	import {
@@ -27,7 +28,6 @@
 		openedItem,
 		pickedVideos,
 		pickVideos,
-		posterOf,
 		titleLanguage
 	} from '$lib/stores';
 	import ArtworkPicker from './ArtworkPicker.svelte';
@@ -35,6 +35,7 @@
 	import Icon from './Icon.svelte';
 	import MediaMatchChip from './MediaMatchChip.svelte';
 	import Tick from './Tick.svelte';
+	import UnmatchedChip from './UnmatchedChip.svelte';
 
 	let { item }: { item: LibraryItem } = $props();
 
@@ -95,16 +96,13 @@
 	}
 
 	const workId = $derived(item.work && JSON.stringify(item.work));
-	let art = $state<string | null>(null);
+	const poster = posterFor(() => item.work);
+	const art = $derived(poster.image);
 	let wide = $state(false);
 	let choosing = $state(false);
 	$effect(() => {
-		art = null;
+		void workId;
 		choosing = false;
-		if (!workId) return;
-		let current = true;
-		void posterOf(JSON.parse(workId)).then((image) => current && (art = image));
-		return () => (current = false);
 	});
 
 	let names = $state<Record<string, string>>({});
@@ -211,7 +209,7 @@
 		work={item.work}
 		title={item.title}
 		onchange={(image, of) => {
-			if (JSON.stringify(of) === workId) art = image;
+			if (JSON.stringify(of) === workId) poster.image = image;
 		}}
 		onclose={() => (choosing = false)}
 	/>
@@ -261,16 +259,7 @@
 							{/if}
 						</span>
 						<span class="marks">
-							{#if row.unmatched?.fingerprint}
-								{@const { fingerprint, title } = row.unmatched}
-								{@const guess = $mediaSuggestions[fingerprint]}
-								<MediaMatchChip
-									{fingerprint}
-									match={guess ? { ...guess, fingerprint, matched_by: 'suggested' } : null}
-									fileTitle={title || baseName(row.unmatched.file_path)}
-									right
-								/>
-							{/if}
+							{#if row.unmatched}<UnmatchedChip entry={row.unmatched} />{/if}
 							{#if note}
 								<span class="badge-soft" style:--tone={note.tone} title={note.tip}>{note.text}</span
 								>

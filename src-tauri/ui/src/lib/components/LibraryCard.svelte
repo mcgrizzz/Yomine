@@ -7,7 +7,8 @@
 		rowsOf,
 		type LibraryItem
 	} from '$lib/library';
-	import { libraryFinding, libraryListing, openedItem, posterOf, titleLanguage } from '$lib/stores';
+	import { posterFor } from '$lib/poster.svelte';
+	import { libraryFinding, libraryListing, openedItem, titleLanguage } from '$lib/stores';
 	import PickCard from './PickCard.svelte';
 
 	let { item, list }: { item: LibraryItem; list: boolean } = $props();
@@ -17,15 +18,7 @@
 	const mined = $derived(minedRows(item));
 	const progress = $derived(pending ? 'Listing its files…' : describeMined(item));
 
-	const workId = $derived(item.work && JSON.stringify(item.work));
-	let poster = $state<string | null>(null);
-	$effect(() => {
-		poster = null;
-		if (list || !workId) return;
-		let current = true;
-		void posterOf(JSON.parse(workId)).then((image) => current && (poster = image));
-		return () => (current = false);
-	});
+	const poster = posterFor(() => (list ? null : item.work));
 </script>
 
 <PickCard
@@ -41,8 +34,8 @@
 	onopen={() => openedItem.set(item.key)}
 >
 	{#snippet art()}
-		{#if poster}
-			<img src={poster} alt="" />
+		{#if poster.image}
+			<img src={poster.image} alt="" />
 		{:else}
 			<span class="blank" lang={$titleLanguage}>{item.title}</span>
 		{/if}
