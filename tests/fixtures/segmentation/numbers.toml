@@ -8,6 +8,10 @@ frequencies = [
 	{ term = "一度", reading = "いちど", rank = 300 },
 	{ term = "一日", reading = "ついたち", rank = 500 },
 	{ term = "一日", reading = "いちにち", rank = 900 },
+	{ term = "十分", reading = "じゅうぶん", rank = 400 },
+	{ term = "十分", reading = "じゅっぷん", rank = 1200 },
+	{ term = "五分", reading = "ごぶ", rank = 9000 },
+	{ term = "五分", reading = "ごふん", rank = 27000 },
 ]
 
 [[case]]
@@ -21,15 +25,11 @@ segments = [
 	{ surface = "。", pos = "Symbol" },
 ]
 
-# Note: vibrato emits "3000" as ONE token (unlike 2+2 above), and the current
-# rules leave 3000/円 as separate words — this case pins the synthesized reading
-# of a single multi-digit token, not a counter merge.
 [[case]]
 name = "thousands with euphonic reading"
 text = "3000円です。"
 segments = [
-	{ surface = "3000", reading = "さんぜん", pos = "Number" },
-	{ surface = "円", reading = "えん", pos = "Noun" },
+	{ surface = "3000円", reading = "さんぜんえん", pos = "Counter" },
 	{ surface = "です", pos = "Copula" },
 	{ surface = "。", pos = "Symbol" },
 ]
@@ -91,3 +91,41 @@ terms = [{ surface = "一日", reading = "いちにち" }]
 name = "一日 after a month is ついたち"
 text = "四月一日に会おう"
 terms = [{ surface = "一日", reading = "ついたち" }]
+
+[[case]]
+name = "a number + counter that is the term keeps the sound it has in the sentence"
+text = "10日で6匹"
+terms = [
+	{ surface = "10日", reading = "とおか" },
+	{ surface = "6匹", reading = "ろっぴき" },
+]
+
+[[case]]
+name = "分 is not minutes when the kanji number and 分 are a word"
+text = "五分の魂で十分かしら"
+terms = [
+	{ surface = "五分", reading = "ごぶ" },
+	{ surface = "十分", reading = "じゅうぶん" },
+]
+
+[[case]]
+name = "UniDic tells a group from a school class"
+text = "2人1組で。２年１組だ"
+segments = [
+	{ surface = "2人", reading = "ふたり" },
+	{ surface = "1組", reading = "ひとくみ" },
+	{ surface = "で" },
+	{ surface = "。" },
+	{ surface = "２年", reading = "にねん" },
+	{ surface = "１組", reading = "いちくみ" },
+	{ surface = "だ" },
+]
+
+[[case]]
+name = "the counter of 5日間 is にちかん as a term"
+text = "5日間休む"
+segments = [
+	{ surface = "5日間", reading = "いつかかん" },
+	{ surface = "休む" },
+]
+terms = [{ surface = "日間", reading = "にちかん" }]

@@ -5,6 +5,7 @@ use wana_kana::{
 };
 
 use super::{
+    numbers::read_numbers,
     rule_matcher::parse_into_words,
     token_models::UnidicToken,
     tokenizer::resolve_citation,
@@ -15,9 +16,12 @@ use super::{
     },
 };
 use crate::{
-    core::utils::{
-        is_kanji_char,
-        pairwise_deinflection,
+    core::{
+        utils::{
+            is_kanji_char,
+            pairwise_deinflection,
+        },
+        GivenReading,
     },
     dictionary::frequency_manager::FrequencyManager,
 };
@@ -28,6 +32,7 @@ pub fn rescue_words(
     worker: &mut Worker,
     sentence_text: &str,
     mut words: Vec<Word>,
+    given: &[GivenReading],
     frequency_manager: &FrequencyManager,
 ) -> Vec<Word> {
     for word in &mut words {
@@ -47,7 +52,7 @@ pub fn rescue_words(
 
     worker.reset_sentence(sentence_text);
     worker.tokenize_nbest(NBEST_PATHS);
-    let paths = collect_paths(worker, 0);
+    let paths = collect_paths(worker, 0, given);
 
     for span in flagged_spans {
         let Some(idx) = (0..words.len())
@@ -71,7 +76,7 @@ pub fn rescue_words(
             };
             worker.reset_sentence(fragment);
             worker.tokenize_nbest(NBEST_PATHS);
-            for (_, tokens) in collect_paths(worker, start) {
+            for (_, tokens) in collect_paths(worker, start, given) {
                 if try_rescue_at(&mut words, idx, span, &tokens, frequency_manager) {
                     rescued = true;
                     break;
@@ -134,11 +139,15 @@ fn follows_ta_as_conditional(words: &[Word], idx: usize) -> bool {
         })
 }
 
-fn collect_paths(worker: &Worker, offset: usize) -> Vec<(i32, Vec<UnidicToken>)> {
+fn collect_paths(
+    worker: &Worker,
+    offset: usize,
+    given: &[GivenReading],
+) -> Vec<(i32, Vec<UnidicToken>)> {
     let mut paths: Vec<(i32, Vec<UnidicToken>)> = (0..worker.num_nbest_paths())
         .filter_map(|path_idx| {
             let cost = worker.path_cost(path_idx)?;
-            let tokens = worker
+            let mut tokens: Vec<UnidicToken> = worker
                 .nbest_token_iter(path_idx)?
                 .map(|t| {
                     let range = t.range_byte();
@@ -149,6 +158,7 @@ fn collect_paths(worker: &Worker, offset: usize) -> Vec<(i32, Vec<UnidicToken>)>
                     )
                 })
                 .collect();
+            read_numbers(&mut tokens, given);
             Some((cost, tokens))
         })
         .collect();
