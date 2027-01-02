@@ -4,7 +4,7 @@
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
 	import * as ipc from '$lib/ipc';
-	import { lastError, playerBusy, profilesModalOpen, showNotice } from '$lib/stores';
+	import { playerBusy, profilesModalOpen, reportError, showNotice } from '$lib/stores';
 
 	const RESTART_NOTE =
 		'Yomine restarts to switch profiles; the loaded file and any queued mining are lost.';
@@ -37,7 +37,7 @@
 			}
 			await hydrate();
 		} catch (err) {
-			lastError.set({ title: 'Profiles', message: String(err), detail: null });
+			reportError('Profiles', err);
 			busy = false;
 			return;
 		}

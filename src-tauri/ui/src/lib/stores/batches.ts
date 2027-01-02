@@ -33,7 +33,7 @@ import {
 	type QueueItem
 } from './mining';
 import { batchSummaryOpen } from './modals';
-import { activeView, lastError, showNotice } from './ui';
+import { activeView, reportError, showNotice } from './ui';
 
 export type PauseChoice = 'retry' | 'without_dictionary_media' | 'skip' | 'stop';
 
@@ -182,7 +182,7 @@ export async function loadLastBatch(): Promise<void> {
 		const saved = await ipc.getLastBatch();
 		if (get(lastBatch) === current && !get(playerBusy)) lastBatch.set(saved);
 	} catch (error) {
-		report(error);
+		reportError('Batch mining', error);
 	}
 }
 
@@ -190,12 +190,8 @@ export async function loadHistory(): Promise<void> {
 	try {
 		batchHistory.set(await ipc.listBatches());
 	} catch (error) {
-		report(error);
+		reportError('Batch mining', error);
 	}
-}
-
-function report(error: unknown): void {
-	lastError.set({ title: 'Batch mining', message: String(error), detail: null });
 }
 
 async function chooseTarget(mediaRun: boolean): Promise<TargetAnswer> {
@@ -297,7 +293,9 @@ async function keepHarvested({ items, source, collection }: ipc.BatchRecord): Pr
 	for (const { key, outcome } of items)
 		if (['created', 'duplicate', 'attempting'].includes(outcome.status)) keepMined(key, collection);
 	if (items.some((i) => i.outcome.status === 'created'))
-		await ipc.markMediaProcessed(source.fingerprint, collection).catch(report);
+		await ipc
+			.markMediaProcessed(source.fingerprint, collection)
+			.catch((err) => reportError('Batch mining', err));
 }
 
 /** The batch after the reply for its item at `index` was lost. Without the saved record, that card
@@ -333,7 +331,7 @@ async function run(
 	if (!source) return null;
 	const previous = get(lastBatch);
 	if (batch && !canRetry(batch, file)) {
-		report('Load the original source before retrying this batch');
+		reportError('Batch mining', 'Load the original source before retrying this batch');
 		return null;
 	}
 	if (items?.length === 0 || retry?.indices.length === 0) return null;
@@ -400,7 +398,7 @@ async function run(
 				if (step.failure?.scope === 'stop') {
 					fatal = true;
 					if (step.failure.stage === 'Saving batch') batchSaveError.set(step.failure.message);
-					report(step.failure.message);
+					reportError('Batch mining', step.failure.message);
 					return;
 				}
 				if (!step.failure) {
@@ -490,7 +488,7 @@ async function run(
 		await runPhase('record');
 	} catch (error) {
 		fatal = true;
-		report(error);
+		reportError('Batch mining', error);
 		if (batch && started) {
 			batch = await recover(batch, sent);
 			keep(batch);
@@ -505,7 +503,7 @@ async function run(
 				if (!cancelled) finished = batch;
 			} catch (error) {
 				batchSaveError.set(String(error));
-				report(error);
+				reportError('Batch mining', error);
 			}
 		}
 		if (batch && started) {
@@ -566,7 +564,7 @@ export function restoreBatchSelection(): void {
 	const batch = get(lastBatch);
 	const file = get(fileResult);
 	if (!batch || !file || !sameSource(batch, file)) {
-		report('Load the original source to restore this selection');
+		reportError('Batch mining', 'Load the original source to restore this selection');
 		return;
 	}
 	let restored = 0;
@@ -635,7 +633,7 @@ export async function undoBatches(batches: ipc.BatchRecord[]): Promise<void> {
 			`Deleted ${result.deleted} notes · ${result.already_gone} already gone${remaining}${again}`
 		);
 	} catch (error) {
-		report(error);
+		reportError('Batch mining', error);
 	} finally {
 		playerBusy.set(false);
 	}

@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
-import { lastError } from './ui';
+import { reportError } from './ui';
 
 export const userThemes = writable<ipc.UserTheme[] | null>(null);
 
@@ -12,7 +12,7 @@ export async function saveUserThemes(themes: ipc.UserTheme[]): Promise<boolean> 
 		return true;
 	} catch (err) {
 		userThemes.set(previous);
-		lastError.set({ title: 'Themes', message: 'Failed to save themes', detail: String(err) });
+		reportError('Themes', 'Failed to save themes', err);
 		return false;
 	}
 }

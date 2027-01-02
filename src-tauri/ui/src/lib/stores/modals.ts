@@ -1,7 +1,7 @@
 import { get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { languageToolsStatus } from './status';
-import { lastError } from './ui';
+import { reportError } from './ui';
 
 export const analyzerModalOpen = writable(false);
 export const setupModalOpen = writable(false);
@@ -61,11 +61,7 @@ export async function openThemes(): Promise<void> {
 		await ipc.openThemesWindow();
 	} catch (err) {
 		settingsHidden.set(false);
-		lastError.set({
-			title: 'Themes',
-			message: 'Failed to open the Themes window',
-			detail: String(err)
-		});
+		reportError('Themes', 'Failed to open the Themes window', err);
 	}
 }
 

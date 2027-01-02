@@ -12,6 +12,14 @@ export const initProgress = writable<string | null>(null);
 
 export const lastError = writable<ipc.ErrorPayload | null>(null);
 
+export function reportError(title: string, message: unknown, detail?: unknown): void {
+	lastError.set({
+		title,
+		message: String(message),
+		detail: detail === undefined ? null : String(detail)
+	});
+}
+
 export const dragHovering = writable(false);
 
 export const notice = writable<string | null>(null);
@@ -27,7 +35,7 @@ export async function openExternal(url: string): Promise<void> {
 	try {
 		await openUrl(url);
 	} catch (err) {
-		lastError.set({ title: 'Failed to open link', message: url, detail: String(err) });
+		reportError('Failed to open link', url, err);
 	}
 }
 

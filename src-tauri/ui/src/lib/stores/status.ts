@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
 import type * as ipc from '$lib/ipc';
-import { initProgress, lastError, overlay } from './ui';
+import { initProgress, overlay, reportError } from './ui';
 
 export const languageToolsStatus = writable<ipc.LanguageToolsStatus>('loading');
 
@@ -25,11 +25,7 @@ export async function ensureToolsReady(): Promise<boolean> {
 		await awaitToolsReady();
 		return true;
 	} catch (err) {
-		lastError.set({
-			title: 'Language Tools',
-			message: 'Language tools failed to load',
-			detail: String(err)
-		});
+		reportError('Language Tools', 'Language tools failed to load', err);
 		return false;
 	} finally {
 		unsub();
