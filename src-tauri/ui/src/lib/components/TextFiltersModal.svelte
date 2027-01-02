@@ -8,7 +8,13 @@
 		type FilterPreset,
 		type TextFilterSetting
 	} from '$lib/ipc';
-	import { fileResult, lastError, reloadCurrentFile, saveTextFilters, settings } from '$lib/stores';
+	import {
+		fileResult,
+		reloadCurrentFile,
+		reportError,
+		saveTextFilters,
+		settings
+	} from '$lib/stores';
 
 	let presets = $state<FilterPreset[]>([]);
 	let sample = $state('（田中）おはよう♪');
@@ -67,11 +73,7 @@
 			if ($fileResult) await reloadCurrentFile();
 			form.close();
 		} catch (err) {
-			lastError.set({
-				title: 'Text Filters',
-				message: 'Saved, but reprocessing the loaded file failed',
-				detail: String(err)
-			});
+			reportError('Text Filters', 'Saved, but reprocessing the loaded file failed', err);
 		} finally {
 			saving = false;
 		}

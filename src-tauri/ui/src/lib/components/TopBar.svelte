@@ -12,7 +12,6 @@
 		harvestStage,
 		harvestUnmined,
 		languageToolsStatus,
-		lastError,
 		library,
 		mediaMatch,
 		miningMode,
@@ -35,6 +34,7 @@
 		poolUntouched,
 		profilesModalOpen,
 		queuedCount,
+		reportError,
 		shownView,
 		updateInfo,
 		yomitanReachable
@@ -65,7 +65,7 @@
 		try {
 			if ((await switchProfile(profile.slug)).requires_relaunch) await relaunch();
 		} catch (err) {
-			lastError.set({ title: 'Profiles', message: String(err), detail: null });
+			reportError('Profiles', err);
 		} finally {
 			switching = false;
 		}

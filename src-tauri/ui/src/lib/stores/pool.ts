@@ -54,7 +54,7 @@ import {
 import { horizon } from './scoring';
 import { ankiStatus, ensureToolsReady } from './status';
 import { setPoolMine, settings } from './settings';
-import { activeView, lastError, showNotice } from './ui';
+import { activeView, reportError, showNotice } from './ui';
 
 export type PoolEntry = { video: HarvestVideo } & (
 	| { status: 'waiting' }
@@ -240,9 +240,6 @@ export const poolUnread = derived(poolEntries, ($entries) =>
 	$entries.flatMap((e) => (e.status === 'failed' && !e.noSubtitles ? [e] : []))
 );
 
-const report = (err: unknown) =>
-	lastError.set({ title: 'Harvest', message: String(err), detail: null });
-
 function resetHarvest(): void {
 	if (at('mine')) return;
 	if (at('read')) void ipc.stopPoolAnalysis();
@@ -331,7 +328,7 @@ async function readWaiting(unread: Map<string, PoolEntry> = new Map()): Promise<
 	} catch (err) {
 		if (late()) return;
 		change(at('read'), () => ({ minesNext: false }));
-		report(err);
+		reportError('Harvest', err);
 	}
 	if (late()) return;
 	changeShared(({ entries }) => ({
@@ -495,7 +492,7 @@ async function pickPool(): Promise<void> {
 		}
 	} catch (err) {
 		if (late()) return;
-		report(err);
+		reportError('Harvest', err);
 		if (at('read')) return resetHarvest();
 		reviewFirst();
 	}
@@ -675,7 +672,7 @@ async function minePool(h: At<'review'>, picks: PoolPick[]): Promise<void> {
 			if (!finished) break;
 		}
 	} catch (err) {
-		report(err);
+		reportError('Harvest', err);
 	} finally {
 		void ipc.stopPoolMedia().catch(() => {});
 		void refreshMinedState(true);

@@ -28,7 +28,7 @@ import { queuedCount, selectedTerms, setSelected } from './selection';
 import { horizon } from './scoring';
 import { ankiStatus } from './status';
 import { miningMode, setAutoReview, settings } from './settings';
-import { lastError, showNotice } from './ui';
+import { reportError, showNotice } from './ui';
 
 export type AutoMode = 'off' | 'review' | 'mine';
 
@@ -111,7 +111,7 @@ async function countDownCurrent(): Promise<void> {
 			return;
 		}
 	} catch (err) {
-		lastError.set({ title: 'Auto mode', message: String(err), detail: null });
+		reportError('Auto mode', err);
 		return;
 	}
 	if (get(autoMode) !== 'mine' || get(fileResult)?.batch_source.fingerprint !== fingerprint) return;
@@ -149,7 +149,7 @@ export async function setAutoMode(mode: AutoMode, shownVideo: string | null = nu
 		await ipc.setAutoMode(mode !== 'off');
 	} catch (err) {
 		autoMode.set(previous);
-		lastError.set({ title: 'Auto mode', message: String(err), detail: null });
+		reportError('Auto mode', err);
 		return;
 	}
 	void setAutoReview(mode !== 'off');
@@ -284,7 +284,7 @@ async function exclusive(run: () => Promise<void>): Promise<void> {
 	try {
 		await run();
 	} catch (err) {
-		lastError.set({ title: 'Auto mode', message: String(err), detail: null });
+		reportError('Auto mode', err);
 	} finally {
 		picking = false;
 		if (loadedWhilePicking) {
@@ -358,7 +358,7 @@ export async function mineSelection(items: QueueItem[]): Promise<void> {
 	if (!pending || !batch) return;
 	review.set(null);
 	await recordProcessed(pending.fingerprint, pending.title, batch).catch((err) =>
-		lastError.set({ title: 'Auto mode', message: String(err), detail: null })
+		reportError('Auto mode', err)
 	);
 }
 

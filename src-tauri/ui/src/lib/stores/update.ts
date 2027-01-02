@@ -3,7 +3,7 @@ import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import * as ipc from '$lib/ipc';
 import { playerBusy } from './mining';
-import { lastError, overlay, showNotice } from './ui';
+import { overlay, reportError, showNotice } from './ui';
 
 export interface UpdateState {
 	current: string;
@@ -73,6 +73,6 @@ export async function installUpdate(): Promise<void> {
 		await relaunch();
 	} catch (err) {
 		overlay.set(null);
-		lastError.set({ title: 'Update failed', message: String(err), detail: null });
+		reportError('Update failed', err);
 	}
 }

@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
-import { lastError } from './ui';
+import { reportError } from './ui';
 import { languageToolsStatus } from './status';
 import { settings } from './settings';
 
@@ -25,11 +25,7 @@ export async function saveDictionaryStates(entries: DictionaryRow[]): Promise<bo
 		});
 		return true;
 	} catch (err) {
-		lastError.set({
-			title: 'Frequency Weights',
-			message: 'Failed to save dictionary settings',
-			detail: String(err)
-		});
+		reportError('Frequency Weights', 'Failed to save dictionary settings', err);
 		return false;
 	}
 }

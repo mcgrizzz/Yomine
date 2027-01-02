@@ -1,7 +1,7 @@
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { isSupportedPath, isVideoPath } from '$lib/paths';
-import { activeView, lastError, overlay, showNotice } from './ui';
+import { activeView, overlay, reportError, showNotice } from './ui';
 import { ensureToolsReady, languageToolsStatus } from './status';
 import { refreshMinedState } from './mining';
 import { epubChapterModalOpen } from './modals';
@@ -37,7 +37,7 @@ export async function openFile(
 		fileResult.set(result);
 		return result;
 	} catch (err) {
-		if (isLatest()) lastError.set({ title: failed, message: String(err), detail: null });
+		if (isLatest()) reportError(failed, err);
 		return null;
 	} finally {
 		if (isLatest()) overlay.set(null);
@@ -51,7 +51,7 @@ export async function closeFile(): Promise<void> {
 		overlay.set(null);
 		fileResult.set(null);
 	} catch (err) {
-		lastError.set({ title: 'Close file', message: String(err), detail: null });
+		reportError('Close file', err);
 	}
 }
 
@@ -72,7 +72,7 @@ export async function pairVideo(unpair = false): Promise<void> {
 		const result = await ipc.pairVideo(path);
 		if (result) fileResult.set(result);
 	} catch (err) {
-		lastError.set({ title: 'Pair video', message: String(err), detail: null });
+		reportError('Pair video', err);
 	}
 }
 
@@ -86,7 +86,7 @@ async function openEpubPicker(path: string): Promise<void> {
 		epubChapterModalOpen.set(true);
 	} catch (err) {
 		console.error('[yomine] epub listing failed', err);
-		lastError.set({ title: 'Failed to open EPUB', message: String(err), detail: null });
+		reportError('Failed to open EPUB', err);
 	} finally {
 		overlay.set(null);
 	}
@@ -141,7 +141,7 @@ export async function openAndProcessFile(): Promise<void> {
 		if (paths.length > 0) await openPaths(paths);
 	} catch (err) {
 		console.error('[yomine] open dialog failed', err);
-		lastError.set({ title: 'Failed to open file', message: String(err), detail: null });
+		reportError('Failed to open file', err);
 	}
 }
 
@@ -150,7 +150,7 @@ export async function openFolder(): Promise<void> {
 		const path = await ipc.openFolderDialog();
 		if (path) await openPaths([path]);
 	} catch (err) {
-		lastError.set({ title: 'Failed to open folder', message: String(err), detail: null });
+		reportError('Failed to open folder', err);
 	}
 }
 
@@ -180,11 +180,7 @@ export async function refreshTerms(): Promise<void> {
 		overlay.set('Refreshing terms…');
 		await ipc.refreshTerms();
 	} catch (err) {
-		lastError.set({
-			title: 'Refresh Error',
-			message: 'Unable to refresh terms',
-			detail: String(err)
-		});
+		reportError('Refresh Error', 'Unable to refresh terms', err);
 	} finally {
 		overlay.set(null);
 	}
@@ -194,6 +190,6 @@ export async function openDataFolder(): Promise<void> {
 	try {
 		await ipc.openDataFolder();
 	} catch (err) {
-		lastError.set({ title: 'Failed to open data folder', message: String(err), detail: null });
+		reportError('Failed to open data folder', err);
 	}
 }
