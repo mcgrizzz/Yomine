@@ -59,6 +59,8 @@
 	--accent-fill: var(--accent);
 	--on-accent: #000000;
 	--accent-text: var(--accent);
+	--card: var(--bg-deep);
+	--glow: 30%;
 
 	--hover: color-mix(in srgb, var(--text) 5%, var(--bg-hover));
 	--hairline: color-mix(in srgb, var(--border) 55%, transparent);

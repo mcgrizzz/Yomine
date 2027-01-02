@@ -73,7 +73,7 @@
 			if ($fileResult) await reloadCurrentFile();
 			form.close();
 		} catch (err) {
-			reportError('Text Filters', 'Saved, but reprocessing the loaded file failed', err);
+			reportError('Couldn’t reprocess the file', 'Your filters are saved.', err);
 		} finally {
 			saving = false;
 		}

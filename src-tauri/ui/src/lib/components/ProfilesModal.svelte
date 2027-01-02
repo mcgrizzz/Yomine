@@ -4,7 +4,7 @@
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
 	import * as ipc from '$lib/ipc';
-	import { playerBusy, profilesModalOpen, reportError, showNotice } from '$lib/stores';
+	import { playerBusy, profilesModalOpen, reportError } from '$lib/stores';
 
 	const RESTART_NOTE =
 		'Yomine restarts to switch profiles; the loaded file and any queued mining are lost.';
@@ -15,6 +15,7 @@
 	let newName = $state('');
 	let editing = $state<RowEdit | null>(null);
 	let busy = $state(false);
+	const locked = $derived(busy || $playerBusy);
 
 	$effect(() => {
 		if ($profilesModalOpen) void hydrate();
@@ -27,7 +28,7 @@
 	}
 
 	async function run(action: () => Promise<{ requires_relaunch: boolean } | void>) {
-		if ($playerBusy) return showNotice('Wait for mining to finish, or stop it, first');
+		if ($playerBusy) return;
 		busy = true;
 		try {
 			const result = await action();
@@ -37,7 +38,7 @@
 			}
 			await hydrate();
 		} catch (err) {
-			reportError('Profiles', err);
+			reportError('Couldn’t change the profiles', err);
 			busy = false;
 			return;
 		}
@@ -93,7 +94,7 @@
 					<button
 						class={copying ? 'btn-primary' : 'btn-secondary'}
 						onclick={commitEdit}
-						disabled={editing.value.trim() === ''}
+						disabled={$playerBusy || editing.value.trim() === ''}
 					>
 						{copying ? 'Copy & Restart' : 'Save'}
 					</button>
@@ -111,7 +112,7 @@
 								armedClass="btn-primary btn-sm"
 								confirm="Restart now?"
 								title={RESTART_NOTE}
-								disabled={busy}
+								disabled={locked}
 								onconfirm={() => run(() => ipc.switchProfile(p.slug))}>Switch</ConfirmButton
 							>
 						{/if}
@@ -121,13 +122,13 @@
 							class="btn-icon btn-sm"
 							aria-label={`Copy ${p.display_name}`}
 							title={`Duplicate ${p.display_name}'s settings, ignore list and mined history`}
-							disabled={busy}
+							disabled={locked}
 							onclick={() => startEdit(p, 'copy')}><Icon name="copy" /></button
 						>
 						<button
 							class="btn-icon btn-sm"
 							aria-label={`Rename ${p.display_name}`}
-							disabled={busy}
+							disabled={locked}
 							onclick={() => startEdit(p, 'rename')}><Icon name="edit" /></button
 						>
 						<ConfirmButton
@@ -138,7 +139,7 @@
 							title={profiles.length < 2
 								? 'The last profile cannot be deleted'
 								: `Permanently deletes ${p.display_name}'s settings, ignore list and mined history`}
-							disabled={busy || profiles.length < 2}
+							disabled={locked || profiles.length < 2}
 							onconfirm={() => run(() => ipc.deleteProfile(p.slug))}
 							><Icon name="trash" /></ConfirmButton
 						>
@@ -149,7 +150,9 @@
 	</div>
 
 	{#snippet footer()}
-		<div class="status">{RESTART_NOTE}</div>
+		<div class="status" class:wait={$playerBusy} role="status">
+			{$playerBusy ? 'Wait for mining to finish, or stop it, first.' : RESTART_NOTE}
+		</div>
 		<footer>
 			<input
 				bind:value={newName}
@@ -157,7 +160,7 @@
 				placeholder="New profile name…"
 				aria-label="New profile name"
 			/>
-			<button class="btn-primary" disabled={busy || newName.trim() === ''} onclick={create}>
+			<button class="btn-primary" disabled={locked || newName.trim() === ''} onclick={create}>
 				Create &amp; Restart
 			</button>
 		</footer>
@@ -203,6 +206,9 @@
 		padding: 0 1rem;
 		font-size: 0.85rem;
 		color: var(--text-muted);
+	}
+	.wait {
+		color: var(--warning);
 	}
 	footer {
 		display: flex;

@@ -3,6 +3,7 @@
 	import type { MinedBefore } from '$lib/ipc';
 	import {
 		answerMinedBefore,
+		autoMineBlocked,
 		autoMinedBefore,
 		autoMode,
 		fileResult,
@@ -33,9 +34,10 @@
 	</div>
 	{#snippet footer()}
 		<div class="dialog-footer">
+			{#if $autoMineBlocked}<p class="hint">{$autoMineBlocked}</p>{/if}
 			<button
 				class="btn-primary"
-				disabled={$playerBusy}
+				disabled={$playerBusy || $autoMineBlocked !== null}
 				onclick={() => void answerMinedBefore(true, always)}>{verb} anyway</button
 			>
 			<button class="btn-ghost push-right" onclick={() => void answerMinedBefore(false, always)}

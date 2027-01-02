@@ -3,7 +3,7 @@ import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import * as ipc from '$lib/ipc';
 import { playerBusy } from './mining';
-import { overlay, reportError, showNotice } from './ui';
+import { overlay, reportError } from './ui';
 
 export interface UpdateState {
 	current: string;
@@ -13,6 +13,7 @@ export interface UpdateState {
 }
 
 export const updateInfo = writable<UpdateState | null>(null);
+export const installing = writable(false);
 
 const RELEASES_PAGE = 'https://github.com/mcgrizzz/Yomine/releases/latest';
 
@@ -31,7 +32,6 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 				url: RELEASES_PAGE,
 				installable: true
 			});
-			showNotice(`Yomine v${update.version} is available`);
 			return 'update-found';
 		}
 		return 'up-to-date';
@@ -40,7 +40,6 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 		const u = await ipc.checkForUpdate();
 		if (u) {
 			updateInfo.set({ ...u, installable: false });
-			showNotice(`Yomine ${u.latest} is available`);
 			return 'update-found';
 		}
 		return 'up-to-date';
@@ -50,8 +49,8 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 }
 
 export async function installUpdate(): Promise<void> {
-	if (!pending) return;
-	if (get(playerBusy)) return showNotice('Wait for mining to finish, or stop it, first');
+	if (!pending || get(playerBusy)) return;
+	installing.set(true);
 	try {
 		let total = 0;
 		let done = 0;
@@ -73,6 +72,8 @@ export async function installUpdate(): Promise<void> {
 		await relaunch();
 	} catch (err) {
 		overlay.set(null);
-		reportError('Update failed', err);
+		reportError('Couldn’t install the update', err);
+	} finally {
+		installing.set(false);
 	}
 }

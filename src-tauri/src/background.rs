@@ -419,9 +419,9 @@ async fn poll_asbplayer_follow(app: AppHandle) {
                         let _ = app.emit(
                             names::ERROR,
                             ErrorPayload {
-                                title: "asbplayer follow".into(),
-                                message: "Failed to load the new video".into(),
-                                detail: Some(e),
+                                title: "Couldn’t open the new video".into(),
+                                message: e,
+                                detail: None,
                             },
                         );
                     }

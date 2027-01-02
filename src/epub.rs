@@ -44,6 +44,7 @@ struct Chapter {
 }
 
 fn open(path: &str) -> Result<Epub, YomineError> {
+    std::fs::File::open(path).map_err(|e| YomineError::unreadable(path, e))?;
     Epub::open(path).map_err(|e| YomineError::Custom(format!("Failed to open EPUB: {}", e)))
 }
 

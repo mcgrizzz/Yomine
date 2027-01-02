@@ -39,6 +39,7 @@
 		libraryTileSize,
 		loadAndStore,
 		matching,
+		matchingResult,
 		matchUnmatched,
 		mediaSuggestions,
 		openAndProcessFile,
@@ -185,6 +186,11 @@
 					: null
 	);
 	const lookAgain = "Look for new files in your folders and beside the files you've opened (F5)";
+
+	$effect(() => {
+		void $openedItem;
+		return () => matchingResult.set(null);
+	});
 
 	let scroller = $state<HTMLElement | null>(null);
 	$effect(() => {
@@ -500,7 +506,7 @@
 							? `Matching ${$matching.done} of ${$matching.total}… ${$matching.matched} matched`
 							: $confirming
 								? `Confirming ${$confirming.done} of ${$confirming.total}…`
-								: ''}</span
+								: ($matchingResult ?? '')}</span
 					>
 				</div>
 				{#each guessed.suggested as suggestion (`${suggestion.work.kind}:${suggestion.work.tmdb_id}`)}

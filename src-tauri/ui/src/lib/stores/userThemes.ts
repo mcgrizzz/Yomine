@@ -12,7 +12,7 @@ export async function saveUserThemes(themes: ipc.UserTheme[]): Promise<boolean> 
 		return true;
 	} catch (err) {
 		userThemes.set(previous);
-		reportError('Themes', 'Failed to save themes', err);
+		reportError('Couldn’t save your themes', err);
 		return false;
 	}
 }

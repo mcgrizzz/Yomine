@@ -25,7 +25,7 @@ export async function saveDictionaryStates(entries: DictionaryRow[]): Promise<bo
 		});
 		return true;
 	} catch (err) {
-		reportError('Frequency Weights', 'Failed to save dictionary settings', err);
+		reportError('Couldn’t save the dictionaries', err);
 		return false;
 	}
 }

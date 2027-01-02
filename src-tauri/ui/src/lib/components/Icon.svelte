@@ -1,5 +1,6 @@
 <script module lang="ts">
 	const PATHS = {
+		alert: '<path d="M12 4v10M12 19.5v.1"/>',
 		book: '<path d="M12 6.5C10 5 7 4.5 3 4.5v13c4 0 7 .5 9 2 2-1.5 5-2 9-2v-13c-4 0-7 .5-9 2z"/><path d="M12 6.5v13"/>',
 		browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01"/>',
 		check: '<path d="M20 6 9 17l-5-5"/>',
@@ -20,6 +21,7 @@
 		help: '<circle cx="12" cy="12" r="9"/><path d="M9.2 9a3 3 0 0 1 5.7 1c0 2-2.9 2.4-2.9 4M12 17h.01"/>',
 		image:
 			'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.5-3.5L6 21"/>',
+		info: '<path d="M12 10v10M12 4.4v.1"/>',
 		left: '<path d="m15 18-6-6 6-6"/>',
 		list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
 		minus: '<path d="M5 12h14"/>',

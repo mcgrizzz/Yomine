@@ -61,7 +61,7 @@ export async function openThemes(): Promise<void> {
 		await ipc.openThemesWindow();
 	} catch (err) {
 		settingsHidden.set(false);
-		reportError('Themes', 'Failed to open the Themes window', err);
+		reportError('Couldn’t open Themes', err);
 	}
 }
 

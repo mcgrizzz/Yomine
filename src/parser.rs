@@ -185,8 +185,13 @@ fn merge_split_cues(sentences: Vec<Sentence>) -> Vec<Sentence> {
     merged
 }
 
+fn read_text(source_file: &SourceFile) -> Result<String, YomineError> {
+    let path = &source_file.original_file;
+    fs::read_to_string(path).map_err(|e| YomineError::unreadable(path, e))
+}
+
 pub fn read_srt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
-    let raw_srt = fs::read_to_string(&source_file.original_file)?;
+    let raw_srt = read_text(source_file)?;
     let srt = SRT::parse(raw_srt)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SRT File: {}", err)))?;
 
@@ -194,7 +199,7 @@ pub fn read_srt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> 
 }
 
 fn read_ssa(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
-    let raw_file = fs::read_to_string(&source_file.original_file)?;
+    let raw_file = read_text(source_file)?;
 
     let mut ssa = SSA::parse_lenient(raw_file)
         .map_err(|err| YomineError::Custom(format!("Error Parsing SSA/ASS File: {}", err)))?;
@@ -342,7 +347,7 @@ fn sentences_from_lines<'a>(
 }
 
 pub fn read_txt(source_file: &SourceFile) -> Result<Vec<Sentence>, YomineError> {
-    let raw_text = fs::read_to_string(&source_file.original_file)?;
+    let raw_text = read_text(source_file)?;
     let raw_text = raw_text.trim_start_matches('\u{feff}');
 
     let sentences = sentences_from_lines(raw_text.lines(), source_file);

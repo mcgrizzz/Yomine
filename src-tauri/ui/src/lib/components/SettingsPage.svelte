@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { SettingsForm } from '$lib/settingsDraft.svelte';
+	import { keepClear } from '$lib/placement';
 	import { setSettingsClose } from '$lib/stores/modals';
 	import Icon from './Icon.svelte';
 
@@ -61,7 +62,7 @@
 			{#if form.armed}⚠ Unsaved changes — dismiss again to discard{:else if problem}⚠ {problem}{:else if form.dirty}⚠
 				Settings have been modified{/if}
 		</div>
-		<footer>
+		<footer use:keepClear>
 			<button
 				class="btn-primary"
 				type={submits ? 'submit' : 'button'}

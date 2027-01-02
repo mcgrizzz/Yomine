@@ -55,7 +55,7 @@ export async function seekTimestamp(seconds: number, label: string): Promise<voi
 	try {
 		await ipc.seekTimestamp(seconds, label);
 	} catch (err) {
-		reportError('Failed to seek', err);
+		reportError('Couldn’t jump to the line', err);
 	}
 }
 
@@ -67,7 +67,7 @@ async function tryLaunchMpv(video: string, subtitles: string | null = null): Pro
 		mpvLocatePrompt.set(outcome === 'not_found' ? { video, subtitles } : null);
 		return outcome === 'launched';
 	} catch (err) {
-		reportError('MPV', 'Failed to launch mpv', err);
+		reportError('Couldn’t open mpv', err);
 		return false;
 	}
 }
@@ -97,7 +97,7 @@ export async function loadBrowserVideo(
 	const tracks = media.loaded_subtitles;
 	const track = tracks.find((t) => trackNumbers?.includes(t.track_number)) ?? tracks[0];
 	const messages = {
-		failed: 'Failed to load from asbplayer',
+		failed: 'Couldn’t load from asbplayer',
 		message: 'Fetching subtitles from asbplayer…'
 	};
 	const result = await openFile('asbplayer', messages, (onProgress) =>
