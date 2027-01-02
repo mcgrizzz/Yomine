@@ -10,8 +10,8 @@
 		type Theme,
 		type TokenName
 	} from '$lib/themes';
-	import Icon from '$lib/components/Icon.svelte';
-	import ThemeEditorModal from '$lib/components/ThemeEditorModal.svelte';
+	import Icon from '$lib/components/shared/Icon.svelte';
+	import ThemeEditorModal from '$lib/components/app/ThemeEditorModal.svelte';
 
 	onMount(async () => {
 		settings.set(await ipc.getSettings());

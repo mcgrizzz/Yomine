@@ -19,7 +19,7 @@ test('skips documentation and standalone tests, including mixed changes', () => 
 test('selects the affected language for source and dependency changes', () => {
   const cases = [
     [['src/anki/api.rs', 'Cargo.lock', 'src-tauri/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml'], ['rust']],
-    [['src-tauri/ui/src/lib/components/AboutModal.svelte', 'src-tauri/ui/src/app.d.ts',
+    [['src-tauri/ui/src/lib/components/app/AboutModal.svelte', 'src-tauri/ui/src/app.d.ts',
       'src-tauri/ui/vite.config.ts', 'src-tauri/ui/pnpm-lock.yaml', 'src-tauri/ui/package.json'], ['javascript-typescript']],
     [['research/lexical/build.py', 'research/requirements.txt', 'pyproject.toml'], ['python']],
     [['.github/workflows/test.yml', '.github/actions/example/action.yml'], ['actions']],
@@ -34,7 +34,7 @@ test('selects the affected language for source and dependency changes', () => {
 });
 
 test('frontend-only PRs skip Rust, while mixed PRs include both languages', () => {
-  const frontend = ['src-tauri/ui/src/app.d.ts', 'src-tauri/ui/src/lib/components/AboutModal.svelte',
+  const frontend = ['src-tauri/ui/src/app.d.ts', 'src-tauri/ui/src/lib/components/app/AboutModal.svelte',
     'src-tauri/ui/vite.config.ts'].map(filename => ({ filename }));
   assert.deepEqual(select(...frontend), ['javascript-typescript']);
   assert.deepEqual(select(...frontend, { filename: 'src/lib.rs' }), ['javascript-typescript', 'rust']);
