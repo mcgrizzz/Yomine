@@ -8,6 +8,7 @@
 		closeFile,
 		fileResult,
 		groups,
+		harvestProgress,
 		harvestStage,
 		harvestUnmined,
 		languageToolsStatus,
@@ -30,9 +31,6 @@
 		playerBusy,
 		playerStatus,
 		poolChosen,
-		poolEntries,
-		poolFeed,
-		poolRun,
 		poolRunning,
 		poolUntouched,
 		profilesModalOpen,
@@ -103,14 +101,12 @@
 		switch ($harvestStage) {
 			case 'idle':
 				return null;
-			case 'read': {
-				const read = $poolEntries.filter((e) => e.status !== 'waiting').length;
-				return `Reading ${read}/${$poolEntries.length}`;
-			}
+			case 'read':
+				return `Reading ${$harvestProgress.done}/${$harvestProgress.total}`;
 			case 'review':
 				return `Review ${$poolChosen.length}`;
 			case 'mine':
-				return `Mining ${$poolFeed.length}/${$poolRun?.picks.length ?? 0}`;
+				return `Mining ${$harvestProgress.done}/${$harvestProgress.total}`;
 			case 'done':
 				return $poolUntouched.length > 0 ? `${$poolUntouched.length} not mined` : 'Done';
 		}

@@ -36,3 +36,19 @@ _Avoid_: advanced setting, toggle
 Why auto mode passes over a term: grammar, kanji fragment, name, a loanword by source,
 or a spelling already in Anki.
 _Avoid_: filter (the term table's filters are separate)
+
+**Harvest**:
+One go at reading chosen videos, picking terms from all of them, and mining those.
+_Avoid_: pool, tray, run
+
+**Pick**:
+A term chosen for mining, with the sentence it will be mined from.
+_Avoid_: candidate, selection
+
+**Cap**:
+The most cards a harvest may make, in all or per video.
+_Avoid_: limit (Scoring's own), maximum
+
+**Mined**:
+Said of a term, sentence or video that has cards made from it, by Yomine or another tool.
+_Avoid_: known (in Anki from anywhere), harvested

@@ -14,7 +14,10 @@
 	import { plural } from '$lib/plural';
 	import { termIn } from '$lib/pool';
 	import {
+		filterHarvest,
+		harvest,
 		harvestFilter,
+		harvestProgress,
 		mineQueueState,
 		openAllInAnki,
 		openHistory,
@@ -38,8 +41,9 @@
 	let openId = $state<string | null>(null);
 
 	const run = $derived($poolRun);
-	const planned = $derived(run?.picks.length ?? 0);
-	const done = $derived($poolFeed.length);
+	const problems = $derived($harvest.stage === 'done' ? $harvest.problems : []);
+	const done = $derived($harvestProgress.done);
+	const planned = $derived($harvestProgress.total);
 	const counts = $derived(
 		countBuckets(
 			$poolFeed.map((c) => c.item),
@@ -159,7 +163,7 @@
 		{/if}
 	</div>
 	<HarvestFailures />
-	{#each run?.problems ?? [] as [path, problem] (path)}
+	{#each problems as [path, problem] (path)}
 		<p class="bad">{files.get(path)?.title}: {problem}.</p>
 	{/each}
 	{#if shows.length > 1}
@@ -199,7 +203,7 @@
 {#if $harvestFilter}
 	<p class="filtered">
 		{$harvestFilter.label}: {plural(shown.length, 'card')} shown
-		<button class="btn-ghost btn-sm" onclick={() => harvestFilter.set(null)}>Show all</button>
+		<button class="btn-ghost btn-sm" onclick={() => filterHarvest(null)}>Show all</button>
 	</p>
 {/if}
 
