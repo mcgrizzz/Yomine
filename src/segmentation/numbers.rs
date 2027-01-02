@@ -35,13 +35,27 @@ pub fn read_numbers(tokens: &mut Vec<UnidicToken>, given: &[GivenReading]) {
     merge_digits(tokens);
     let mut i = 0;
     while i < tokens.len() {
-        let run = tokens[i..].iter().take_while(|t| t.pos2 == UnidicTag::Suushi).count();
+        let how_many = asks_how_many(&tokens[i..]);
+        let numerals = tokens[i..].iter().take_while(|t| t.pos2 == UnidicTag::Suushi);
+        let run = if how_many { 1 } else { numerals.count() };
+        let ordinal = i > 0 && tokens[i - 1].surface == "第";
         let (number, after) = tokens[i..].split_at_mut(run);
         let gap = after.iter().take_while(|t| t.surface.trim().is_empty()).count();
         let after = &mut after[gap..];
         if let (Some(first), Some(counter)) = (number.first(), after.first()) {
-            if !covers(given, first.start_byte, counter.end_byte) && !reads_itself(number, after) {
-                fit(number, &mut after[0]);
+            let own_word = gap > 0 && NOUN_COUNTERS.iter().any(|c| c.written == counter.surface);
+            let is_given = covers(given, first.start_byte, counter.end_byte);
+            if !is_given && !own_word && !reads_itself(number, after) {
+                if how_many {
+                    (number[0].pos1, number[0].pos2) = (UnidicTag::Meishi, UnidicTag::Suushi);
+                    set_reading(&mut number[0], "ナン".into());
+                }
+                let alone = run == 1 && gap == 0 && !ordinal;
+                if !read_versus(&mut number[run - 1], after)
+                    && !(alone && read_person(&mut number[0], after))
+                {
+                    fit(number, &mut after[0]);
+                }
             }
         }
         i += run.max(1);
@@ -101,6 +115,38 @@ fn reads_itself(number: &[UnidicToken], after: &[UnidicToken]) -> bool {
     in_kana && !counter.foreign || native && is_counter(counter) || !in_digits && other_day
 }
 
+fn asks_how_many(tokens: &[UnidicToken]) -> bool {
+    let [what, counter, rest @ ..] = tokens else {
+        return false;
+    };
+    // UniDic's own word 何年 (なにどし) is only replaced while 何 and 年 stay two words.
+    what.surface == "何"
+        && counter.surface != "年"
+        && COUNTERS.iter().any(|c| c.written == counter.surface)
+        && rest.first().is_none_or(|t| t.pos1 != UnidicTag::Doushi)
+}
+
+fn read_versus(number: &mut UnidicToken, after: &mut [UnidicToken]) -> bool {
+    let versus =
+        after[0].surface == "対" && after.get(1).is_some_and(|t| t.pos1 == UnidicTag::Meishi);
+    if versus {
+        set_reading(number, plain_reading(number));
+        set_reading(&mut after[0], "タイ".into());
+    }
+    versus
+}
+
+fn read_person(number: &mut UnidicToken, after: &mut [UnidicToken]) -> bool {
+    let person = after[0].surface == "人" && after.get(1).is_none_or(|t| t.surface != "前");
+    let plain = plain_reading(number);
+    let native = HITO_FUTA.iter().find(|(n, _)| person && *n == plain);
+    if let Some((_, native)) = native {
+        set_reading(number, native.to_string());
+        set_reading(&mut after[0], "リ".into());
+    }
+    native.is_some()
+}
+
 fn is_fraction(after: &[UnidicToken]) -> bool {
     match after {
         [_, next, ..] if next.surface == "目" => true,
@@ -117,6 +163,8 @@ fn is_counter(token: &UnidicToken) -> bool {
 type Endings = &'static [(&'static str, &'static str)];
 
 const HITO_FUTA: Endings = &[("イチ", "ヒト"), ("ニ", "フタ")];
+
+const HITO_FUTA_ONLY: Endings = &[("イチ", "ヒト"), ("ニ", "フタ"), ("ジュウ", "ジュッ"), ("", "")];
 
 struct Counter {
     written: &'static str,
@@ -161,6 +209,23 @@ const COUNTERS: &[Counter] = &[
     counter("巻", "カン", &[]),
     counter("世紀", "セイキ", &[]),
     counter("種類", "シュルイ", &[]),
+    counter("対", "ツイ", &[]),
+    counter("通", "ツウ", &[]),
+    counter("章", "ショウ", &[]),
+    counter("歩", "ホ", &[]),
+    counter("種目", "シュモク", &[]),
+];
+
+const NOUN_COUNTERS: &[Counter] = &[
+    counter("次", "ジ", &[]),
+    counter("口", "クチ", HITO_FUTA),
+    counter("袋", "フクロ", HITO_FUTA),
+    counter("粒", "ツブ", HITO_FUTA),
+    counter("玉", "タマ", HITO_FUTA),
+    counter("株", "カブ", HITO_FUTA),
+    counter("鉢", "ハチ", HITO_FUTA),
+    counter("部屋", "ヘヤ", HITO_FUTA_ONLY),
+    counter("房", "フサ", HITO_FUTA_ONLY),
 ];
 
 fn fit(number: &mut [UnidicToken], counter: &mut UnidicToken) {
@@ -184,8 +249,9 @@ fn fit(number: &mut [UnidicToken], counter: &mut UnidicToken) {
     let base = without_voicing(counter);
     let irregular = exception.and_then(|c| with_ending(&plain, c.endings));
     let clipped = clipped(&plain, &base, counter.foreign && !clips).filter(|_| irregular.is_none());
-    let after_n =
-        plain.ends_with('ン') && (!plain.ends_with("ヨン") || counter.surface.starts_with('分'));
+    let after_n = irregular.is_none()
+        && plain.ends_with('ン')
+        && (!plain.ends_with("ヨン") || counter.surface.starts_with('分'));
     let sound =
         if after_n && exception.is_some_and(|c| c.voiced_after_n && c.written == counter.surface) {
             shifted(&base, "カキクケコサシスセソハヒフヘホ", 1)
@@ -202,7 +268,8 @@ fn fit(number: &mut [UnidicToken], counter: &mut UnidicToken) {
 }
 
 fn exception(counter: &mut UnidicToken, in_digits: bool) -> Option<&'static Counter> {
-    let exception = COUNTERS.iter().find(|c| c.written == counter.surface).or_else(|| {
+    let mut all = COUNTERS.iter().chain(NOUN_COUNTERS);
+    let exception = all.find(|c| c.written == counter.surface).or_else(|| {
         let within = |c: &&Counter| {
             counter.surface.starts_with(c.written) && counter.lexeme_reading.starts_with(c.read)
         };
