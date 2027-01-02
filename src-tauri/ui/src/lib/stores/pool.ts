@@ -41,7 +41,6 @@ import {
 	collectionGeneration,
 	defaultEntry,
 	minedSentences,
-	miningTerm,
 	normalizeSentence,
 	partOnlyTerms,
 	playerBusy,
@@ -54,7 +53,7 @@ import {
 import { horizon } from './scoring';
 import { ankiStatus, ensureToolsReady } from './status';
 import { setPoolMine, settings } from './settings';
-import { activeView, reportError, showNotice } from './ui';
+import { activeView, reportError, showMessage } from './ui';
 
 export type PoolEntry = { video: HarvestVideo } & (
 	| { status: 'waiting' }
@@ -328,7 +327,7 @@ async function readWaiting(unread: Map<string, PoolEntry> = new Map()): Promise<
 	} catch (err) {
 		if (late()) return;
 		change(at('read'), () => ({ minesNext: false }));
-		reportError('Harvest', err);
+		reportError('Couldn’t read the videos', err);
 	}
 	if (late()) return;
 	changeShared(({ entries }) => ({
@@ -492,13 +491,16 @@ async function pickPool(): Promise<void> {
 		}
 	} catch (err) {
 		if (late()) return;
-		reportError('Harvest', err);
+		reportError('Couldn’t pick terms', err);
 		if (at('read')) return resetHarvest();
 		reviewFirst();
 	}
 	const { minesNext } = at('review')!;
 	change(at('review'), () => ({ minesNext: false, pickRun: null }));
-	if (minesNext) await mineHarvest();
+	if (!minesNext) return;
+	const blocked = get(harvestBlocked);
+	if (blocked) showMessage({ kind: 'warning', title: 'Harvest not mined yet', text: blocked });
+	else await mineHarvest();
 }
 
 const repickInReview = (): void => {
@@ -574,18 +576,20 @@ export function addPick({ pick }: PoolNext): void {
 	);
 }
 
+export const harvestBlocked = derived(
+	[playerBusy, ankiStatus, yomitanReachable],
+	([$busy, $anki, $yomitan]) => {
+		if ($busy) return 'Wait for the cards being mined to finish.';
+		if (!$anki.connected)
+			return $yomitan ? 'Anki isn’t connected.' : 'Anki and Yomitan aren’t connected.';
+		return $yomitan ? null : 'Yomitan isn’t connected.';
+	}
+);
+
 export async function mineHarvest(): Promise<void> {
 	const h = at('review');
 	const chosen = get(poolChosen);
-	if (!h || chosen.length === 0) return;
-	if (get(playerBusy) || get(miningTerm) !== null) {
-		showNotice('Wait for the cards being mined to finish, then mine the Harvest picks');
-		return;
-	}
-	if (!get(ankiStatus).connected || !get(yomitanReachable)) {
-		showNotice('Connect Anki and Yomitan, then mine the Harvest picks');
-		return;
-	}
+	if (!h || chosen.length === 0 || get(harvestBlocked)) return;
 	if ((await mayReplaceLastBatch()) && at('review')?.shared.id === h.shared.id)
 		await minePool(h, chosen);
 }
@@ -672,7 +676,7 @@ async function minePool(h: At<'review'>, picks: PoolPick[]): Promise<void> {
 			if (!finished) break;
 		}
 	} catch (err) {
-		reportError('Harvest', err);
+		reportError('The harvest stopped', err);
 	} finally {
 		void ipc.stopPoolMedia().catch(() => {});
 		void refreshMinedState(true);

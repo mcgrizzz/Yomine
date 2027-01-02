@@ -1,18 +1,25 @@
 import { get } from 'svelte/store';
 import * as ipc from '$lib/ipc';
 import { termKey } from '$lib/table';
-import { activeView, dragHovering, initProgress, lastError, showNotice } from './ui';
+import {
+	activeView,
+	dragHovering,
+	initProgress,
+	openExternal,
+	reportError,
+	showMessage
+} from './ui';
 import { ankiStatus, knowledge, languageToolsStatus } from './status';
-import { checkForUpdate } from './update';
+import { checkForUpdate, installUpdate, updateInfo } from './update';
 import { browserSeen, playerStatus } from './player';
 import { fileResult, matchProblem, mediaMatch, openPaths } from './file';
 import { jlptEnabled, posCatalog, posEnabled } from './controls';
 import { defaultSettings, settings } from './settings';
 import { refreshIgnoredLemmas } from './ignore';
 import { refreshRecommendedDicts } from './dictionaries';
-import { applyMinedState, refreshMinedState, yomitanReachable } from './mining';
+import { applyMinedState, playerBusy, refreshMinedState, yomitanReachable } from './mining';
 import { clearSelection, selectedTerms } from './selection';
-import { settingsHidden } from './modals';
+import { openAboutModal, settingsHidden } from './modals';
 import { autoMode, onNewVideo } from './auto';
 import { loadLastBatch } from './batches';
 import { followLibraryMatches } from './groups';
@@ -52,13 +59,17 @@ export async function hydrate(): Promise<void> {
 		fileEventSeen = true;
 		fileResult.set(r);
 	});
-	void ipc.onError((e) => lastError.set(e));
-	void ipc.getStartupError().then((e) => e && lastError.set(e));
+	void ipc.onError((e) => reportError(e.title, e.message, e.detail));
+	void ipc.getStartupError().then((e) => e && reportError(e.title, e.message, e.detail));
 	void ipc.onAsbplayerMediaLoaded((r) => {
 		fileEventSeen = true;
 		fileResult.set(r);
 		void refreshMinedState(true);
-		showNotice(`Loaded from asbplayer: ${r.source_file.title}`);
+		showMessage({
+			kind: 'success',
+			title: 'Loaded from asbplayer',
+			text: r.source_file.title
+		});
 		onNewVideo();
 	});
 	void ipc.onAsbplayerContext((c) => browserSeen.set(c));
@@ -159,5 +170,23 @@ export async function hydrate(): Promise<void> {
 	autoMode.set(restored);
 	void ipc.setAutoMode(restored === 'review');
 
-	void checkForUpdate();
+	void checkForUpdate().then(offerUpdate);
+}
+
+function offerUpdate(): void {
+	const update = get(updateInfo);
+	if (!update) return;
+	const { current, latest, url, installable } = update;
+	showMessage({
+		kind: 'info',
+		title: `Yomine ${latest.replace(/^v/, '')} is available`,
+		text: `You have ${current}.`,
+		action: installable
+			? {
+					label: 'Update',
+					confirm: 'Restart?',
+					run: () => (get(playerBusy) ? openAboutModal() : installUpdate())
+				}
+			: { label: 'Open release page', run: () => openExternal(url) }
+	});
 }

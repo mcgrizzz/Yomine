@@ -17,6 +17,8 @@
 		localVideo,
 		locateMpvAndRetry,
 		mediaMatch,
+		minedBefore,
+		minedBeforeSummary,
 		miningMode,
 		mpvLocatePrompt,
 		openSettings,
@@ -227,6 +229,9 @@
 				Comprehension estimate: {pct.toFixed(1)}%
 			</p>
 		{/if}
+		{#if $minedBefore?.fingerprint === file.batch_source.fingerprint}
+			<p class="mined-before">Mined before: {minedBeforeSummary($minedBefore)}</p>
+		{/if}
 		<p class="counts">
 			{$visibleTerms.length} shown
 			{#if known > 0}
@@ -366,6 +371,11 @@
 		margin: 0 0 0.15rem;
 		font-size: 13px;
 		font-weight: 600;
+	}
+	.mined-before {
+		margin: 0 0 0.15rem;
+		font-size: 13px;
+		color: var(--warning);
 	}
 	.counts {
 		margin: 0 0 1rem;

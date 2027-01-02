@@ -8,19 +8,23 @@
 		autoAvailable,
 		autoCountdown,
 		autoLedger,
+		autoMineBlocked,
 		autoMinedBefore,
 		autoMode,
 		autoReview,
 		autoSkipped,
 		checkingPicks,
 		fileResult,
+		freqFilter,
+		jlptEnabled,
 		miningMode,
 		playerBusy,
+		posEnabled,
 		processAnyway,
 		reviewDialogOpen,
 		selectedTerms,
 		selectPicks,
-		showNotice
+		settings
 	} from '$lib/stores';
 
 	const waiting = $derived(
@@ -44,13 +48,19 @@
 	);
 	const waitingPicks = $derived($autoReview?.keys.filter((k) => $selectedTerms.has(k)).length ?? 0);
 
+	const pickedFrom = $derived(
+		JSON.stringify([
+			$fileResult?.batch_source.fingerprint,
+			$settings?.auto_mine,
+			$posEnabled,
+			$freqFilter,
+			$jlptEnabled
+		])
+	);
+	let emptyFor = $state<string | null>(null);
 	async function pickNow() {
 		const result = await selectPicks();
-		if (!result) return;
-		const n = result.picks.length;
-		showNotice(
-			n === 0 ? 'Auto mode found nothing to pick in this file' : `Selected ${plural(n, 'pick')}`
-		);
+		emptyFor = result?.picks.length === 0 ? pickedFrom : null;
 	}
 </script>
 
@@ -67,6 +77,8 @@
 			Review {plural(waitingPicks, 'pick')}
 		</button>
 	{:else if $fileResult !== null}
+		{#if emptyFor === pickedFrom}<span class="hint" role="status">Nothing to pick in this file</span
+			>{/if}
 		<button
 			class="btn-secondary"
 			disabled={$playerBusy}
@@ -107,8 +119,12 @@
 				<div class="pop-surface card" role="status">
 					<span class="count-text">
 						<strong>Already mined this video</strong>
+						{#if $autoMineBlocked}<span>{$autoMineBlocked}</span>{/if}
 						<span class="actions">
-							<button class="btn-link" disabled={$playerBusy} onclick={() => void processAnyway()}
+							<button
+								class="btn-link"
+								disabled={$playerBusy || $autoMineBlocked !== null}
+								onclick={() => void processAnyway()}
 								>{$autoMode === 'review' ? 'Review anyway' : 'Mine anyway'}</button
 							>
 							<button class="btn-link" onclick={() => autoSkipped.set(null)}>Dismiss</button>

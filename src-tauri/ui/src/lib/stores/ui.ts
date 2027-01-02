@@ -1,6 +1,5 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { writable } from 'svelte/store';
-import type * as ipc from '$lib/ipc';
 
 export type View = 'library' | 'file' | 'harvest' | 'history';
 /** The view asked for; `shownView` falls back to the Library when it has nothing to show. */
@@ -10,32 +9,36 @@ export const overlay = writable<string | null>(null);
 
 export const initProgress = writable<string | null>(null);
 
-export const lastError = writable<ipc.ErrorPayload | null>(null);
+export interface Message {
+	kind: 'success' | 'info' | 'warning' | 'danger';
+	title: string;
+	text: string;
+	detail?: string;
+	action?: { label: string; confirm?: string; run: () => unknown };
+}
 
-export function reportError(title: string, message: unknown, detail?: unknown): void {
-	lastError.set({
+export const message = writable<Message | null>(null);
+
+export function showMessage(next: Message & { kind: 'success' | 'info' | 'warning' }): void {
+	message.update((shown) => (shown?.kind === 'danger' ? shown : next));
+}
+
+export function reportError(title: string, text: unknown, detail?: unknown): void {
+	message.set({
+		kind: 'danger',
 		title,
-		message: String(message),
-		detail: detail === undefined ? null : String(detail)
+		text: String(text),
+		detail: detail == null ? undefined : String(detail)
 	});
 }
 
 export const dragHovering = writable(false);
 
-export const notice = writable<string | null>(null);
-let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-
-export function showNotice(text: string): void {
-	notice.set(text);
-	clearTimeout(noticeTimer);
-	noticeTimer = setTimeout(() => notice.set(null), 4000);
-}
-
 export async function openExternal(url: string): Promise<void> {
 	try {
 		await openUrl(url);
 	} catch (err) {
-		reportError('Failed to open link', url, err);
+		reportError('Couldn’t open the link', url, err);
 	}
 }
 

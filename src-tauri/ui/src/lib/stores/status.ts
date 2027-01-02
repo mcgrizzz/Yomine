@@ -25,7 +25,7 @@ export async function ensureToolsReady(): Promise<boolean> {
 		await awaitToolsReady();
 		return true;
 	} catch (err) {
-		reportError('Language Tools', 'Language tools failed to load', err);
+		reportError('Language tools didn’t load', err);
 		return false;
 	} finally {
 		unsub();

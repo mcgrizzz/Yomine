@@ -9,7 +9,7 @@ export async function refreshSetupStatus(): Promise<void> {
 	try {
 		setupStatus.set(await ipc.getSetupStatus());
 	} catch (err) {
-		reportError('Setup status', 'Could not check setup status', err);
+		reportError('Couldn’t check your setup', err);
 	}
 }
 

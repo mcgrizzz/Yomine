@@ -21,6 +21,7 @@
 		libraryFinding,
 		libraryListing,
 		loadAndStore,
+		matchingResult,
 		mediaSuggestions,
 		openedGroup,
 		openedItem,
@@ -193,9 +194,12 @@
 				<span class="hint" role="status"
 					>{pending
 						? 'Listing its files…'
-						: harvestable(rows).length > 1
-							? 'Click to select, Shift+click for a range'
-							: ''}</span
+						: $confirming
+							? `Confirming ${$confirming.done} of ${$confirming.total}…`
+							: ($matchingResult ??
+								(harvestable(rows).length > 1
+									? 'Click to select, Shift+click for a range'
+									: ''))}</span
 				>
 			</div>
 		</div>

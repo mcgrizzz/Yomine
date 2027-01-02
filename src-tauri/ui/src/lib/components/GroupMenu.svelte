@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { createGroup, setInGroup, settings, showNotice } from '$lib/stores';
+	import { tick } from 'svelte';
+	import { createGroup, setInGroup, settings } from '$lib/stores';
 	import GroupNameForm from './GroupNameForm.svelte';
 	import Icon from './Icon.svelte';
 	import Popover from './Popover.svelte';
@@ -28,10 +29,12 @@
 	const inAny = $derived(groups.some((g) => g.held > 0));
 	const noun = $derived(keys.length === 1 ? 'item' : 'items');
 
-	async function createFromSelection(name: string, close: () => void) {
-		const added = `${keys.length} ${noun}`;
-		close();
-		if (await createGroup(name, keys)) showNotice(`Created “${name.trim()}” with ${added}`);
+	let list = $state<HTMLElement | null>(null);
+
+	async function createFromSelection(name: string) {
+		await createGroup(name, keys);
+		await tick();
+		list?.lastElementChild?.scrollIntoView({ block: 'nearest' });
 	}
 </script>
 
@@ -44,18 +47,14 @@
 	kind={`${compact ? 'btn-icon' : 'btn-ghost'} ${selection ? '' : 'btn-sm'}`}
 	trigger={compact ? icon : undefined}
 >
-	{#snippet children(close)}
+	{#snippet children()}
 		<div class="menu">
 			{#if selection}
 				<span class="pop-label">New group with {keys.length} selected {noun}</span>
-				<GroupNameForm
-					action="Create"
-					placeholder="Group name"
-					onsave={(name) => createFromSelection(name, close)}
-				/>
+				<GroupNameForm action="Create" placeholder="Group name" onsave={createFromSelection} />
 				{#if groups.length > 0}
 					<div class="pop-sep"></div>
-					<ul>
+					<ul bind:this={list}>
 						{#each groups as { id, name, held } (id)}
 							{@const all = held === keys.length}
 							<li>

@@ -45,7 +45,7 @@ wait or ask, don't stop it.
 | Command | Does |
 | --- | --- |
 | `$A read` | Prints the front dialog's text, or the page's. `$A read .counts` prints what a CSS selector matches |
-| `$A click "Review picks"` | Clicks by text, label or tooltip, or `"css:.error-banner button"`. Fails if it is missing, disabled or covered, and lists what is there |
+| `$A click "Review picks"` | Clicks by text, label or tooltip, or `"css:.card .close"`. Fails if it is missing, disabled or covered, and lists what is there |
 | `$A type "Search terms" 猫` | Replaces the text in a box |
 | `$A key Escape` | Presses a key |
 | `$A wait "2 videos"`, `$A gone "Loading"` | Waits up to 30 seconds. Add a number for longer |
@@ -138,7 +138,7 @@ it in one must not mark the other's.
 $A stop
 $A reset '{"dark_mode": true, "anki_interval": 4'
 $A start
-$A read .error-banner
+$A read '[role=alert]'
 $A click Theme
 $A click Light             # changes the theme, which saves the settings
 ```

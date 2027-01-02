@@ -11,7 +11,7 @@ export async function refreshIgnoredLemmas(): Promise<void> {
 	try {
 		ignoredLemmas.set(new Set(await ipc.getIgnoreList()));
 	} catch (err) {
-		reportError('Ignore list', err);
+		reportError('Couldn’t load the ignore list', err);
 	}
 }
 
@@ -27,7 +27,7 @@ export async function toggleIgnore(lemma: string): Promise<void> {
 			return next;
 		});
 	} catch (err) {
-		reportError('Ignore list', err);
+		reportError('Couldn’t change the ignore list', err);
 	}
 }
 
@@ -38,7 +38,7 @@ export async function saveIgnore(terms: string[], files: ipc.IgnoreFile[]): Prom
 		void refreshIgnoredLemmas();
 		return true;
 	} catch (err) {
-		reportError('Ignore list', 'Failed to save the ignore list', err);
+		reportError('Couldn’t save the ignore list', err);
 		return false;
 	}
 }

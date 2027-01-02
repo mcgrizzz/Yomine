@@ -1,7 +1,7 @@
 import { derived, get, writable } from 'svelte/store';
 import * as ipc from '$lib/ipc';
-import { isSupportedPath, isVideoPath } from '$lib/paths';
-import { activeView, overlay, reportError, showNotice } from './ui';
+import { baseName, isSupportedPath, isVideoPath } from '$lib/paths';
+import { activeView, overlay, reportError, showMessage } from './ui';
 import { ensureToolsReady, languageToolsStatus } from './status';
 import { refreshMinedState } from './mining';
 import { epubChapterModalOpen } from './modals';
@@ -9,6 +9,7 @@ import { epubChapterModalOpen } from './modals';
 export const fileResult = writable<ipc.FileLoadResult | null>(null);
 export const mediaMatch = writable<ipc.MediaMatch | null>(null);
 export const matchProblem = writable<string | null>(null);
+export const minedBefore = writable<(ipc.MinedBefore & { fingerprint: string }) | null>(null);
 
 export const ankiFilterActive = derived(fileResult, ($f) => $f?.anki_filter_active ?? false);
 
@@ -51,14 +52,14 @@ export async function closeFile(): Promise<void> {
 		overlay.set(null);
 		fileResult.set(null);
 	} catch (err) {
-		reportError('Close file', err);
+		reportError('Couldn’t close the file', err);
 	}
 }
 
 export async function switchSubtitleTrack(track: string): Promise<void> {
 	const video = get(fileResult)?.local_video;
 	if (!video) return;
-	const messages = { failed: 'Failed to switch subtitles', message: 'Loading subtitles…' };
+	const messages = { failed: 'Couldn’t switch the subtitles', message: 'Loading subtitles…' };
 	const opened = await openFile('local', messages, (onProgress) =>
 		ipc.openVideo(video, track, onProgress)
 	);
@@ -72,7 +73,7 @@ export async function pairVideo(unpair = false): Promise<void> {
 		const result = await ipc.pairVideo(path);
 		if (result) fileResult.set(result);
 	} catch (err) {
-		reportError('Pair video', err);
+		reportError('Couldn’t pair the video', err);
 	}
 }
 
@@ -86,7 +87,7 @@ async function openEpubPicker(path: string): Promise<void> {
 		epubChapterModalOpen.set(true);
 	} catch (err) {
 		console.error('[yomine] epub listing failed', err);
-		reportError('Failed to open EPUB', err);
+		reportError('Couldn’t open the EPUB', err);
 	} finally {
 		overlay.set(null);
 	}
@@ -102,7 +103,11 @@ export async function openPaths(paths: string[]): Promise<void> {
 	}
 	const file = paths.find(isSupportedPath);
 	if (file) return loadAndStore(file);
-	showNotice('No videos found');
+	showMessage({
+		kind: 'warning',
+		title: 'No videos found',
+		text: `There are no videos in ${paths.length === 1 ? baseName(paths[0]) : `these ${paths.length} items`}.`
+	});
 }
 
 export function minedBeforeSummary({ notes, last_note }: ipc.MinedBefore): string {
@@ -118,7 +123,7 @@ export async function loadAndStore(
 ): Promise<void> {
 	if (!(await ensureToolsReady())) return;
 	if (epubChapters === null && path.toLowerCase().endsWith('.epub')) return openEpubPicker(path);
-	const messages = { failed: 'Failed to open file', message: 'Processing file…' };
+	const messages = { failed: 'Couldn’t open the file', message: 'Processing file…' };
 	const result = await openFile(mode, messages, (onProgress) =>
 		isVideoPath(path)
 			? ipc.openVideo(path, null, onProgress)
@@ -127,8 +132,8 @@ export async function loadAndStore(
 	if (!result) return;
 	activeView.set('file');
 	void import('./auto').then(({ minedWarning }) => {
-		const minedBefore = minedWarning(result);
-		if (minedBefore) showNotice(`Mined before: ${minedBeforeSummary(minedBefore)}`);
+		const found = minedWarning(result);
+		minedBefore.set(found && { ...found, fingerprint: result.batch_source.fingerprint });
 	});
 	void refreshMinedState(true);
 	const { refreshLibrary } = await import('./library');
@@ -141,7 +146,7 @@ export async function openAndProcessFile(): Promise<void> {
 		if (paths.length > 0) await openPaths(paths);
 	} catch (err) {
 		console.error('[yomine] open dialog failed', err);
-		reportError('Failed to open file', err);
+		reportError('Couldn’t open the file', err);
 	}
 }
 
@@ -150,7 +155,7 @@ export async function openFolder(): Promise<void> {
 		const path = await ipc.openFolderDialog();
 		if (path) await openPaths([path]);
 	} catch (err) {
-		reportError('Failed to open folder', err);
+		reportError('Couldn’t open the folder', err);
 	}
 }
 
@@ -180,7 +185,7 @@ export async function refreshTerms(): Promise<void> {
 		overlay.set('Refreshing terms…');
 		await ipc.refreshTerms();
 	} catch (err) {
-		reportError('Refresh Error', 'Unable to refresh terms', err);
+		reportError('Couldn’t refresh the terms', err);
 	} finally {
 		overlay.set(null);
 	}
@@ -190,6 +195,6 @@ export async function openDataFolder(): Promise<void> {
 	try {
 		await ipc.openDataFolder();
 	} catch (err) {
-		reportError('Failed to open data folder', err);
+		reportError('Couldn’t open the data folder', err);
 	}
 }

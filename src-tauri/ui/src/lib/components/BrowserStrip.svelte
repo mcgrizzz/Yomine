@@ -7,7 +7,9 @@
 		autoReview,
 		miningMode,
 		openActiveTab,
+		playerBusy,
 		playerStatus,
+		queuedCount,
 		settings
 	} from '$lib/stores';
 	import AutoModeControl from './AutoModeControl.svelte';
@@ -22,10 +24,12 @@
 	);
 	const note = $derived.by(() => {
 		if (!$asbContext.active_has_subtitles) return 'No subtitles in asbplayer yet';
-		if (!$asbContext.loaded_is_active)
-			return $autoMode !== 'off' && !opensItself
-				? "Not open in Yomine, so auto mode won't touch it"
-				: '';
+		if (!$asbContext.loaded_is_active) {
+			if ($autoMode === 'off') return '';
+			if ($playerBusy) return 'Not opened while cards are being mined';
+			if ($queuedCount > 0) return 'Not opened: your picks in the open file aren’t mined yet';
+			return opensItself ? '' : "Not open in Yomine, so auto mode won't touch it";
+		}
 		if ($autoCountdown !== null)
 			return `Mining it in ${$autoCountdown}… Pick Off or Review to stop.`;
 		if ($autoReview) return 'Its picks are ready to review';

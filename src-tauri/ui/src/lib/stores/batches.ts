@@ -14,7 +14,7 @@ import {
 	type BatchPhase,
 	type BatchPlan
 } from '$lib/batch';
-import { fileResult, localVideo } from './file';
+import { fileResult, localVideo, pairVideo } from './file';
 import { changeReadCards, refreshLibrary } from './library';
 import { miningMode } from './settings';
 import { asbContext, backgroundTab, playerStatus } from './player';
@@ -33,7 +33,7 @@ import {
 	type QueueItem
 } from './mining';
 import { batchSummaryOpen } from './modals';
-import { activeView, reportError, showNotice } from './ui';
+import { activeView, reportError, showMessage } from './ui';
 
 export type PauseChoice = 'retry' | 'without_dictionary_media' | 'skip' | 'stop';
 
@@ -182,7 +182,7 @@ export async function loadLastBatch(): Promise<void> {
 		const saved = await ipc.getLastBatch();
 		if (get(lastBatch) === current && !get(playerBusy)) lastBatch.set(saved);
 	} catch (error) {
-		reportError('Batch mining', error);
+		reportError('Couldn’t load the last batch', error);
 	}
 }
 
@@ -190,7 +190,7 @@ export async function loadHistory(): Promise<void> {
 	try {
 		batchHistory.set(await ipc.listBatches());
 	} catch (error) {
-		reportError('Batch mining', error);
+		reportError('Couldn’t load the history', error);
 	}
 }
 
@@ -295,7 +295,7 @@ async function keepHarvested({ items, source, collection }: ipc.BatchRecord): Pr
 	if (items.some((i) => i.outcome.status === 'created'))
 		await ipc
 			.markMediaProcessed(source.fingerprint, collection)
-			.catch((err) => reportError('Batch mining', err));
+			.catch((err) => reportError('Couldn’t mark the video as mined', err));
 }
 
 /** The batch after the reply for its item at `index` was lost. Without the saved record, that card
@@ -331,7 +331,7 @@ async function run(
 	if (!source) return null;
 	const previous = get(lastBatch);
 	if (batch && !canRetry(batch, file)) {
-		reportError('Batch mining', 'Load the original source before retrying this batch');
+		reportError('Couldn’t retry the batch', 'Open the file it came from first.');
 		return null;
 	}
 	if (items?.length === 0 || retry?.indices.length === 0) return null;
@@ -398,7 +398,7 @@ async function run(
 				if (step.failure?.scope === 'stop') {
 					fatal = true;
 					if (step.failure.stage === 'Saving batch') batchSaveError.set(step.failure.message);
-					reportError('Batch mining', step.failure.message);
+					reportError('Mining stopped', step.failure.message);
 					return;
 				}
 				if (!step.failure) {
@@ -449,9 +449,12 @@ async function run(
 		if (local && video === null && get(localVideo) === null && !mediaRun) {
 			options.record = false;
 			if (items && records)
-				showNotice(
-					'No video is paired, so these cards get no audio or screenshot. Pair a video to add them.'
-				);
+				showMessage({
+					kind: 'warning',
+					title: 'No audio or picture',
+					text: 'No video is paired with this file.',
+					action: { label: 'Pair video', run: pairVideo }
+				});
 		}
 		if (items) {
 			if (ready && !(await ready())) return null;
@@ -488,7 +491,7 @@ async function run(
 		await runPhase('record');
 	} catch (error) {
 		fatal = true;
-		reportError('Batch mining', error);
+		reportError('Mining stopped', error);
 		if (batch && started) {
 			batch = await recover(batch, sent);
 			keep(batch);
@@ -503,7 +506,7 @@ async function run(
 				if (!cancelled) finished = batch;
 			} catch (error) {
 				batchSaveError.set(String(error));
-				reportError('Batch mining', error);
+				reportError('Couldn’t save the batch', error);
 			}
 		}
 		if (batch && started) {
@@ -564,7 +567,7 @@ export function restoreBatchSelection(): void {
 	const batch = get(lastBatch);
 	const file = get(fileResult);
 	if (!batch || !file || !sameSource(batch, file)) {
-		reportError('Batch mining', 'Load the original source to restore this selection');
+		reportError('Couldn’t restore the selection', 'Open the file it came from first.');
 		return;
 	}
 	let restored = 0;
@@ -594,9 +597,13 @@ export function restoreBatchSelection(): void {
 		}
 		restored++;
 	}
-	const unavailable =
-		restored < batch.items.length ? ' — some original occurrences are unavailable' : '';
-	showNotice(`Restored ${restored} of ${batch.items.length} items${unavailable}`);
+	const missing = batch.items.length - restored;
+	if (missing > 0)
+		showMessage({
+			kind: 'warning',
+			title: 'Some picks weren’t restored',
+			text: `No longer in this file: ${missing} of ${batch.items.length}.`
+		});
 }
 
 export async function undoBatches(batches: ipc.BatchRecord[]): Promise<void> {
@@ -626,14 +633,15 @@ export async function undoBatches(batches: ipc.BatchRecord[]): Promise<void> {
 		await refreshMinedState(true);
 		const reopened = new Set<string | null>(result.reopened);
 		autoLedger.update((l) => l.map((e) => (reopened.has(e.batchId) ? { ...e, undone: true } : e)));
-		const remaining = result.remaining ? ` · ${result.remaining} could not be deleted` : '';
-		const videos = reopened.size === 1 ? 'this video' : 'these videos';
-		const again = reopened.size > 0 ? ` · auto mode can mine ${videos} again` : '';
-		showNotice(
-			`Deleted ${result.deleted} notes · ${result.already_gone} already gone${remaining}${again}`
-		);
+		const { deleted, already_gone, remaining } = result;
+		if (remaining > 0)
+			showMessage({
+				kind: 'warning',
+				title: 'Some cards weren’t deleted',
+				text: `Still in Anki: ${remaining} of ${deleted + already_gone + remaining}.`
+			});
 	} catch (error) {
-		reportError('Batch mining', error);
+		reportError('Couldn’t undo the batch', error);
 	} finally {
 		playerBusy.set(false);
 	}

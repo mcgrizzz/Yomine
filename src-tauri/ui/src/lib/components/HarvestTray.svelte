@@ -7,6 +7,7 @@
 		type HarvestVideo,
 		type Subtitles
 	} from '$lib/library';
+	import { keepClear } from '$lib/placement';
 	import { plural } from '$lib/plural';
 	import {
 		activeView,
@@ -76,7 +77,7 @@
 </script>
 
 {#if !$harvestFree}
-	<div class="tray on-raised" role="region" aria-label="Active harvest">
+	<div class="tray on-raised" role="region" use:keepClear aria-label="Active harvest">
 		<div class="line">
 			<strong class="heading">Active harvest</strong>
 			<span class="grow">{running}</span>
@@ -102,7 +103,7 @@
 		{/if}
 	</div>
 {:else if $tray.length > 0 && rules}
-	<div class="tray on-raised" role="region" aria-label="Harvest selection">
+	<div class="tray on-raised" role="region" use:keepClear aria-label="Harvest selection">
 		<div class="line">
 			<strong class="heading">Harvest selection · {plural($tray.length, 'video')}</strong>
 			<div class="chips">

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { onEscape } from '$lib/dismiss';
+	import { keepClear } from '$lib/placement';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -118,7 +119,7 @@
 			{/if}
 		</header>
 		<div class="content">{@render children()}</div>
-		{@render footer?.()}
+		{#if footer}<div class="footer" use:keepClear>{@render footer()}</div>{/if}
 	</div>
 {/snippet}
 
@@ -178,6 +179,11 @@
 		gap: 0.6rem;
 		overflow-y: auto;
 		min-height: 0;
+	}
+	.footer {
+		display: flex;
+		flex-direction: column;
+		gap: inherit;
 	}
 	header {
 		display: flex;

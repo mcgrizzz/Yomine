@@ -128,7 +128,7 @@ export async function openInAnki(noteId: number): Promise<void> {
 	try {
 		await ipc.openInAnki(noteId);
 	} catch (err) {
-		reportError('Failed to open Anki', err);
+		reportError('Couldn’t open Anki', err);
 	}
 }
 
@@ -136,6 +136,6 @@ export async function openAllInAnki(noteIds: number[]): Promise<void> {
 	try {
 		await ipc.openNotesInAnki(noteIds);
 	} catch (err) {
-		reportError('Open in Anki', err);
+		reportError('Couldn’t open Anki', err);
 	}
 }

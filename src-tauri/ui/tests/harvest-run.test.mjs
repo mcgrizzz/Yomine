@@ -165,7 +165,7 @@ test('a harvest stops when Anki switches profile, and its rest stays in the firs
 	};
 	await app.mineHarvest();
 	expect(mined()).toBe(2);
-	expect(get(app.lastError).message).toMatch('other');
+	expect(get(app.message).text).toMatch('other');
 	expect(untouched()).toEqual(['鳥']);
 
 	app.reviewUntouched();

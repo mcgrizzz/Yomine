@@ -72,7 +72,7 @@ async function patchSettings(patch: Patch | Change): Promise<boolean> {
 		await saveChange(typeof patch === 'function' ? patch : () => patch);
 		return true;
 	} catch (err) {
-		reportError('Settings', 'Failed to save settings', err);
+		reportError('Couldn’t save your settings', err);
 		return false;
 	}
 }
@@ -173,7 +173,7 @@ export async function saveWebsocketPort(port: number): Promise<boolean> {
 		});
 		return true;
 	} catch (err) {
-		reportError('WebSocket Server', 'Failed to apply the new port', err);
+		reportError('Couldn’t change the port', err);
 		return false;
 	}
 }

@@ -327,9 +327,9 @@ fn sync_after_loading(app: &AppHandle) {
                 let _ = app.emit(
                     names::ERROR,
                     ErrorPayload {
-                        title: "Refresh Error".into(),
-                        message: "Unable to refresh terms".into(),
-                        detail: Some(e),
+                        title: "Couldn’t refresh the terms".into(),
+                        message: e,
+                        detail: None,
                     },
                 );
             }

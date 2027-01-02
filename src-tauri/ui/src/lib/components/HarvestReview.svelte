@@ -10,21 +10,21 @@
 	import { hasOpenLayer } from '$lib/dismiss';
 	import type { PoolFile, Term } from '$lib/ipc';
 	import { prefetchLineFrames } from '$lib/lineMedia';
+	import { keepClear } from '$lib/placement';
 	import { plural } from '$lib/plural';
 	import { termIn, type PoolNext, type PoolPick } from '$lib/pool';
 	import {
 		addPick,
-		ankiStatus,
 		choosePickEntry,
 		choosePickSentence,
 		filterHarvest,
 		harvest,
+		harvestBlocked,
 		harvestFilter,
 		harvestRules,
 		mineHarvest,
 		normalizeSentence,
 		pickSentences,
-		playerBusy,
 		poolChoices,
 		poolChosen,
 		poolEntries,
@@ -36,8 +36,7 @@
 		posName,
 		reviewFirst,
 		scoreOf,
-		tickPicks,
-		yomitanReachable
+		tickPicks
 	} from '$lib/stores';
 	import { harmonic } from '$lib/table';
 	import Furigana from './Furigana.svelte';
@@ -197,17 +196,7 @@
 
 	const pickRun = $derived($harvest.stage === 'review' ? $harvest.pickRun : null);
 	const checking = $derived(pickRun?.checking);
-	const blocked = $derived(
-		pickRun
-			? 'Checking the picks in Yomitan…'
-			: $playerBusy
-				? 'Wait for the cards being mined to finish.'
-				: !$ankiStatus.connected
-					? "Anki isn't connected."
-					: !$yomitanReachable
-						? "Yomitan isn't connected."
-						: null
-	);
+	const blocked = $derived(pickRun ? 'Checking the picks in Yomitan…' : $harvestBlocked);
 </script>
 
 <svelte:window {onkeydown} />
@@ -407,7 +396,7 @@
 	</aside>
 </div>
 
-<footer>
+<footer use:keepClear>
 	<span class="hint"><kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Space</kbd> tick or untick</span>
 	<span class="hint">Filters only change what you see.</span>
 	<span class="spacer"></span>

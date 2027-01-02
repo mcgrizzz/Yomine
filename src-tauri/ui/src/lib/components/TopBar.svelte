@@ -65,7 +65,7 @@
 		try {
 			if ((await switchProfile(profile.slug)).requires_relaunch) await relaunch();
 		} catch (err) {
-			reportError('Profiles', err);
+			reportError('Couldn’t switch profile', err);
 		} finally {
 			switching = false;
 		}

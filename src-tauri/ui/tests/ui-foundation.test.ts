@@ -1,5 +1,7 @@
+import { get } from 'svelte/store';
 import { expect, test, vi } from 'vitest';
 import { dismissTop, onEscape } from '../src/lib/dismiss';
+import { message, reportError, showMessage } from '../src/lib/stores/ui';
 import { BUILTIN_THEMES, contrast, statusColor, textOn, type TokenName } from '../src/lib/themes';
 
 test('text on an accent fill is whichever of black and white reads better', () => {
@@ -40,4 +42,12 @@ test('Escape that cancels Japanese input closes nothing', () => {
 	dismissTop({ ...escape, keyCode: 229 });
 	expect(close).not.toHaveBeenCalled();
 	remove();
+});
+
+test('an ordinary message never hides an error, and a newer error does', () => {
+	reportError('Couldn’t open the file', 'It was deleted');
+	showMessage({ kind: 'success', title: 'Loaded from asbplayer', text: 'Paper Moon 3' });
+	expect(get(message)?.title).toBe('Couldn’t open the file');
+	reportError('Couldn’t save your settings', 'The disk is full');
+	expect(get(message)?.title).toBe('Couldn’t save your settings');
 });
